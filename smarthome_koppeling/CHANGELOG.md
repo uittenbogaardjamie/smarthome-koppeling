@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.3.7
+
+- Tegel ingedrukt houden werkt nu ook in de Home Assistant-app (Jouw slimme huis): opslaan van naam en icoon werd
+  daar nog tegengehouden.
+
 ## 0.3.6
 
 - Nieuw recht **Apparaten hernoemen** (standaard uit). Staat het aan, dan kun je in het portaal onder Mijn huis een
