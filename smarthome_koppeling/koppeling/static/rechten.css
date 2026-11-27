@@ -1,0 +1,32 @@
+:root {
+  --bg: #f6f5fb; --kaart: #ffffff; --lijn: #e4e1f0; --tekst: #1d1a2b; --zacht: #6a6580;
+  --accent: #6b4fd8; --accent-zacht: #efebfd; --rood: #b4433a; --rood-zacht: #f8e6e4; --oranje: #b26a00; --oranje-zacht: #fbefdc;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15131f; --kaart: #1f1c2c; --lijn: #322e44; --tekst: #ece9f7; --zacht: #a29cba;
+    --accent: #a993ff; --accent-zacht: #2a2445; --rood: #f08a80; --rood-zacht: #3b1f1c; --oranje: #f0b14a; --oranje-zacht: #3a2c12; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--tekst); }
+body { font: 15px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 14px; }
+h1 { margin: 0; font-size: 24px; }
+h2 { margin: 0 0 8px; font-size: 17px; }
+.sub { margin: 2px 0 0; color: var(--zacht); }
+.kaart { background: var(--kaart); border: 1px solid var(--lijn); border-radius: 16px; padding: 14px 16px; }
+.rij { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0;
+  border-top: 1px solid var(--lijn); }
+.rij:first-child { border-top: 0; }
+.rij small { display: block; color: var(--zacht); }
+.vinkjes { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; }
+.vinkjes label { font-size: 14px; }
+.temp { display: flex; gap: 16px; flex-wrap: wrap; }
+input[type=number] { width: 80px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--lijn);
+  border-radius: 8px; padding: 4px 6px; }
+select { font: inherit; color: inherit; background: var(--kaart); border: 1px solid var(--lijn); border-radius: 8px; padding: 4px 6px; }
+.knop { background: var(--accent); color: #fff; border: 0; border-radius: 12px; padding: 10px 18px; font: inherit;
+  font-weight: 600; cursor: pointer; }
+.knop:disabled { opacity: .5; cursor: default; }
+.acties { display: flex; align-items: center; gap: 12px; }
+.melding { background: var(--oranje-zacht); color: var(--oranje); border-radius: 12px; padding: 10px 12px; margin: 0; }
+.slot { color: var(--zacht); font-size: 13px; }

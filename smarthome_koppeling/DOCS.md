@@ -12,8 +12,19 @@ poort open, en het portaal krijgt geen wachtwoord of token van je Home Assistant
 | `alleen_lezen` | Aan: de assistent kan alleen kijken, nooit iets veranderen. |
 | `dashboards` | De dashboards (url-pad) die de assistent mag aanpassen. Leeg = geen. |
 | `max_risico` | `laag`: alleen lampen, stekkers, scènes en tegels. `midden`: ook rolluiken (geen garagedeur), thermostaat binnen de grenzen, meldingen naar de telefoon. |
-| `temp_min` / `temp_max` | Harde grenzen voor de thermostaat. Uitzetten kan nooit. |
-| `schakelaars_aan_vanuit_portaal` | Uit (standaard): rechten van de assistent kunnen alleen hier in Home Assistant aan. |
+| `temp_min` / `temp_max` | Buitenste grenzen voor de thermostaat (10–25 °C). Uitzetten kan nooit. |
+| `schakelaars_aan_vanuit_portaal` | Doet sinds 0.3.0 niets meer (zie Rechten). |
+
+## Jouw slimme huis (menu in de zijbalk)
+
+Hier staat het hele portaal, zonder inlogcode. In de tab **Rechten** zet een beheerder van Home Assistant:
+
+- wat de assistent in huis mag (bedienen, temperatuur, verplaatsen, ruimtes, huis aanpassen);
+- de eigen temperatuurgrenzen van de bewoners (binnen de grenzen hierboven);
+- per account wat die mag: vragen, dingen laten doen, aanpassingen vragen, goedkeuren, terugdraaien.
+
+Markeer het account van een wandtablet als **tablet**. Een tablet kan nooit goedkeuren, terugdraaien of rechten
+wijzigen. De rechten staan alleen in deze add-on; het portaal en automatiseringen kunnen ze niet wijzigen.
 
 ## Wat de koppeling nooit doet
 

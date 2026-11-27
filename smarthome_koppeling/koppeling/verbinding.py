@@ -18,6 +18,7 @@ from . import PROTOCOL, VERSIE, grens, voorstel
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
+from .rechten import Rechten
 
 log = logging.getLogger("koppeling")
 
@@ -27,6 +28,8 @@ WACHT_MIN, WACHT_MAX = 2, 300
 GOED_NA = 60  # een verbinding die langer open was, telt als "weer even goed"
 MAX_OPEN_VRAGEN = 2  # chat: tegelijk lopende vragen per kastje
 WACHT_VRAAG = 150  # chat: max. wachten op het portaal (s)
+MAX_OPEN_APP = 4  # webapp (ontwerp §14): tegelijk lopende verzoeken naar het portaal
+WACHT_APP = 170  # webapp: max. wachten (een vraag aan de assistent kan lang duren)
 
 
 def wacht_na_verbinding(duur: float | None, wacht: float, kort: int) -> tuple[float, int]:
@@ -55,6 +58,47 @@ class Koppeling:
         self.ws_nu = None  # de huidige verbinding (None als er geen is)
         self.welkom_op: float | None = None  # wanneer de huidige sessie 'welkom' kreeg
         self.vragen: dict[str, asyncio.Future] = {}  # chat (ontwerp §12): vraag-id -> antwoord van het portaal
+        self.rechten = Rechten(self.opslag, inst)  # ontwerp §14: alleen hier, alleen in HA te wijzigen
+        self.apps: dict[str, asyncio.Future] = {}  # webapp (ontwerp §14): verzoek-id -> antwoord van het portaal
+        self.portaal_versie: str | None = None  # uit 'welkom': de add-on bewaart statische bestanden per versie
+
+    # ---------------- rechten (ontwerp §14)
+    async def stuur_rechten(self) -> None:
+        """Na een wijziging op het Rechten-scherm: meteen doorgeven aan het portaal (als er verbinding is)."""
+        ws = self.ws_nu
+        if ws is None:
+            return
+        try:
+            await ws.send(json.dumps({"type": "rechten", "rechten": self.rechten.voor_portaal()}, ensure_ascii=False))
+        except ConnectionClosed:
+            pass
+
+    # ---------------- webapp: een verzoek van het scherm in HA naar het portaal (ontwerp §14)
+    async def app(self, data: dict) -> dict:
+        ws = self.ws_nu
+        if ws is None:
+            return {"status": 503, "soort": "application/json",
+                    "inhoud": json.dumps({"detail": "Het kastje heeft nu geen verbinding met het portaal."})}
+        if len(self.apps) >= MAX_OPEN_APP:
+            return {"status": 429, "soort": "application/json",
+                    "inhoud": json.dumps({"detail": "Even geduld: er lopen al een paar verzoeken."})}
+        vid = uuid.uuid4().hex
+        f = asyncio.get_running_loop().create_future()
+        self.apps[vid] = f
+        try:
+            await ws.send(json.dumps({"type": "app", "id": vid, **data}, ensure_ascii=False))
+            b = await asyncio.wait_for(f, WACHT_APP)
+        except ConnectionClosed:
+            return {"status": 503, "soort": "application/json",
+                    "inhoud": json.dumps({"detail": "De verbinding met het portaal viel weg."})}
+        except asyncio.TimeoutError:
+            return {"status": 504, "soort": "application/json",
+                    "inhoud": json.dumps({"detail": "Het portaal gaf geen antwoord op tijd."})}
+        finally:
+            self.apps.pop(vid, None)
+        status = b.get("status") if isinstance(b.get("status"), int) else 502
+        return {"status": status, "soort": str(b.get("soort") or "application/octet-stream")[:100],
+                "inhoud": b.get("inhoud") if isinstance(b.get("inhoud"), str) else ""}
 
     # ---------------- chat: vraag van een bewoner naar het portaal (ontwerp §12)
     async def vraag(self, data: dict) -> dict:
@@ -90,7 +134,7 @@ class Koppeling:
         return uit
 
     def _vragen_weg(self) -> None:
-        for f in self.vragen.values():
+        for f in list(self.vragen.values()) + list(self.apps.values()):
             if not f.done():
                 f.set_exception(ConnectionClosed(None, None))
 
@@ -112,7 +156,8 @@ class Koppeling:
         if soort == "draai_terug":
             return voorstel.draai_terug(h, i, o, data)
         if soort == "status":
-            return {"versie": VERSIE, "protocol": PROTOCOL, "grenzen": i.grenzen(), **voorstel.status(o)}
+            return {"versie": VERSIE, "protocol": PROTOCOL, "grenzen": i.grenzen(), "rechten": self.rechten.voor_portaal(),
+                    **voorstel.status(o)}
         raise grens.Ongeldig(f"onbekende soort: {soort}")
 
     def antwoord(self, vid: str, soort: str, data) -> dict:
@@ -201,8 +246,9 @@ class Koppeling:
         async with self._verbind() as ws:
             await ws.send(json.dumps({"type": "hallo", "huis": k["huis"], "sleutel": k["sleutel"], "protocol": PROTOCOL,
                                       "versie": VERSIE, "ha_versie": await asyncio.to_thread(self._ha_versie),
-                                      "grenzen": self.inst.grenzen()}))
+                                      "grenzen": self.inst.grenzen(), "rechten": self.rechten.voor_portaal()}))
             antw = json.loads(await asyncio.wait_for(ws.recv(), 15))
+            self.portaal_versie = str(antw.get("portaal_versie") or "")[:40] or None
             if antw.get("type") != "welkom":
                 log.warning("portaal weigert deze koppeling (%s); een nieuwe koppelcode is nodig",
                             str(antw.get("reden") or "onbekend")[:100])
@@ -237,10 +283,21 @@ class Koppeling:
                 f = self.vragen.get(str(bericht.get("id") or ""))
                 if f is not None and not f.done():
                     f.set_result(bericht)
+            elif bericht.get("type") == "app_antwoord":
+                f = self.apps.get(str(bericht.get("id") or ""))
+                if f is not None and not f.done():
+                    f.set_result(bericht)
 
     async def draai(self) -> None:
         log.info("Smarthome-koppeling %s (protocol %s) start; grenzen: %s", VERSIE, PROTOCOL, self.inst.grenzen())
-        herstel = await asyncio.to_thread(voorstel.herstel_onderbroken, self.ha, self.inst, self.opslag)
+        try:  # eenmalig: rechten.json maken (oude helpers overnemen als ze er zijn, anders alles uit)
+            (states,) = await asyncio.to_thread(self.ha.ws, [{"type": "get_states"}])
+            if self.rechten.migreer({s["entity_id"]: s for s in states or []}):
+                log.info("rechten.json aangemaakt: %s", self.rechten.stand()["huis"])
+        except HaFout:
+            # HA (nog) niet bereikbaar: geen rechten.json maken; tot de volgende start geldt "alles uit" (veilig).
+            log.warning("rechten: HA niet bereikbaar bij de start; overname van de oude helpers volgt bij de volgende start")
+        herstel =await asyncio.to_thread(voorstel.herstel_onderbroken, self.ha, self.inst, self.opslag)
         for r in herstel:
             log.warning("voorstel %s was onderbroken: %s", r.get("voorstel_id"), r.get("status"))
             self.opslag.voeg_uitkomst_toe({"type": "uitkomst", "id": f"herstel-{r.get('voorstel_id')}",

@@ -164,12 +164,14 @@ def _scene_veilig(ctx: Context, eid: str, risico: Risico, waar: str) -> None:
 
 
 def _temperaturen(data: dict, ctx: Context, risico: Risico, waar: str) -> None:
+    from .rechten import Rechten  # grenzen van de bewoner (ontwerp §14), binnen de buitengrenzen uit de opties
+    r = Rechten(ctx.opslag, ctx.inst).stand()
     for k in ("temperature", "target_temp_low", "target_temp_high"):
         if k in data:
             t = data[k]
-            if not isinstance(t, (int, float)) or not ctx.inst.temp_min <= float(t) <= ctx.inst.temp_max:
+            if not isinstance(t, (int, float)) or not r["temp_min"] <= float(t) <= r["temp_max"]:
                 risico.zet("hoog", f"{waar}: temperatuur {t} buiten de grenzen van dit huis "
-                                   f"({ctx.inst.temp_min:g}–{ctx.inst.temp_max:g} °C)")
+                                   f"({r['temp_min']:g}–{r['temp_max']:g} °C)")
 
 
 def _dienst(dienst, a: dict, ctx: Context, risico: Risico, waar: str) -> None:
@@ -726,9 +728,11 @@ def pas_toe(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
             if eerder.get("invoer_hash") == invoer_hash:
                 return _uitkomst(eerder)  # al eens gedaan: zelfde uitkomst, niet opnieuw
             raise Ongeldig("dit voorstel-id is al gebruikt voor iets anders")
+        from .rechten import Rechten  # ontwerp §14: het recht staat in /data/rechten.json
+        if not Rechten(opslag, inst).huis_mag("bouwen"):
+            raise Geweigerd("'Huis aanpassen' staat uit in dit huis; een beheerder kan dat aanzetten in Home Assistant "
+                            "(Jouw slimme huis → Rechten)")
         ctx = Context(ha, inst, opslag)
-        if "input_boolean.assistent_mag_huis_aanpassen" in ctx.huis.states and not ctx.huis.aan("input_boolean.assistent_mag_huis_aanpassen"):
-            raise Geweigerd("'Huis aanpassen' staat uit in Home Assistant")
         stappen, risico = controleer(ctx, stappen_in)
         kort = [f"{s['soort']} {s['doel']}" for s in stappen]
         if risico.niveau == "hoog" or ORDE[risico.niveau] > ORDE[inst.max_risico]:

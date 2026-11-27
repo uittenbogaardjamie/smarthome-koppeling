@@ -1,5 +1,5 @@
 name: Smarthome-koppeling
-version: "0.2.2"
+version: "0.3.0"
 slug: smarthome_koppeling
 description: Veilige koppeling met het klantportaal. Het huis belt zelf naar buiten; de add-on bewaakt wat mag.
 url: https://github.com/uittenbogaardjamie/smarthome-koppeling
@@ -13,12 +13,12 @@ boot: auto
 homeassistant_api: true
 hassio_api: false
 host_network: false
-# Menu-item "Assistent" in de zijbalk (ontwerp §12). Alleen via de ingress van HA (dus na inloggen in HA);
-# de chatserver neemt alleen verbindingen van de Supervisor (172.30.32.2) aan.
+# Menu-item "Jouw slimme huis" in de zijbalk (ontwerp §14): het hele portaalscherm plus de tab Rechten. Alleen via de
+# ingress van HA (dus na inloggen in HA); de server neemt alleen verbindingen van de Supervisor (172.30.32.2) aan.
 ingress: true
 ingress_port: 8099
-panel_icon: mdi:robot-happy-outline
-panel_title: Assistent
+panel_icon: mdi:home-heart
+panel_title: Jouw slimme huis
 options:
   portaal_url: ""
   koppelcode: ""
@@ -27,6 +27,7 @@ options:
   max_risico: midden
   temp_min: 10
   temp_max: 25
+  # Sinds 0.3.0 zonder werking (rechten staan in /data/rechten.json); blijft zodat oude instellingen geldig blijven.
   schakelaars_aan_vanuit_portaal: false
 schema:
   portaal_url: url
@@ -35,8 +36,8 @@ schema:
   dashboards:
     - str
   max_risico: list(laag|midden)
-  temp_min: float(5,30)
-  temp_max: float(5,30)
+  temp_min: float(10,25)
+  temp_max: float(10,25)
   schakelaars_aan_vanuit_portaal: bool
 # Later (echte klanten): kant-en-klare images, zodat het kastje niets zelf bouwt.
 # image: ghcr.io/<organisatie>/{arch}-smarthome-koppeling

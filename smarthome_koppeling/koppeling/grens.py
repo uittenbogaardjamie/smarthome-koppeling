@@ -77,14 +77,8 @@ def lees_ws(ha: Ha, data: dict):
 
 
 # ---------------------------------------------------------------- huisstand
-SCHAKELAAR_HELPERS = {
-    "bedienen": "input_boolean.assistent_mag_bedienen",
-    "temperatuur": "input_boolean.assistent_mag_temperatuur_regelen",
-    "verplaatsen": "input_boolean.assistent_mag_verplaatsen",
-    "ruimtes": "input_boolean.assistent_mag_ruimtes_beheren",
-}
-UITLEG = {"bedienen": "Apparaten bedienen", "temperatuur": "Temperatuur regelen",
-          "verplaatsen": "Apparaten verplaatsen", "ruimtes": "Ruimtes beheren"}
+# Wat de assistent in dit huis mag, staat sinds ontwerp §14 in /data/rechten.json (rechten.py), niet meer in helpers.
+from .rechten import HUIS_UITLEG as UITLEG, Rechten  # noqa: E402
 
 
 class Huis:
@@ -120,10 +114,11 @@ def is_garage(huis: Huis, eid: str) -> bool:
     return a.get("device_class") in ("garage", "gate") or any(w in tekst for w in ("garage", "poort", "gate"))
 
 
-def eis_schakelaar(huis: Huis, soort: str) -> None:
-    eid = SCHAKELAAR_HELPERS[soort]
-    if not huis.aan(eid):
-        raise Geweigerd(f"'{UITLEG[soort]}' staat uit in Home Assistant ({eid}); de bewoner kan dat daar aanzetten")
+def eis_recht(inst: Instellingen, opslag: Opslag, soort: str) -> None:
+    """Het huisrecht moet aan staan in /data/rechten.json (alleen te wijzigen in HA, door een beheerder)."""
+    if not Rechten(opslag, inst).huis_mag(soort):
+        raise Geweigerd(f"'{UITLEG[soort]}' staat uit in dit huis; een beheerder kan dat aanzetten in Home Assistant "
+                        "(Jouw slimme huis → Rechten)")
 
 
 def eis_schrijven(inst: Instellingen) -> None:
@@ -171,14 +166,15 @@ def bedien(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
             raise Geweigerd("de verwarming uitzetten mag niet")
         if "temperature" in sd:
             t = sd["temperature"]
-            if not isinstance(t, (int, float)) or not inst.temp_min <= float(t) <= inst.temp_max:
-                raise Geweigerd(f"temperatuur buiten de grenzen van dit huis ({inst.temp_min:g}–{inst.temp_max:g} °C)")
+            r = Rechten(opslag, inst).stand()  # grenzen van de bewoner, altijd binnen de buitengrenzen uit de opties
+            if not isinstance(t, (int, float)) or not r["temp_min"] <= float(t) <= r["temp_max"]:
+                raise Geweigerd(f"temperatuur buiten de grenzen van dit huis ({r['temp_min']:g}–{r['temp_max']:g} °C)")
     elif sd:
         raise Geweigerd("deze dienst heeft geen extra instellingen")
 
+    eis_recht(inst, opslag, "temperatuur" if dom == "climate" else "bedienen")
     with SCHRIJF_SLOT:
         huis = Huis(ha)
-        eis_schakelaar(huis, "temperatuur" if dom == "climate" else "bedienen")
         for i in ids:
             if i.split(".", 1)[0] != dom:
                 raise Geweigerd(f"{i} is geen {dom}")
@@ -228,7 +224,7 @@ def register(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     with SCHRIJF_SLOT:
         huis = Huis(ha)
         if t in ("config/entity_registry/update", "config/device_registry/update"):
-            eis_schakelaar(huis, "verplaatsen")
+            eis_recht(inst, opslag, "verplaatsen")
             if o["area_id"] is not None and o["area_id"] not in huis.areas:
                 raise Ongeldig("die ruimte bestaat niet")
             if t == "config/entity_registry/update":
@@ -242,7 +238,7 @@ def register(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
                     raise Ongeldig("apparaat bestaat niet")
                 doel, oud = o["device_id"], {"area_id": d.get("area_id")}
         elif t == "config/area_registry/create":
-            eis_schakelaar(huis, "ruimtes")
+            eis_recht(inst, opslag, "ruimtes")
             naam = " ".join(str(o["name"] or "").split())
             if not 1 <= len(naam) <= 50:
                 raise Ongeldig("naam van de ruimte: 1 tot 50 tekens")
@@ -251,7 +247,7 @@ def register(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
             o = {**o, "name": naam}
             doel, oud = naam, None
         else:
-            eis_schakelaar(huis, "ruimtes")
+            eis_recht(inst, opslag, "ruimtes")
             a = huis.areas.get(o["area_id"])
             if not a:
                 raise Ongeldig("die ruimte bestaat niet")
@@ -269,24 +265,10 @@ def register(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     return {"oud": oud, "resultaat": res}
 
 
-# ---------------------------------------------------------------- schakelaars "wat mag de assistent"
+# ---------------------------------------------------------------- schakelaars (vervallen, ontwerp §14)
 def schakelaar(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
-    soort, aan = data.get("soort"), data.get("aan")
-    if soort not in SCHAKELAAR_HELPERS or not isinstance(aan, bool):
-        raise Ongeldig("soort (bedienen/temperatuur/verplaatsen/ruimtes) en aan (true/false) zijn nodig")
-    if aan and not inst.schakelaars_aan_vanuit_portaal:
-        raise Geweigerd(f"'{UITLEG[soort]}' aanzetten kan alleen in Home Assistant zelf (tab Assistent)")
-    eid = SCHAKELAAR_HELPERS[soort]
-    with SCHRIJF_SLOT:
-        huis = Huis(ha, registers=False)
-        if eid not in huis.states:
-            raise Ongeldig(f"{eid} bestaat niet in dit huis")
-        oud = huis.states[eid].get("state")
-        ha.ws([{"type": "call_service", "domain": "input_boolean", "service": "turn_on" if aan else "turn_off",
-                "target": {"entity_id": eid}}], streng=True)
-        opslag.journaal("schakelaar", eid, oud, "on" if aan else "off", True)
-    ha.logboek(f"'{UITLEG[soort]}' {'aan' if aan else 'uit'} gezet (via het portaal)")
-    return {"oud": oud, "nu": "on" if aan else "off"}
+    """Het portaal kan rechten niet meer zetten: die staan in het kastje en zijn alleen in HA te wijzigen."""
+    raise Geweigerd("rechten wijzigen kan alleen in Home Assistant (Jouw slimme huis → Rechten), niet vanuit het portaal")
 
 
 def veilig_id(v) -> str:

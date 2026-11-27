@@ -1,0 +1,176 @@
+"""Rechten van dit huis, alleen in het kastje (ontwerp §14): wat de assistent hier mag en wie in huis wat mag.
+
+Bestand: /data/rechten.json. Alleen te wijzigen door een mens op het Rechten-scherm in het menu-item, en dan alleen
+door een HA-beheerder (of eigenaar) die niet als tablet gemarkeerd is. Het portaal kan niets zetten (er is geen
+berichtsoort voor), een HA-automatisering ook niet (het scherm neemt alleen de ingress van HA aan).
+
+    huis         {bedienen, temperatuur, verplaatsen, ruimtes, bouwen}: wat de assistent in dit huis mag
+    temp_min/max grenzen van de bewoner, altijd binnen de buitengrenzen uit de add-on-opties
+    gebruikers   {ha_id: {naam, soort: hoofd|gezin|tablet, rechten: {vragen, bedienen, voorstellen, goedkeuren,
+                 terugdraaien}}}
+Tablet: goedkeuren en terugdraaien altijd uit (ook als iemand ze probeert aan te zetten), en een tablet kan nooit
+rechten wijzigen, ook niet als het HA-account (verkeerd) beheerder is.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+
+HUIS_SOORTEN = ("bedienen", "temperatuur", "verplaatsen", "ruimtes", "bouwen")
+HUIS_UITLEG = {"bedienen": "Apparaten bedienen", "temperatuur": "Temperatuur regelen",
+               "verplaatsen": "Apparaten verplaatsen", "ruimtes": "Ruimtes beheren", "bouwen": "Huis aanpassen"}
+GEBRUIKER_RECHTEN = ("vragen", "bedienen", "voorstellen", "goedkeuren", "terugdraaien")
+SOORTEN = ("hoofd", "gezin", "tablet")
+STANDAARD = {
+    "hoofd": {"vragen": True, "bedienen": True, "voorstellen": True, "goedkeuren": True, "terugdraaien": True},
+    "gezin": {"vragen": True, "bedienen": True, "voorstellen": True, "goedkeuren": False, "terugdraaien": False},
+    "tablet": {"vragen": True, "bedienen": True, "voorstellen": True, "goedkeuren": False, "terugdraaien": False},
+}
+TABLET_NOOIT = ("goedkeuren", "terugdraaien")
+TEMP_STANDAARD = (16.0, 22.0)
+HA_ID = re.compile(r"^[0-9a-f]{32}$")
+OUDE_HELPERS = {
+    "bedienen": "input_boolean.assistent_mag_bedienen",
+    "temperatuur": "input_boolean.assistent_mag_temperatuur_regelen",
+    "verplaatsen": "input_boolean.assistent_mag_verplaatsen",
+    "ruimtes": "input_boolean.assistent_mag_ruimtes_beheren",
+    "bouwen": "input_boolean.assistent_mag_huis_aanpassen",
+}
+BESTAND = "rechten.json"
+
+_slot = threading.RLock()
+
+
+class RechtenFout(Exception):
+    code = "geweigerd"
+
+
+def _klem(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+class Rechten:
+    """Leest en schrijft /data/rechten.json. `inst` levert de buitengrenzen (temp_min/temp_max uit de opties)."""
+
+    def __init__(self, opslag, inst):
+        self.opslag = opslag
+        self.inst = inst
+
+    # ---------------- lezen
+    def ruw(self) -> dict | None:
+        r = self.opslag._lees(BESTAND, None)
+        return r if isinstance(r, dict) and isinstance(r.get("huis"), dict) else None
+
+    def stand(self) -> dict:
+        """Altijd een volledig en geldig document (ontbrekend = alles uit)."""
+        r = self.ruw() or {}
+        huis = {s: bool((r.get("huis") or {}).get(s)) for s in HUIS_SOORTEN}
+        lo, hi = float(self.inst.temp_min), float(self.inst.temp_max)
+        tmin = _klem(float(r.get("temp_min", TEMP_STANDAARD[0])), lo, hi)
+        tmax = _klem(float(r.get("temp_max", TEMP_STANDAARD[1])), lo, hi)
+        if tmax - tmin < 1:
+            tmin, tmax = lo, hi
+        gebr = {}
+        for hid, g in (r.get("gebruikers") or {}).items():
+            if not HA_ID.match(str(hid)) or not isinstance(g, dict):
+                continue
+            soort = g.get("soort") if g.get("soort") in SOORTEN else "gezin"
+            rr = {k: bool((g.get("rechten") or {}).get(k, STANDAARD[soort][k])) for k in GEBRUIKER_RECHTEN}
+            if soort == "tablet":
+                rr.update({k: False for k in TABLET_NOOIT})
+            gebr[hid] = {"naam": str(g.get("naam") or "")[:60], "soort": soort, "rechten": rr}
+        return {"huis": huis, "temp_min": tmin, "temp_max": tmax, "buiten_min": lo, "buiten_max": hi,
+                "gebruikers": gebr, "gewijzigd_door": r.get("gewijzigd_door"), "gewijzigd_op": r.get("gewijzigd_op")}
+
+    def huis_mag(self, soort: str) -> bool:
+        return bool(self.stand()["huis"].get(soort))
+
+    def gebruiker(self, ha_id: str | None) -> dict:
+        """Rechten van één HA-gebruiker. Onbekend = gezinslid zonder goedkeuren/terugdraaien."""
+        g = self.stand()["gebruikers"].get(str(ha_id or "").lower())
+        return g or {"naam": "", "soort": "gezin", "rechten": dict(STANDAARD["gezin"])}
+
+    def voor_portaal(self) -> dict:
+        """Wat het portaal krijgt (in hallo, status en het bericht 'rechten'). Geen geheimen."""
+        s = self.stand()
+        return {k: s[k] for k in ("huis", "temp_min", "temp_max", "buiten_min", "buiten_max", "gebruikers",
+                                  "gewijzigd_op")}
+
+    # ---------------- wie mag wijzigen
+    def mag_wijzigen(self, ha_id: str | None, is_beheerder: bool) -> tuple[bool, str]:
+        hid = str(ha_id or "").lower()
+        if not HA_ID.match(hid):
+            return False, "Onbekende gebruiker: log in Home Assistant in met je eigen account."
+        if self.gebruiker(hid)["soort"] == "tablet":
+            return False, "Dit account is een tablet. Rechten wijzigen kan alleen met een eigen account."
+        if not is_beheerder:
+            return False, "Alleen een beheerder van Home Assistant kan de rechten wijzigen."
+        return True, ""
+
+    # ---------------- schrijven (alleen vanuit het Rechten-scherm)
+    def zet(self, nieuw: dict, door_id: str, is_beheerder: bool, opslag_journaal=None) -> dict:
+        ok, reden = self.mag_wijzigen(door_id, is_beheerder)
+        if not ok:
+            raise RechtenFout(reden)
+        if not isinstance(nieuw, dict):
+            raise RechtenFout("ongeldige invoer")
+        with _slot:
+            oud = self.stand()
+            huis = dict(oud["huis"])
+            for s, v in (nieuw.get("huis") or {}).items():
+                if s in HUIS_SOORTEN and isinstance(v, bool):
+                    huis[s] = v
+            lo, hi = oud["buiten_min"], oud["buiten_max"]
+            tmin = float(nieuw.get("temp_min", oud["temp_min"]))
+            tmax = float(nieuw.get("temp_max", oud["temp_max"]))
+            if not (lo <= tmin < tmax <= hi) or tmax - tmin < 1:
+                raise RechtenFout(f"Temperatuur: kies een minimum en maximum tussen {lo:g} en {hi:g} °C, "
+                                  "minstens 1 graad uit elkaar.")
+            gebr = {hid: {"naam": g["naam"], "soort": g["soort"], "rechten": dict(g["rechten"])}
+                    for hid, g in oud["gebruikers"].items()}
+            for hid, g in (nieuw.get("gebruikers") or {}).items():
+                hid = str(hid).lower()
+                if not HA_ID.match(hid) or not isinstance(g, dict):
+                    continue
+                if g.get("weg") is True:
+                    gebr.pop(hid, None)
+                    continue
+                cur = gebr.get(hid) or {"naam": "", "soort": "gezin", "rechten": dict(STANDAARD["gezin"])}
+                soort = g.get("soort") if g.get("soort") in SOORTEN else cur["soort"]
+                if soort != cur["soort"]:
+                    cur["rechten"] = dict(STANDAARD[soort])
+                for k, v in (g.get("rechten") or {}).items():
+                    if k in GEBRUIKER_RECHTEN and isinstance(v, bool):
+                        cur["rechten"][k] = v
+                if soort == "tablet":
+                    cur["rechten"].update({k: False for k in TABLET_NOOIT})
+                if hid == door_id and soort == "tablet":
+                    raise RechtenFout("Je kunt je eigen account niet als tablet markeren.")
+                cur["soort"] = soort
+                if isinstance(g.get("naam"), str):
+                    cur["naam"] = g["naam"][:60]
+                gebr[hid] = cur
+            doc = {"huis": huis, "temp_min": tmin, "temp_max": tmax, "gebruikers": gebr,
+                   "gewijzigd_door": door_id, "gewijzigd_op": time.time()}
+            self.opslag._schrijf(BESTAND, doc)
+            if opslag_journaal:
+                opslag_journaal("rechten", "rechten.json", {k: oud[k] for k in ("huis", "temp_min", "temp_max", "gebruikers")},
+                                {k: doc[k] for k in ("huis", "temp_min", "temp_max", "gebruikers")}, True)
+        return self.stand()
+
+    # ---------------- eenmalige overname
+    def migreer(self, states: dict | None) -> bool:
+        """Bestaat rechten.json nog niet: maak hem. Stonden de oude helpers in HA, neem dan hun stand over, anders
+        alles uit. Geeft True als er iets is aangemaakt."""
+        with _slot:
+            if self.ruw() is not None:
+                return False
+            states = states or {}
+            huis = {s: (states.get(eid) or {}).get("state") == "on" for s, eid in OUDE_HELPERS.items()}
+            if OUDE_HELPERS["bouwen"] not in states:
+                # Het recht "Huis aanpassen" stond vroeger alleen in het portaal; zonder helper: uit (veilig).
+                huis["bouwen"] = False
+            self.opslag._schrijf(BESTAND, {"huis": huis, "temp_min": TEMP_STANDAARD[0], "temp_max": TEMP_STANDAARD[1],
+                                           "gebruikers": {}, "gewijzigd_door": "overname", "gewijzigd_op": time.time()})
+            return True

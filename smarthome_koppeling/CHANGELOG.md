@@ -1,5 +1,18 @@
 # Wijzigingen
 
+## 0.3.0
+
+- Het menu-item heet nu **Jouw slimme huis** en toont het hele portaal (Assistent, Mijn huis, Aanpassingen, Mijn
+  kastje), zonder inlogcode: je bent al ingelogd in Home Assistant.
+- Nieuwe tab **Rechten**: wat de assistent in huis mag, de temperatuurgrenzen en wie wat mag (per account van Home
+  Assistant). Alleen een beheerder van Home Assistant kan dit wijzigen, en nooit vanaf een account dat als tablet
+  staat. Een tablet kan nooit goedkeuren of terugdraaien. Het portaal ziet de rechten wel, maar kan ze niet wijzigen.
+- Let op: de oude schakelaars (helpers `input_boolean.assistent_mag_...`) tellen niet meer. Bestaan ze nog, dan neemt
+  de add-on hun stand één keer over. Anders staat alles uit tot een beheerder het onder Rechten aanzet.
+- Temperatuurgrenzen van de add-on: tussen 10 en 25 °C. Daarbinnen kiest de bewoner zijn eigen grenzen (standaard
+  16–22 °C).
+- Zonder verbinding met het portaal werkt de tab Rechten gewoon; de rest toont een melding.
+
 ## 0.2.2
 
 - Eerste versie die je via de updateknop van Home Assistant krijgt (vanaf GitHub).

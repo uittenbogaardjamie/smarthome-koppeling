@@ -31,7 +31,7 @@ WS_ALLE = frozenset({
     "lovelace/dashboards/create", "lovelace/dashboards/delete",  # alleen nieuw/eigen dashboard (voorstel._schrijf)
 })
 # call_service kan alleen deze domeinen raken (de precieze diensten controleert grens.py).
-DIENST_DOMEINEN = frozenset({"light", "switch", "climate", "input_boolean", "logbook"})
+DIENST_DOMEINEN = frozenset({"light", "switch", "climate", "logbook"})  # input_boolean weg: rechten staan in /data (§14)
 
 
 class HaFout(Exception):

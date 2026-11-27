@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rechten</title>
+<link rel="stylesheet" href="rechten.css">
+</head>
+<body data-offline="0">
+<main class="wrap">
+  <p id="offline" class="melding" hidden>Het kastje heeft nu geen verbinding met het portaal. De assistent werkt even niet;
+    de rechten hieronder kun je wel bekijken en (als beheerder) wijzigen.</p>
+  <header>
+    <h1>Rechten</h1>
+    <p class="sub">Wat de assistent in dit huis mag, en wie in huis wat mag. Dit staat alleen hier, in Home Assistant.
+      Het portaal kan het niet wijzigen.</p>
+  </header>
+  <p id="status" class="sub">Even laden…</p>
+  <p id="waarschuwing" class="melding" hidden></p>
+
+  <section class="kaart">
+    <h2>Wat mag de assistent in dit huis?</h2>
+    <div id="huis"></div>
+  </section>
+
+  <section class="kaart">
+    <h2>Temperatuur</h2>
+    <p class="sub">De assistent zet de verwarming nooit lager of hoger dan dit. Uitzetten kan hij nooit.</p>
+    <div class="temp">
+      <label>Laagste <input id="tmin" type="number" step="0.5"> °C</label>
+      <label>Hoogste <input id="tmax" type="number" step="0.5"> °C</label>
+    </div>
+    <p id="buiten" class="sub"></p>
+  </section>
+
+  <section class="kaart">
+    <h2>Wie mag wat?</h2>
+    <p class="sub">Per account in Home Assistant. Een <b>tablet</b> (bijvoorbeeld aan de muur) kan nooit goedkeuren,
+      terugdraaien of rechten wijzigen. Een account dat hier niet staat, mag vragen en bedienen, maar niet goedkeuren.</p>
+    <div id="gebruikers"></div>
+  </section>
+
+  <div class="acties">
+    <button id="opslaan" class="knop" hidden>Opslaan</button>
+    <span id="melding" class="sub" role="status"></span>
+  </div>
+</main>
+<script src="rechten.js"></script>
+</body>
+</html>
