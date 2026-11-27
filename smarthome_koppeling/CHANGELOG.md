@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.3.8
+
+- **Bouw een dashboard**: de assistent mag nu zelf nieuwe dashboards maken (na jouw Goedkeuren), zoveel als je
+  wilt (max. 50). Een dashboard dat hij zelf maakte, mag hij daarna ook aanpassen. Bestaande dashboards blijven
+  alleen aan te passen als ze in de opties onder `dashboards` staan. Terugdraaien haalt een nieuw dashboard weer weg.
+
 ## 0.3.7
 
 - Tegel ingedrukt houden werkt nu ook in de Home Assistant-app (Jouw slimme huis): opslaan van naam en icoon werd

@@ -10,9 +10,10 @@ Strenger dan bouw.py:
 - button/number/select en elk onbekend domein: geweigerd; input_*-helpers: midden (kunnen andere automatiseringen starten);
 - temperatuur alleen als vast getal binnen de lokale grenzen;
 - geen nieuwe links (://, www.) in automatiseringen, scènes, scripts of tegels, en geen nieuwe JavaScript in tegels;
-- dashboards: alleen de url_paths uit de opties, alleen tegels mogen veranderen; een dashboard uit die lijst dat nog
-  niet bestaat mag nieuw (eenvoudige opbouw; code in tegels alleen als die al op een toegestaan dashboard staat), en
-  bij terugdraaien haalt de add-on alleen een dashboard weg dat hij zelf maakte;
+- dashboards: een bestaand dashboard alleen als het in de opties staat of als de add-on het zelf maakte, en dan
+  mogen alleen tegels veranderen; een dashboard dat nog niet bestaat mag nieuw ("Bouw een dashboard", max.
+  MAX_EIGEN_DASHBOARDS; eenvoudige opbouw; code in tegels alleen als die al op een toegestaan dashboard staat of
+  uit de huisstijl komt), en bij terugdraaien haalt de add-on alleen een dashboard weg dat hij zelf maakte;
 - terugdraaien met de eigen backup in het huis; het portaal kan geen inhoud meesturen.
 """
 from __future__ import annotations
@@ -33,6 +34,7 @@ SOORTEN = ("scene", "script", "automatisering", "dashboard")  # ook de volgorde 
 REST_SOORT = {"automatisering": "automation", "scene": "scene", "script": "script"}
 MAX_STAPPEN = 3
 MAX_CONFIG = 20000
+MAX_EIGEN_DASHBOARDS = 50  # nieuwe dashboards via "Bouw een dashboard"; ruim genoeg voor een huishouden
 TERUGDRAAI_DAGEN = 30
 ORDE = {"laag": 0, "midden": 1, "hoog": 2}
 
@@ -517,16 +519,20 @@ def _nieuw_dashboard(ctx: Context, pad: str, cfg: dict, lijst: list, risico: Ris
 def _dashboard_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
     waar = f"stap {n} (dashboard)"
     pad, cfg = s["doel"], s.get("config")
-    if pad not in ctx.inst.dashboards:
-        raise Geweigerd(f"{waar}: het dashboard '{pad}' staat niet in de lijst van deze add-on")
-    if not isinstance(cfg, dict) or len(json.dumps(cfg)) > 2_000_000:
+    if not isinstance(pad, str) or not isinstance(cfg, dict) or len(json.dumps(cfg)) > 2_000_000:
         raise Ongeldig(f"{waar}: config ontbreekt of is te groot")
     lijst, basis = ctx.ha.ws([{"type": "lovelace/dashboards/list"},
                               {"type": "lovelace/config", "url_path": pad}])
     lijst = lijst if isinstance(lijst, list) else []
     info = next((d for d in lijst if d.get("url_path") == pad), None)
+    eigen = ("dashboard", pad) in ctx.gemaakt
+    if info is not None and pad not in ctx.inst.dashboards and not eigen:
+        raise Geweigerd(f"{waar}: het dashboard '{pad}' staat niet in de lijst van deze add-on")
+    if info is None and pad not in ctx.inst.dashboards and not eigen \
+            and sum(1 for soort, _ in ctx.gemaakt if soort == "dashboard") >= MAX_EIGEN_DASHBOARDS:
+        raise Geweigerd(f"{waar}: er zijn al {MAX_EIGEN_DASHBOARDS} dashboards door de assistent gemaakt")
     if info is None:
-        # Nieuw dashboard (alleen uit de lijst in de opties). Niets ervan is 'ongewijzigd': elke tegel wordt gecontroleerd.
+        # Nieuw dashboard. Niets ervan is 'ongewijzigd': elke tegel wordt gecontroleerd.
         anderen = _nieuw_dashboard(ctx, pad, cfg, lijst, risico, waar)
         basis = None
         oud_tegels: set[str] = set()
@@ -620,7 +626,7 @@ def _schrijf(ha: Ha, inst: Instellingen, opslag: Opslag, stap: dict, cfg) -> Non
     """De enige plek waar voorstellen schrijven. cfg None = weghalen (alleen wat de add-on zelf maakte)."""
     if stap["soort"] == "dashboard":
         pad = stap["doel"]
-        if pad not in inst.dashboards:
+        if pad not in inst.dashboards and ("dashboard", pad) not in opslag.gemaakt():
             raise HaFout("buiten de lijst van deze add-on schrijven kan niet")
         (lijst,) = ha.ws([{"type": "lovelace/dashboards/list"}])
         info = next((d for d in (lijst if isinstance(lijst, list) else []) if d.get("url_path") == pad), None)

@@ -10,7 +10,7 @@ poort open, en het portaal krijgt geen wachtwoord of token van je Home Assistant
 | `portaal_url` | Adres van het portaal, bijv. `wss://portaal.voorbeeld.nl/api/huis/ws`. |
 | `koppelcode` | Eenmalige code uit het portaal (10 minuten geldig). Na het koppelen mag hij blijven staan; hij wordt dan genegeerd. Een **andere** code = opnieuw koppelen. |
 | `alleen_lezen` | Aan: de assistent kan alleen kijken, nooit iets veranderen. |
-| `dashboards` | De dashboards (url-pad) die de assistent mag aanpassen. Leeg = geen. |
+| `dashboards` | Bestaande dashboards (url-pad) die de assistent mag aanpassen. Leeg = geen. Nieuwe dashboards ("Bouw een dashboard") mag hij altijd maken (max. 50), en die mag hij daarna ook aanpassen. |
 | `max_risico` | `laag`: alleen lampen, stekkers, scènes en tegels. `midden`: ook rolluiken (geen garagedeur), thermostaat binnen de grenzen, meldingen naar de telefoon. |
 | `temp_min` / `temp_max` | Buitenste grenzen voor de thermostaat (10–25 °C). Uitzetten kan nooit. |
 | `schakelaars_aan_vanuit_portaal` | Doet sinds 0.3.0 niets meer (zie Rechten). |
