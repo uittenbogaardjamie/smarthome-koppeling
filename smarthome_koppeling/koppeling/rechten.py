@@ -4,7 +4,8 @@ Bestand: /data/rechten.json. Alleen te wijzigen door een mens op het Rechten-sch
 door een HA-beheerder (of eigenaar) die niet als tablet gemarkeerd is. Het portaal kan niets zetten (er is geen
 berichtsoort voor), een HA-automatisering ook niet (het scherm neemt alleen de ingress van HA aan).
 
-    huis         {bedienen, temperatuur, verplaatsen, ruimtes, bouwen}: wat de assistent in dit huis mag
+    huis         {bedienen, temperatuur, verplaatsen, hernoemen, ruimtes, bouwen}: wat de assistent in dit huis mag
+                 (hernoemen: naam en icoon van een apparaat, sinds 0.3.6; ontbreekt in een oud bestand = uit)
     temp_min/max grenzen van de bewoner, altijd binnen de buitengrenzen uit de add-on-opties
     gebruikers   {ha_id: {naam, soort: hoofd|gezin|tablet|geen, rechten: {vragen, bedienen, voorstellen, goedkeuren,
                  terugdraaien}}}
@@ -19,9 +20,10 @@ import re
 import threading
 import time
 
-HUIS_SOORTEN = ("bedienen", "temperatuur", "verplaatsen", "ruimtes", "bouwen")
+HUIS_SOORTEN = ("bedienen", "temperatuur", "verplaatsen", "hernoemen", "ruimtes", "bouwen")
 HUIS_UITLEG = {"bedienen": "Apparaten bedienen", "temperatuur": "Temperatuur regelen",
-               "verplaatsen": "Apparaten verplaatsen", "ruimtes": "Ruimtes beheren", "bouwen": "Huis aanpassen"}
+               "verplaatsen": "Apparaten verplaatsen", "hernoemen": "Apparaten hernoemen",
+               "ruimtes": "Ruimtes beheren", "bouwen": "Huis aanpassen"}
 GEBRUIKER_RECHTEN = ("vragen", "bedienen", "voorstellen", "goedkeuren", "terugdraaien")
 SOORTEN = ("hoofd", "gezin", "tablet", "geen")
 STANDAARD = {

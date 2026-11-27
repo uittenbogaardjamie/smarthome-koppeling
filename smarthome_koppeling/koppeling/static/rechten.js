@@ -6,6 +6,7 @@ const $ = (s) => document.querySelector(s);
 const HUIS = [["bedienen", "Apparaten bedienen", "Lampen en stekkers aan, uit en dimmen. Nooit sloten, alarm of camera's."],
   ["temperatuur", "Temperatuur regelen", "De verwarming hoger of lager, binnen de grenzen hieronder."],
   ["verplaatsen", "Apparaten verplaatsen", "Een apparaat naar een andere ruimte zetten."],
+  ["hernoemen", "Apparaten hernoemen", "De naam en het icoon van een apparaat wijzigen (tegel ingedrukt houden in het portaal)."],
   ["ruimtes", "Ruimtes beheren", "Ruimtes aanmaken en weghalen."],
   ["bouwen", "Huis aanpassen", "Voorstellen voor knoppen, automatiseringen en standen; pas na goedkeuren."]];
 const RECHTEN = [["vragen", "vragen"], ["bedienen", "bedienen"], ["voorstellen", "aanpassingen vragen"],
@@ -80,7 +81,7 @@ function toon(d) {
 }
 
 // Een vinkje bij een naam werkt alleen als de hoofdschakelaar van het huis ook aan staat (portaal: gezin.SOORTEN_PER_RECHT).
-const NODIG = { bedienen: ["bedienen", "temperatuur", "verplaatsen", "ruimtes"], voorstellen: ["bouwen"], goedkeuren: ["bouwen"] };
+const NODIG = { bedienen: ["bedienen", "temperatuur", "verplaatsen", "hernoemen", "ruimtes"], voorstellen: ["bouwen"], goedkeuren: ["bouwen"] };
 function controleer() {
   const aan = {};
   document.querySelectorAll("[data-huis]").forEach((c) => {
@@ -103,7 +104,7 @@ function controleer() {
   });
   const zinnen = [];
   if (!aan.bouwen) zinnen.push("\"Huis aanpassen\" staat hierboven uit, dus \"aanpassingen vragen\" en \"goedkeuren\" bij een naam doen nu niets.");
-  if (dood.includes("bedienen")) zinnen.push("Bedienen, temperatuur, verplaatsen en ruimtes staan hierboven allemaal uit, dus \"bedienen\" bij een naam doet nu niets.");
+  if (dood.includes("bedienen")) zinnen.push("Bedienen, temperatuur, verplaatsen, hernoemen en ruimtes staan hierboven allemaal uit, dus \"bedienen\" bij een naam doet nu niets.");
   $("#hoofd-uit").hidden = !zinnen.length;
   $("#hoofd-uit").textContent = zinnen.join(" ");
 }

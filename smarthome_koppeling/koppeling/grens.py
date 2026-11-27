@@ -204,26 +204,62 @@ def bedien(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     return {"oud": oud, "nu": {i: na.states.get(i, {}).get("state") for i in ids}}
 
 
-# ---------------------------------------------------------------- register (verplaatsen, ruimtes)
+# ---------------------------------------------------------------- register (verplaatsen, hernoemen, ruimtes)
+ICOON = re.compile(r"^mdi:[a-z0-9]+(-[a-z0-9]+)*$")
+
+
+def _controleer_hernoem(o: dict) -> dict:
+    """Naam: 1 tot 50 tekens (of None = terug naar de naam van de fabrikant). Icoon: mdi:… (of None = standaard)."""
+    o = dict(o)
+    for veld in ("name", "name_by_user"):
+        if veld in o and o[veld] is not None:
+            naam = " ".join(str(o[veld]).split())
+            if not 1 <= len(naam) <= 50:
+                raise Ongeldig("naam: 1 tot 50 tekens")
+            o[veld] = naam
+    if "icon" in o and o["icon"] is not None and not (isinstance(o["icon"], str) and ICOON.match(o["icon"]) and len(o["icon"]) <= 64):
+        raise Ongeldig("icoon moet een mdi-icoon zijn, bijvoorbeeld mdi:lamp")
+    return o
+
+
 def register(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     eis_schrijven(inst)
     o = data.get("opdracht")
     if not isinstance(o, dict):
         raise Ongeldig("opdracht ontbreekt")
     t = o.get("type")
+    # Per opdracht de toegestane veldensets: verplaatsen (area_id) óf hernoemen (naam en/of icoon), nooit gemengd.
     sleutels = {
-        "config/entity_registry/update": {"type", "entity_id", "area_id"},
-        "config/device_registry/update": {"type", "device_id", "area_id"},
-        "config/area_registry/create": {"type", "name"},
-        "config/area_registry/delete": {"type", "area_id"},
+        "config/entity_registry/update": [{"type", "entity_id", "area_id"}, {"type", "entity_id", "name"},
+                                          {"type", "entity_id", "icon"}, {"type", "entity_id", "name", "icon"}],
+        "config/device_registry/update": [{"type", "device_id", "area_id"}, {"type", "device_id", "name_by_user"}],
+        "config/area_registry/create": [{"type", "name"}],
+        "config/area_registry/delete": [{"type", "area_id"}],
     }
     if t not in sleutels:
         raise Geweigerd(f"registeropdracht niet toegestaan: {t}")
-    if set(o) != sleutels[t]:
-        raise Geweigerd(f"bij {t} alleen de velden {', '.join(sorted(sleutels[t] - {'type'}))}")
+    if set(o) not in sleutels[t]:
+        raise Geweigerd(f"bij {t} alleen de velden " + " of ".join(", ".join(sorted(s - {"type"})) for s in sleutels[t]))
+    hernoem = t in ("config/entity_registry/update", "config/device_registry/update") and "area_id" not in o
+    if hernoem:
+        o = _controleer_hernoem(o)
     with SCHRIJF_SLOT:
         huis = Huis(ha)
-        if t in ("config/entity_registry/update", "config/device_registry/update"):
+        if hernoem:
+            eis_recht(inst, opslag, "hernoemen")
+            if t == "config/entity_registry/update":
+                e = huis.entities.get(o["entity_id"])
+                if not e:
+                    raise Ongeldig("entiteit staat niet in het register")
+                if huis.verborgen(o["entity_id"]):
+                    raise Geweigerd("dit is een systeemonderdeel; dat hernoem je in Home Assistant zelf")
+                doel, oud = o["entity_id"], {k: e.get(k) for k in ("name", "icon") if k in o}
+            else:
+                d = huis.devices.get(o["device_id"])
+                if not d:
+                    raise Ongeldig("apparaat bestaat niet")
+                doel, oud = o["device_id"], {"name_by_user": d.get("name_by_user")}
+        elif t in ("config/entity_registry/update", "config/device_registry/update"):
             eis_recht(inst, opslag, "verplaatsen")
             if o["area_id"] is not None and o["area_id"] not in huis.areas:
                 raise Ongeldig("die ruimte bestaat niet")

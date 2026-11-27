@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.3.6
+
+- Nieuw recht **Apparaten hernoemen** (standaard uit). Staat het aan, dan kun je in het portaal onder Mijn huis een
+  tegel ingedrukt houden en de naam en het icoon van dat apparaat wijzigen. Het wordt in Home Assistant zelf
+  opgeslagen, dus je ziet het ook in de app en je dashboards. De add-on staat alleen naam en icoon toe (geen andere
+  velden), alleen voor apparaten van de bewoner, en onthoudt de oude naam zodat het terug kan.
+
 ## 0.3.5
 
 - Rechten: de vijf hoofdschakelaars zijn nu grote schakelaars, met de stand ernaast ("Staat aan" / "Staat uit").
