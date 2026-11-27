@@ -28,7 +28,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
 from .ha import HaFout
-from .rechten import RechtenFout
+from .rechten import RechtenFout, ha_gebruikers_lijst
 
 log = logging.getLogger("koppeling")
 
@@ -93,11 +93,8 @@ class ChatServer:
             (users,) = self.k.ha.ws([{"type": "config/auth/list"}], streng=True)
         except HaFout:
             return []
-        lijst = [{"id": u.get("id"), "naam": u.get("name") or u.get("username") or "",
-                  "beheerder": bool(u.get("is_owner")) or "system-admin" in (u.get("group_ids") or []),
-                  "actief": bool(u.get("is_active", True))}
-                 for u in (users if isinstance(users, list) else [])
-                 if isinstance(u, dict) and not u.get("system_generated") and HA_ID.match(str(u.get("id") or ""))]
+        lijst = ha_gebruikers_lijst(users)
+        self.k.rechten.zet_technisch(lijst)
         self._gebruikers = (time.monotonic(), lijst)
         return lijst
 

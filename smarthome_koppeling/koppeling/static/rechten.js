@@ -10,7 +10,8 @@ const HUIS = [["bedienen", "Apparaten bedienen", "Lampen en stekkers aan, uit en
   ["bouwen", "Huis aanpassen", "Voorstellen voor knoppen, automatiseringen en standen; pas na goedkeuren."]];
 const RECHTEN = [["vragen", "vragen"], ["bedienen", "bedienen"], ["voorstellen", "aanpassingen vragen"],
   ["goedkeuren", "goedkeuren"], ["terugdraaien", "terugdraaien"]];
-const SOORT = { hoofd: "Hoofdaccount", gezin: "Gezinslid", tablet: "Tablet" };
+const SOORT = { hoofd: "Hoofdaccount", gezin: "Gezinslid", tablet: "Tablet", geen: "Geen toegang" };
+const UIT = { vragen: false, bedienen: false, voorstellen: false, goedkeuren: false, terugdraaien: false };
 let ws = null, nr = 0, staat = null;
 const wacht = new Map();
 
@@ -57,15 +58,16 @@ function toon(d) {
   const bekend = new Map(Object.entries(s.gebruikers));
   const lijst = (d.ha_gebruikers && d.ha_gebruikers.length ? d.ha_gebruikers : [...bekend.keys()].map((id) => ({ id, naam: bekend.get(id).naam })));
   $("#gebruikers").innerHTML = lijst.length ? lijst.map((u) => {
-    const g = bekend.get(u.id) || { soort: "gezin", rechten: { vragen: true, bedienen: true, voorstellen: true, goedkeuren: false, terugdraaien: false }, naam: u.naam };
-    const tablet = g.soort === "tablet";
+    const g = bekend.get(u.id) || (u.technisch ? { soort: "geen", rechten: UIT, naam: u.naam }
+      : { soort: "gezin", rechten: { vragen: true, bedienen: true, voorstellen: true, goedkeuren: false, terugdraaien: false }, naam: u.naam });
+    const tablet = g.soort === "tablet", dicht = g.soort === "geen";
     const kies = mag ? `<select data-soort="${esc(u.id)}">${Object.entries(SOORT).map(([k, t]) => `<option value="${k}" ${g.soort === k ? "selected" : ""}>${t}</option>`).join("")}</select>`
       : `<span class="slot">${SOORT[g.soort]}</span>`;
     const vinkjes = RECHTEN.map(([k, t]) => {
-      const opslot = tablet && (k === "goedkeuren" || k === "terugdraaien");
-      return `<label title="${opslot ? "Nooit voor een tablet" : ""}"><input type="checkbox" data-gebruiker="${esc(u.id)}" data-recht="${k}" ${g.rechten[k] ? "checked" : ""} ${!mag || opslot ? "disabled" : ""}> ${t}${opslot ? " 🔒" : ""}</label>`;
+      const opslot = dicht || (tablet && (k === "goedkeuren" || k === "terugdraaien"));
+      return `<label title="${opslot ? (dicht ? "Dit account heeft geen toegang" : "Nooit voor een tablet") : ""}"><input type="checkbox" data-gebruiker="${esc(u.id)}" data-recht="${k}" ${g.rechten[k] ? "checked" : ""} ${!mag || opslot ? "disabled" : ""}> ${t}${opslot && !dicht ? " 🔒" : ""}</label>`;
     }).join("");
-    return `<div class="rij"><div><b>${esc(u.naam || g.naam || "Onbekend")}</b>${u.beheerder ? "<small>beheerder in Home Assistant</small>" : ""}
+    return `<div class="rij"><div><b>${esc(u.naam || g.naam || "Onbekend")}</b>${u.beheerder ? "<small>beheerder in Home Assistant</small>" : ""}${u.technisch && !u.beheerder ? "<small>koppeling, geen persoon</small>" : ""}
       <div class="vinkjes">${vinkjes}</div></div>${kies}</div>`;
   }).join("") : `<p class="sub">${mag ? "Geen accounts gevonden." : "Alleen een beheerder ziet de accounts."}</p>`;
   $("#opslaan").hidden = !mag;
@@ -86,10 +88,16 @@ function verzamel() {
 }
 
 document.addEventListener("change", (e) => {
-  if (e.target.matches("[data-soort]") && e.target.value === "tablet") {
-    document.querySelectorAll(`[data-gebruiker="${CSS.escape(e.target.dataset.soort)}"][data-recht="goedkeuren"],[data-gebruiker="${CSS.escape(e.target.dataset.soort)}"][data-recht="terugdraaien"]`)
-      .forEach((c) => { c.checked = false; c.disabled = true; });
-  }
+  if (!e.target.matches("[data-soort]")) return;
+  const id = CSS.escape(e.target.dataset.soort), soort = e.target.value;
+  const std = { hoofd: [1, 1, 1, 1, 1], gezin: [1, 1, 1, 0, 0], tablet: [1, 1, 1, 0, 0], geen: [0, 0, 0, 0, 0] }[soort];
+  RECHTEN.forEach(([k], i) => {
+    const c = document.querySelector(`[data-gebruiker="${id}"][data-recht="${k}"]`);
+    if (!c) return;
+    const opslot = soort === "geen" || (soort === "tablet" && (k === "goedkeuren" || k === "terugdraaien"));
+    c.checked = !!std[i]; c.disabled = opslot;
+    c.parentElement.title = opslot ? (soort === "geen" ? "Dit account heeft geen toegang" : "Nooit voor een tablet") : "";
+  });
 });
 
 $("#opslaan").addEventListener("click", async () => {

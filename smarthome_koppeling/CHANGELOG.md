@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.3.1
+
+- Rechten: nieuwe keuze **Geen toegang** (alles uit). Accounts die een koppeling zijn in plaats van een persoon (zoals
+  MQTT, Zigbee2MQTT, Node-RED of ESPHome) staan daar standaard op, ook als ze nog nooit zijn opgeslagen. Een account
+  met geen toegang kan ook nooit rechten wijzigen.
+
 ## 0.3.0
 
 - Het menu-item heet nu **Jouw slimme huis** en toont het hele portaal (Assistent, Mijn huis, Aanpassingen, Mijn

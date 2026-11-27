@@ -6,10 +6,12 @@ berichtsoort voor), een HA-automatisering ook niet (het scherm neemt alleen de i
 
     huis         {bedienen, temperatuur, verplaatsen, ruimtes, bouwen}: wat de assistent in dit huis mag
     temp_min/max grenzen van de bewoner, altijd binnen de buitengrenzen uit de add-on-opties
-    gebruikers   {ha_id: {naam, soort: hoofd|gezin|tablet, rechten: {vragen, bedienen, voorstellen, goedkeuren,
+    gebruikers   {ha_id: {naam, soort: hoofd|gezin|tablet|geen, rechten: {vragen, bedienen, voorstellen, goedkeuren,
                  terugdraaien}}}
 Tablet: goedkeuren en terugdraaien altijd uit (ook als iemand ze probeert aan te zetten), en een tablet kan nooit
 rechten wijzigen, ook niet als het HA-account (verkeerd) beheerder is.
+Geen toegang: alles uit, altijd. Technische accounts (MQTT, Zigbee2MQTT, Node-RED, ...) staan standaard zo, ook als
+ze nog niet in rechten.json staan; een beheerder kan dat op het Rechten-scherm bewust anders zetten.
 """
 from __future__ import annotations
 
@@ -21,13 +23,22 @@ HUIS_SOORTEN = ("bedienen", "temperatuur", "verplaatsen", "ruimtes", "bouwen")
 HUIS_UITLEG = {"bedienen": "Apparaten bedienen", "temperatuur": "Temperatuur regelen",
                "verplaatsen": "Apparaten verplaatsen", "ruimtes": "Ruimtes beheren", "bouwen": "Huis aanpassen"}
 GEBRUIKER_RECHTEN = ("vragen", "bedienen", "voorstellen", "goedkeuren", "terugdraaien")
-SOORTEN = ("hoofd", "gezin", "tablet")
+SOORTEN = ("hoofd", "gezin", "tablet", "geen")
 STANDAARD = {
     "hoofd": {"vragen": True, "bedienen": True, "voorstellen": True, "goedkeuren": True, "terugdraaien": True},
     "gezin": {"vragen": True, "bedienen": True, "voorstellen": True, "goedkeuren": False, "terugdraaien": False},
     "tablet": {"vragen": True, "bedienen": True, "voorstellen": True, "goedkeuren": False, "terugdraaien": False},
+    "geen": dict.fromkeys(GEBRUIKER_RECHTEN, False),
 }
 TABLET_NOOIT = ("goedkeuren", "terugdraaien")
+# Accounts die geen mens zijn maar een koppeling (MQTT-broker, Zigbee2MQTT, Node-RED, ESPHome, ...): standaard dicht.
+TECHNISCH = re.compile(r"mqtt|mosquitto|zigbee|z2m|z-?wave|node-?red|esphome|frigate|broker|bridge|"
+                       r"\b(api|bot|service|system|systeem|integratie|koppeling)\b", re.I)
+
+
+def is_technisch(*namen: str | None) -> bool:
+    """Lijkt dit HA-account een koppeling in plaats van een mens? (naam of gebruikersnaam)"""
+    return any(TECHNISCH.search(str(n or "")) for n in namen)
 TEMP_STANDAARD = (16.0, 22.0)
 HA_ID = re.compile(r"^[0-9a-f]{32}$")
 OUDE_HELPERS = {
@@ -40,6 +51,16 @@ OUDE_HELPERS = {
 BESTAND = "rechten.json"
 
 _slot = threading.RLock()
+
+
+def ha_gebruikers_lijst(users) -> list[dict]:
+    """Uit config/auth/list: de HA-gebruikers zonder systeemaccounts, met beheerder/actief/technisch."""
+    return [{"id": u.get("id"), "naam": u.get("name") or u.get("username") or "",
+             "beheerder": bool(u.get("is_owner")) or "system-admin" in (u.get("group_ids") or []),
+             "actief": bool(u.get("is_active", True)),
+             "technisch": not u.get("is_owner") and is_technisch(u.get("name"), u.get("username"))}
+            for u in (users if isinstance(users, list) else [])
+            if isinstance(u, dict) and not u.get("system_generated") and HA_ID.match(str(u.get("id") or ""))]
 
 
 class RechtenFout(Exception):
@@ -56,6 +77,12 @@ class Rechten:
     def __init__(self, opslag, inst):
         self.opslag = opslag
         self.inst = inst
+        self.technisch: dict[str, str] = {}  # ha_id -> naam van technische accounts (uit HA, zie zet_technisch)
+
+    def zet_technisch(self, ha_gebruikers: list[dict]) -> None:
+        """Onthoud welke HA-accounts technisch zijn; die staan op 'geen toegang' zolang er niets voor ze is opgeslagen."""
+        self.technisch = {str(u["id"]).lower(): str(u.get("naam") or "")[:60] for u in ha_gebruikers or []
+                          if u.get("technisch") and HA_ID.match(str(u.get("id") or "").lower())}
 
     # ---------------- lezen
     def ruw(self) -> dict | None:
@@ -79,7 +106,11 @@ class Rechten:
             rr = {k: bool((g.get("rechten") or {}).get(k, STANDAARD[soort][k])) for k in GEBRUIKER_RECHTEN}
             if soort == "tablet":
                 rr.update({k: False for k in TABLET_NOOIT})
+            if soort == "geen":
+                rr = dict(STANDAARD["geen"])
             gebr[hid] = {"naam": str(g.get("naam") or "")[:60], "soort": soort, "rechten": rr}
+        for hid, naam in self.technisch.items():  # technisch en nog niet opgeslagen: standaard dicht
+            gebr.setdefault(hid, {"naam": naam, "soort": "geen", "rechten": dict(STANDAARD["geen"])})
         return {"huis": huis, "temp_min": tmin, "temp_max": tmax, "buiten_min": lo, "buiten_max": hi,
                 "gebruikers": gebr, "gewijzigd_door": r.get("gewijzigd_door"), "gewijzigd_op": r.get("gewijzigd_op")}
 
@@ -104,6 +135,8 @@ class Rechten:
             return False, "Onbekende gebruiker: log in Home Assistant in met je eigen account."
         if self.gebruiker(hid)["soort"] == "tablet":
             return False, "Dit account is een tablet. Rechten wijzigen kan alleen met een eigen account."
+        if self.gebruiker(hid)["soort"] == "geen":
+            return False, "Dit account heeft geen toegang. Rechten wijzigen kan alleen met een eigen account."
         if not is_beheerder:
             return False, "Alleen een beheerder van Home Assistant kan de rechten wijzigen."
         return True, ""
@@ -145,8 +178,12 @@ class Rechten:
                         cur["rechten"][k] = v
                 if soort == "tablet":
                     cur["rechten"].update({k: False for k in TABLET_NOOIT})
+                if soort == "geen":
+                    cur["rechten"] = dict(STANDAARD["geen"])
                 if hid == door_id and soort == "tablet":
                     raise RechtenFout("Je kunt je eigen account niet als tablet markeren.")
+                if hid == door_id and soort == "geen":
+                    raise RechtenFout("Je kunt je eigen account niet op geen toegang zetten.")
                 cur["soort"] = soort
                 if isinstance(g.get("naam"), str):
                     cur["naam"] = g["naam"][:60]

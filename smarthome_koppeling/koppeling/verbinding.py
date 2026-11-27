@@ -18,7 +18,7 @@ from . import PROTOCOL, VERSIE, grens, voorstel
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
-from .rechten import Rechten
+from .rechten import Rechten, ha_gebruikers_lijst
 
 log = logging.getLogger("koppeling")
 
@@ -297,7 +297,12 @@ class Koppeling:
         except HaFout:
             # HA (nog) niet bereikbaar: geen rechten.json maken; tot de volgende start geldt "alles uit" (veilig).
             log.warning("rechten: HA niet bereikbaar bij de start; overname van de oude helpers volgt bij de volgende start")
-        herstel =await asyncio.to_thread(voorstel.herstel_onderbroken, self.ha, self.inst, self.opslag)
+        try:  # technische accounts (MQTT e.d.) meteen herkennen, zodat ze vanaf de start geen toegang hebben
+            (users,) = await asyncio.to_thread(self.ha.ws, [{"type": "config/auth/list"}])
+            self.rechten.zet_technisch(ha_gebruikers_lijst(users))
+        except HaFout:
+            pass
+        herstel = await asyncio.to_thread(voorstel.herstel_onderbroken, self.ha, self.inst, self.opslag)
         for r in herstel:
             log.warning("voorstel %s was onderbroken: %s", r.get("voorstel_id"), r.get("status"))
             self.opslag.voeg_uitkomst_toe({"type": "uitkomst", "id": f"herstel-{r.get('voorstel_id')}",
