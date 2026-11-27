@@ -34,3 +34,25 @@ select { font: inherit; color: inherit; background: var(--kaart); border: 1px so
 .vinkjes label.dood { color: var(--zacht); text-decoration: line-through; text-decoration-color: var(--zacht); }
 .melding { background: var(--oranje-zacht); color: var(--oranje); border-radius: 12px; padding: 10px 12px; margin: 0; }
 .slot { color: var(--zacht); font-size: 13px; }
+.melding.sterk { background: var(--rood-zacht); color: var(--rood); font-weight: 600; margin: 8px 0 4px; }
+
+/* Hoofdschakelaars: grote schakelaar, de hele rij is aanklikbaar. */
+.rij.schakel { cursor: pointer; padding: 12px 10px; margin: 0 -10px; border-radius: 12px; transition: background .15s; }
+.rij.schakel:hover { background: var(--accent-zacht); }
+.rij.schakel.aan { background: var(--accent-zacht); }
+.rij.schakel.vast { cursor: default; }
+.rij.schakel.vast:hover:not(.aan) { background: transparent; }
+.rij.schakel b { font-size: 16px; }
+.schakelaar { position: relative; display: flex; align-items: center; gap: 10px; flex: none; }
+.schakelaar .stand { min-width: 5.2em; white-space: nowrap; text-align: right; font-weight: 700; color: var(--zacht); }
+.rij.aan .schakelaar .stand { color: var(--accent); }
+.schakelaar input { position: absolute; right: 0; top: 50%; width: 60px; height: 34px; margin: 0; transform: translateY(-50%);
+  opacity: 0; cursor: inherit; }
+.baan { position: relative; width: 60px; height: 34px; border-radius: 17px; background: var(--lijn);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); transition: background .2s; pointer-events: none; }
+.baan::after { content: ""; position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); transition: transform .2s; }
+.schakelaar input:checked + .baan { background: var(--accent); }
+.schakelaar input:checked + .baan::after { transform: translateX(26px); }
+.schakelaar input:focus-visible + .baan { outline: 3px solid var(--accent); outline-offset: 2px; }
+.schakelaar input:disabled + .baan { opacity: .55; }

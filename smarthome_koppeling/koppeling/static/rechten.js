@@ -49,8 +49,12 @@ function toon(d) {
     : (d.reden || "Je kunt de rechten bekijken, maar niet wijzigen.");
   $("#waarschuwing").hidden = !d.waarschuwing;
   $("#waarschuwing").textContent = d.waarschuwing || "";
-  $("#huis").innerHTML = HUIS.map(([k, t, uitleg]) => `<div class="rij"><div><b>${esc(t)}</b><small>${esc(uitleg)}</small></div>
-    <label><input type="checkbox" data-huis="${k}" ${s.huis[k] ? "checked" : ""} ${mag ? "" : "disabled"}> <span class="stand">${s.huis[k] ? "aan" : "uit"}</span></label></div>`).join("");
+  // Grote schakelaar per hoofdrecht; de hele rij is aanklikbaar (label). Het vinkje zelf blijft een checkbox (data-huis).
+  $("#huis").innerHTML = HUIS.map(([k, t, uitleg]) => `<label class="rij schakel${s.huis[k] ? " aan" : ""}${mag ? "" : " vast"}">
+    <div><b>${esc(t)}</b><small>${esc(uitleg)}</small></div>
+    <span class="schakelaar"><span class="stand">${s.huis[k] ? "Staat aan" : "Staat uit"}</span>
+      <input type="checkbox" role="switch" data-huis="${k}" aria-label="${esc(t)}" ${s.huis[k] ? "checked" : ""} ${mag ? "" : "disabled"}>
+      <span class="baan" aria-hidden="true"></span></span></label>`).join("");
   $("#tmin").value = s.temp_min; $("#tmax").value = s.temp_max;
   $("#tmin").disabled = $("#tmax").disabled = !mag;
   $("#tmin").min = $("#tmax").min = s.buiten_min; $("#tmin").max = $("#tmax").max = s.buiten_max;
@@ -81,8 +85,14 @@ function controleer() {
   const aan = {};
   document.querySelectorAll("[data-huis]").forEach((c) => {
     aan[c.dataset.huis] = c.checked;
-    c.parentElement.querySelector(".stand").textContent = c.checked ? "aan" : "uit";
+    c.parentElement.querySelector(".stand").textContent = c.checked ? "Staat aan" : "Staat uit";
+    c.closest(".rij").classList.toggle("aan", c.checked);
   });
+  const niets = !Object.values(aan).some(Boolean);
+  $("#alles-uit").hidden = !niets;
+  $("#alles-uit").textContent = niets ? ((staat && staat.mag_wijzigen)
+    ? "Alles staat uit: de assistent mag nu niets in dit huis. Zet hieronder aan wat hij mag en tik op Opslaan."
+    : "Alles staat uit: de assistent mag nu niets in dit huis. Een beheerder kan dit aanzetten.") : "";
   const dood = Object.keys(NODIG).filter((r) => !NODIG[r].some((h) => aan[h]));
   document.querySelectorAll("[data-recht]").forEach((c) => {
     const nutteloos = dood.includes(c.dataset.recht);

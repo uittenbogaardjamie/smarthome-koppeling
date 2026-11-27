@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.3.5
+
+- Rechten: de vijf hoofdschakelaars zijn nu grote schakelaars, met de stand ernaast ("Staat aan" / "Staat uit").
+  Het oude vinkje met "uit" erachter leek een knop om iets uit te zetten. Je kunt op de hele rij tikken. Staat alles
+  uit, dan staat bovenaan een rode melding dat de assistent nu niets mag.
+
 ## 0.3.4
 
 - Rechten: duidelijker dat de schakelaars van het huis de hoofdschakelaars zijn. Staat er een uit, dan zie je bij
