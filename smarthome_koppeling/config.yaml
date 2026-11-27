@@ -1,0 +1,42 @@
+name: Smarthome-koppeling
+version: "0.2.1"
+slug: smarthome_koppeling
+description: Veilige koppeling met het klantportaal. Het huis belt zelf naar buiten; de add-on bewaakt wat mag.
+url: https://github.com/uittenbogaardjamie/smarthome-koppeling
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+# Alleen de Core-API van HA (via de Supervisor). Geen Supervisor-API, geen poorten, geen host-netwerk, geen mappen.
+homeassistant_api: true
+hassio_api: false
+host_network: false
+# Menu-item "Assistent" in de zijbalk (ontwerp §12). Alleen via de ingress van HA (dus na inloggen in HA);
+# de chatserver neemt alleen verbindingen van de Supervisor (172.30.32.2) aan.
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:robot-happy-outline
+panel_title: Assistent
+options:
+  portaal_url: ""
+  koppelcode: ""
+  alleen_lezen: false
+  dashboards: []
+  max_risico: midden
+  temp_min: 10
+  temp_max: 25
+  schakelaars_aan_vanuit_portaal: false
+schema:
+  portaal_url: url
+  koppelcode: str?
+  alleen_lezen: bool
+  dashboards:
+    - str
+  max_risico: list(laag|midden)
+  temp_min: float(5,30)
+  temp_max: float(5,30)
+  schakelaars_aan_vanuit_portaal: bool
+# Later (echte klanten): kant-en-klare images, zodat het kastje niets zelf bouwt.
+# image: ghcr.io/<organisatie>/{arch}-smarthome-koppeling

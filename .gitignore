@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+# Blijft lokaal (niet in de openbare add-on-repository):
+# - test/: testgegevens met de (nep-)koppelsleutel, het journaal, backups en paden van de test-pc
+# - ontwerp.md: intern ontwerp met test- en netwerkdetails
+test/
+ontwerp.md

@@ -1,0 +1,482 @@
+{
+ "_uitleg": "Gemaakt door scripts/huisstijl-maken.py uit glas-tablet.yaml. Niet met de hand aanpassen.",
+ "button_card_templates": {
+  "glas_basis": {
+   "show_state": false,
+   "styles": {
+    "card": [
+     {
+      "border-radius": "24px"
+     },
+     {
+      "padding": "16px"
+     },
+     {
+      "background": "rgba(34,22,58,0.38)"
+     },
+     {
+      "color": "#fff"
+     },
+     {
+      "border": "1px solid rgba(255,255,255,.13)"
+     },
+     {
+      "box-shadow": "0 8px 25px rgba(24,17,48,.12)"
+     },
+     {
+      "backdrop-filter": "blur(18px)"
+     },
+     {
+      "font-family": "var(--paper-font-body1_-_font-family, sans-serif)"
+     },
+     {
+      "transition": "background .3s, color .3s"
+     }
+    ],
+    "grid": [
+     {
+      "grid-template-areas": "\"i\" \"n\" \"l\""
+     },
+     {
+      "grid-template-columns": "1fr"
+     },
+     {
+      "grid-template-rows": "1fr min-content min-content"
+     },
+     {
+      "justify-items": "start"
+     }
+    ],
+    "img_cell": [
+     {
+      "justify-content": "center"
+     },
+     {
+      "justify-self": "start"
+     },
+     {
+      "align-self": "start"
+     },
+     {
+      "width": "46px"
+     },
+     {
+      "height": "46px"
+     },
+     {
+      "border-radius": "50%"
+     },
+     {
+      "background": "rgba(255,255,255,.14)"
+     }
+    ],
+    "icon": [
+     {
+      "width": "26px"
+     },
+     {
+      "color": "#fff"
+     }
+    ],
+    "name": [
+     {
+      "justify-self": "start"
+     },
+     {
+      "font-size": "14px"
+     },
+     {
+      "font-weight": 650
+     },
+     {
+      "padding-top": "9px"
+     },
+     {
+      "white-space": "normal"
+     },
+     {
+      "text-align": "left"
+     },
+     {
+      "line-height": 1.2
+     }
+    ],
+    "label": [
+     {
+      "justify-self": "start"
+     },
+     {
+      "font-size": "12px"
+     },
+     {
+      "opacity": 0.72
+     },
+     {
+      "padding-top": "3px"
+     }
+    ],
+    "state": [
+     {
+      "justify-self": "start"
+     },
+     {
+      "font-size": "22px"
+     },
+     {
+      "font-weight": 650
+     },
+     {
+      "padding-top": "6px"
+     }
+    ]
+   },
+   "extra_styles": ":host{--mdc-ripple-color:#fff}\nha-card:hover{filter:brightness(1.07)}\n",
+   "state": [
+    {
+     "id": "onbereikbaar",
+     "operator": "template",
+     "value": "[[[ return !entity || entity.state === 'unavailable'; ]]]",
+     "styles": {
+      "card": [
+       {
+        "opacity": 0.5
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "glas_kop": {
+   "show_icon": false,
+   "tap_action": {
+    "action": "none"
+   },
+   "styles": {
+    "card": [
+     {
+      "background": "none"
+     },
+     {
+      "border": "none"
+     },
+     {
+      "box-shadow": "none"
+     },
+     {
+      "padding": "10px 3px 8px"
+     },
+     {
+      "color": "#fff"
+     }
+    ],
+    "name": [
+     {
+      "justify-self": "start"
+     },
+     {
+      "font-size": "21px"
+     },
+     {
+      "font-weight": 650
+     },
+     {
+      "letter-spacing": "-.4px"
+     }
+    ],
+    "label": [
+     {
+      "justify-self": "start"
+     },
+     {
+      "font-size": "12px"
+     },
+     {
+      "opacity": 0.7
+     },
+     {
+      "margin-top": "5px"
+     }
+    ]
+   }
+  },
+  "glas_licht": {
+   "template": "glas_basis",
+   "show_label": true,
+   "label": "[[[ if (!entity) return 'Niet gevonden';\n    if (entity.state === 'unavailable') return 'Niet bereikbaar';\n    if (entity.state !== 'on') return 'Uit';\n    const b = entity.attributes.brightness;\n    return b ? 'Aan · ' + Math.round(b / 2.55) + '%' : 'Aan'; ]]]\n",
+   "tap_action": {
+    "action": "toggle"
+   },
+   "hold_action": {
+    "action": "more-info"
+   },
+   "styles": {
+    "card": [
+     {
+      "min-height": "112px"
+     }
+    ]
+   },
+   "state": [
+    {
+     "id": "aan",
+     "value": "on",
+     "styles": {
+      "card": [
+       {
+        "background": "#fff1dc"
+       },
+       {
+        "color": "#30223e"
+       }
+      ],
+      "icon": [
+       {
+        "color": "#d48b28"
+       }
+      ],
+      "img_cell": [
+       {
+        "background": "#f5d8a5"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "glas_klimaat": {
+   "template": "glas_basis",
+   "icon": "mdi:thermometer",
+   "show_state": true,
+   "show_label": true,
+   "state_display": "[[[ if (!entity) return '—';\n    const t = entity.attributes.current_temperature;\n    return (t ?? '—') + ' °C'; ]]]\n",
+   "label": "[[[ if (!entity) return 'Niet gevonden';\n    if (entity.state === 'unavailable') return 'Niet bereikbaar';\n    if (entity.state === 'off') return 'Verwarming uit';\n    const a = entity.attributes;\n    if (a.temperature != null) return 'Doel ' + a.temperature + ' °C';\n    if (a.target_temp_low != null) return 'Doel ' + a.target_temp_low + '–' + a.target_temp_high + ' °C';\n    return ''; ]]]\n",
+   "tap_action": {
+    "action": "more-info"
+   },
+   "styles": {
+    "card": [
+     {
+      "height": "150px"
+     }
+    ],
+    "grid": [
+     {
+      "grid-template-areas": "\"i\" \"n\" \"s\" \"l\""
+     },
+     {
+      "grid-template-rows": "1fr min-content min-content min-content"
+     }
+    ]
+   },
+   "state": [
+    {
+     "id": "aan",
+     "operator": "template",
+     "value": "[[[ return !!entity && entity.attributes.hvac_action === 'heating'; ]]]",
+     "styles": {
+      "card": [
+       {
+        "background": "#fff1dc"
+       },
+       {
+        "color": "#30223e"
+       }
+      ],
+      "icon": [
+       {
+        "color": "#d48b28"
+       }
+      ],
+      "img_cell": [
+       {
+        "background": "#f5d8a5"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "glas_sensor": {
+   "template": "glas_basis",
+   "show_state": true,
+   "show_label": true,
+   "variables": {
+    "eenheid": "",
+    "decimalen": 0,
+    "uitleg": ""
+   },
+   "state_display": "[[[ const v = Number(entity?.state);\n    if (!Number.isFinite(v)) return '—';\n    return v.toLocaleString('nl-NL', { maximumFractionDigits: variables.decimalen })\n      + (variables.eenheid ? ' ' + variables.eenheid : ''); ]]]\n",
+   "label": "[[[ return variables.uitleg; ]]]",
+   "tap_action": {
+    "action": "more-info"
+   },
+   "styles": {
+    "card": [
+     {
+      "height": "150px"
+     }
+    ],
+    "grid": [
+     {
+      "grid-template-areas": "\"i\" \"n\" \"s\" \"l\""
+     },
+     {
+      "grid-template-rows": "1fr min-content min-content min-content"
+     }
+    ]
+   }
+  },
+  "glas_sfeer": {
+   "template": "glas_basis",
+   "entity": "input_select.huismodus",
+   "variables": {
+    "modus": "Gezellig",
+    "actie": "scene.VOORBEELD_gezellig"
+   },
+   "tap_action": {
+    "action": "multi-actions",
+    "actions": [
+     {
+      "action": "call-service",
+      "service": "[[[ return variables.actie.split('.')[0] + '.turn_on'; ]]]",
+      "service_data": {
+       "entity_id": "[[[ return variables.actie; ]]]"
+      }
+     },
+     {
+      "action": "call-service",
+      "service": "input_select.select_option",
+      "service_data": {
+       "entity_id": "input_select.huismodus",
+       "option": "[[[ return variables.modus; ]]]"
+      }
+     }
+    ]
+   },
+   "hold_action": {
+    "action": "none"
+   },
+   "styles": {
+    "card": [
+     {
+      "height": "104px"
+     },
+     {
+      "padding": "12px"
+     }
+    ],
+    "grid": [
+     {
+      "grid-template-areas": "\"i\" \"n\""
+     },
+     {
+      "grid-template-rows": "1fr min-content"
+     }
+    ],
+    "img_cell": [
+     {
+      "width": "40px"
+     },
+     {
+      "height": "40px"
+     },
+     {
+      "background": "rgba(255,255,255,.12)"
+     }
+    ],
+    "icon": [
+     {
+      "width": "25px"
+     },
+     {
+      "color": "#ffcea0"
+     }
+    ],
+    "name": [
+     {
+      "font-size": "12px"
+     },
+     {
+      "padding-top": "8px"
+     }
+    ]
+   },
+   "state": [
+    {
+     "id": "aan",
+     "operator": "template",
+     "value": "[[[ return entity.state === variables.modus; ]]]",
+     "styles": {
+      "card": [
+       {
+        "background": "#fff1dc"
+       },
+       {
+        "color": "#30223e"
+       }
+      ],
+      "icon": [
+       {
+        "color": "#d48b28"
+       }
+      ],
+      "img_cell": [
+       {
+        "background": "#f5d8a5"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ },
+ "basis": {
+  "thema": "zonsondergang",
+  "accent": "amber",
+  "vorm": "rond"
+ },
+ "themas": {
+  "zonsondergang": "linear-gradient(125deg, #253359 0%, #704588 34%, #bf507e 68%, #ed906b 100%)",
+  "noorderlicht": "linear-gradient(135deg, #0f2a3a 0%, #145a63 42%, #2f8f7f 76%, #9fd8a8 100%)",
+  "diepzee": "linear-gradient(140deg, #0b1633 0%, #173a73 50%, #2c6fb0 100%)",
+  "bos": "linear-gradient(135deg, #1c2a1f 0%, #2f4a33 45%, #6b7d4a 80%, #b9a66a 100%)",
+  "grafiet": "linear-gradient(135deg, #17181c 0%, #2a2c33 60%, #40424b 100%)",
+  "ochtend": "linear-gradient(135deg, #c9d6e8 0%, #e7d3df 50%, #f6e3cf 100%)"
+ },
+ "accenten": {
+  "amber": {
+   "on": "#fff1dc",
+   "ico": "#d48b28",
+   "circle": "#f5d8a5",
+   "ink": "#30223e"
+  },
+  "koraal": {
+   "on": "#ffe4dc",
+   "ico": "#d8573f",
+   "circle": "#f6c0b0",
+   "ink": "#3a1f1a"
+  },
+  "mint": {
+   "on": "#ddf5ea",
+   "ico": "#2c9a6a",
+   "circle": "#b5e6cf",
+   "ink": "#16302a"
+  },
+  "ijs": {
+   "on": "#e0eefc",
+   "ico": "#2f74c0",
+   "circle": "#b9d6f3",
+   "ink": "#142640"
+  },
+  "lavendel": {
+   "on": "#ece3fb",
+   "ico": "#7b52c4",
+   "circle": "#d5c4f3",
+   "ink": "#261a3d"
+  }
+ },
+ "vormen": {
+  "rond": "24px",
+  "strak": "10px"
+ }
+}

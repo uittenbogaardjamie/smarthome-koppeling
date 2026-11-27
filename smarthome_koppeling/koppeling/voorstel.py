@@ -1,0 +1,821 @@
+"""Voorstellen toepassen in het huis: eigen controle, backup vooraf, controle achteraf, terugzetten.
+
+Het portaal (bouw.py) heeft het voorstel al gecontroleerd en een mens heeft het goedgekeurd. Hier rekent de add-on
+het risico **opnieuw en zelf** uit, strenger dan bouw.py, tegen de stand van het huis en de lokale opties. Een gehackt
+portaal kan daardoor niets doen wat deze module weigert, wat er ook in het bericht staat.
+
+Strenger dan bouw.py:
+- bestaande scripts/automatiseringen starten of aan/uit zetten die de add-on niet zelf maakte: geweigerd
+  (een bestaand script kan een slot openen); scènes alleen als alle apparaten erin veilig zijn;
+- button/number/select en elk onbekend domein: geweigerd; input_*-helpers: midden (kunnen andere automatiseringen starten);
+- temperatuur alleen als vast getal binnen de lokale grenzen;
+- geen nieuwe links (://, www.) in automatiseringen, scènes, scripts of tegels, en geen nieuwe JavaScript in tegels;
+- dashboards: alleen de url_paths uit de opties, alleen tegels mogen veranderen; een dashboard uit die lijst dat nog
+  niet bestaat mag nieuw (eenvoudige opbouw; code in tegels alleen als die al op een toegestaan dashboard staat), en
+  bij terugdraaien haalt de add-on alleen een dashboard weg dat hij zelf maakte;
+- terugdraaien met de eigen backup in het huis; het portaal kan geen inhoud meesturen.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import time
+import unicodedata
+
+from .grens import SCHRIJF_SLOT, Geweigerd, Huis, Ongeldig, eis_schrijven, is_garage, veilig_id
+from .ha import Ha, HaFout
+from .instellingen import Instellingen
+from .opslag import Opslag, hash_van
+
+SOORTEN = ("scene", "script", "automatisering", "dashboard")  # ook de volgorde van toepassen
+REST_SOORT = {"automatisering": "automation", "scene": "scene", "script": "script"}
+MAX_STAPPEN = 3
+MAX_CONFIG = 20000
+TERUGDRAAI_DAGEN = 30
+ORDE = {"laag": 0, "midden": 1, "hoog": 2}
+
+AUTO_SLEUTELS = {"alias", "description", "triggers", "conditions", "actions", "mode", "max", "id"}
+SCRIPT_SLEUTELS = {"alias", "description", "sequence", "mode", "max", "icon"}
+SCENE_SLEUTELS = {"name", "entities", "icon", "id"}
+MODES = {"single", "restart", "queued", "parallel"}
+
+LAAG = {"light", "switch", "fan", "persistent_notification", "counter", "timer", "media_player"}
+HELPERS = {"input_boolean", "input_number", "input_select", "input_text", "input_datetime", "input_button"}
+MIDDEN = {"cover", "climate", "notify", "tts", "vacuum", "lawn_mower"}
+VRIJ_DOEL = {"notify", "tts", "persistent_notification"}
+NOOIT_TEKST = {"lock": "sloten", "alarm_control_panel": "het alarm", "camera": "camera's", "siren": "sirenes",
+               "valve": "kranen en kleppen", "homeassistant": "het hele systeem", "hassio": "het systeem zelf",
+               "shell_command": "opdrachten op het systeem", "rest_command": "verbindingen naar buiten",
+               "button": "knoppen (kunnen van alles doen)", "number": "instellingen van apparaten",
+               "select": "instellingen van apparaten"}
+SCENE_VEILIG = {"light", "switch", "fan", "media_player"}
+KAART_SOORTEN = {"tile", "button", "entity", "entities", "glance", "light", "thermostat", "heading", "markdown",
+                 "sensor", "gauge", "history-graph", "weather-forecast", "horizontal-stack", "vertical-stack",
+                 "grid", "custom:button-card", "area", "media-control"}
+KLIK_VELDEN = ("tap_action", "hold_action", "double_tap_action", "icon_tap_action")
+LINK = re.compile(r"://|www\.", re.I)
+
+# Testhaak (alleen op de pc): stop het proces hard na deze stap, om "kastje valt uit tijdens schrijven" te testen.
+_TEST_STOP_NA_STAP = os.environ.get("KOPPELING_TEST_STOP_NA_STAP")
+
+
+# ---------------------------------------------------------------- hulp
+def slug(tekst: str) -> str:
+    """Zoals HA een entity_id maakt van een naam (voor wat een eerdere stap in hetzelfde voorstel maakt)."""
+    t = unicodedata.normalize("NFKD", str(tekst)).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "_", t).strip("_") or "zonder_naam"
+
+
+def _lijst(v) -> list:
+    return [] if v is None else v if isinstance(v, list) else [v]
+
+
+def _sjabloon(v) -> bool:
+    if isinstance(v, str):
+        return "{{" in v or "{%" in v
+    if isinstance(v, dict):
+        return any(_sjabloon(x) for x in v.values())
+    if isinstance(v, list):
+        return any(_sjabloon(x) for x in v)
+    return False
+
+
+def _teksten(v, uit: set | None = None) -> set:
+    uit = set() if uit is None else uit
+    if isinstance(v, str):
+        uit.add(v)
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            _teksten(k, uit)
+            _teksten(x, uit)
+    elif isinstance(v, list):
+        for x in v:
+            _teksten(x, uit)
+    return uit
+
+
+class Risico:
+    def __init__(self):
+        self.niveau = "laag"
+        self.redenen: list[str] = []
+
+    def zet(self, niveau: str, reden: str) -> None:
+        if ORDE[niveau] > ORDE[self.niveau]:
+            self.niveau = niveau
+        r = f"{niveau}: {reden}"
+        if r not in self.redenen:
+            self.redenen.append(r)
+
+
+class Context:
+    def __init__(self, ha: Ha, inst: Instellingen, opslag: Opslag):
+        self.ha, self.inst, self.opslag = ha, inst, opslag
+        self.huis = Huis(ha)
+        (self.diensten,) = ha.ws([{"type": "get_services"}])
+        if not isinstance(self.diensten, dict):
+            self.diensten = {}
+        self.gemaakt = opslag.gemaakt()
+        self.nieuw: set[str] = set()  # entity_id's die een eerdere stap maakt
+
+    def bestaat(self, eid: str) -> bool:
+        return eid in self.huis.states or eid in self.nieuw
+
+    def eigen(self, eid: str) -> bool:
+        """Is deze automatisering/script/scène door de add-on zelf gemaakt?"""
+        dom, rest = eid.split(".", 1)
+        if eid in self.nieuw:
+            return True
+        if dom == "script":
+            return ("script", rest) in self.gemaakt
+        cid = str(self.huis.attr(eid).get("id") or "")
+        return ({"automation": "automatisering", "scene": "scene"}.get(dom), cid) in self.gemaakt
+
+
+# ---------------------------------------------------------------- risico van diensten en acties
+def _doelen(a: dict) -> tuple[list[str], bool]:
+    t = a.get("target") or {}
+    d = a.get("data") or {}
+    if not isinstance(t, dict) or not isinstance(d, dict):
+        raise Ongeldig("target en data moeten objecten zijn")
+    ids = []
+    for bron in (t.get("entity_id"), d.get("entity_id"), a.get("entity_id")):
+        for x in _lijst(bron):
+            if isinstance(x, str):
+                ids += [y.strip() for y in x.split(",") if y.strip()]
+    breed = any(t.get(k) or d.get(k) for k in ("area_id", "device_id", "floor_id", "label_id"))
+    return ids, breed
+
+
+def _scene_veilig(ctx: Context, eid: str, risico: Risico, waar: str) -> None:
+    """Een bestaande scène aanzetten: wat zit erin? (een scène kan ook een slot openen)"""
+    ents = ctx.huis.attr(eid).get("entity_id") or []
+    if eid in ctx.nieuw:
+        return  # wordt in dit voorstel zelf gemaakt en apart gecontroleerd
+    for i in ents:
+        d = str(i).split(".", 1)[0]
+        if d in SCENE_VEILIG or d in HELPERS:
+            continue
+        if d in ("climate", "cover") and not is_garage(ctx.huis, i):
+            risico.zet("midden", f"{waar}: scène {eid} regelt ook {d}")
+            continue
+        risico.zet("hoog", f"{waar}: scène {eid} bevat {NOOIT_TEKST.get(d, d)}")
+
+
+def _temperaturen(data: dict, ctx: Context, risico: Risico, waar: str) -> None:
+    for k in ("temperature", "target_temp_low", "target_temp_high"):
+        if k in data:
+            t = data[k]
+            if not isinstance(t, (int, float)) or not ctx.inst.temp_min <= float(t) <= ctx.inst.temp_max:
+                risico.zet("hoog", f"{waar}: temperatuur {t} buiten de grenzen van dit huis "
+                                   f"({ctx.inst.temp_min:g}–{ctx.inst.temp_max:g} °C)")
+
+
+def _dienst(dienst, a: dict, ctx: Context, risico: Risico, waar: str) -> None:
+    if not isinstance(dienst, str) or _sjabloon(dienst) or "." not in dienst:
+        risico.zet("hoog", f"{waar}: een actie waarvan de naam pas later wordt berekend")
+        return
+    dom, naam = dienst.split(".", 1)
+    data = a.get("data") or {}
+    ids, breed = _doelen(a)
+    if _sjabloon(a.get("target")) or any(_sjabloon(i) for i in ids):
+        risico.zet("hoog" if dom != "light" else "midden", f"{waar}: welk apparaat het is, wordt pas later berekend")
+    elif _sjabloon(data):
+        risico.zet("midden", f"{waar}: waarden worden pas later berekend")
+    if any(i == "all" for i in ids):
+        risico.zet("hoog", f"{waar}: alle apparaten tegelijk")
+    if breed:
+        risico.zet("midden" if dom in ("light", "fan", "media_player") else "hoog",
+                   f"{waar}: een hele ruimte/apparaat/label als doel")
+
+    if dom == "climate":
+        if naam == "turn_off" or data.get("hvac_mode") == "off":
+            risico.zet("hoog", f"{waar}: de verwarming uitzetten")
+        else:
+            _temperaturen(data, ctx, risico, waar)
+            risico.zet("midden", f"{waar}: de verwarming regelen")
+    elif dom == "cover":
+        if not ids or any(is_garage(ctx.huis, i) for i in ids):
+            risico.zet("hoog", f"{waar}: garagedeur of poort (of niet duidelijk welke)")
+        else:
+            risico.zet("midden", f"{waar}: rolluiken of gordijnen")
+    elif dom in ("script", "automation"):
+        doel = ids + ([f"script.{naam}"] if dom == "script" and naam not in ("turn_on", "turn_off", "toggle", "reload") else [])
+        if not doel or not all(ctx.eigen(i) for i in doel if i.startswith(dom + ".")):
+            risico.zet("hoog", f"{waar}: een bestaand(e) {dom} starten of aan/uit zetten die niet door het portaal gemaakt is")
+        if naam == "reload":
+            risico.zet("hoog", f"{waar}: alles herladen")
+    elif dom == "scene":
+        if naam != "turn_on":
+            risico.zet("hoog", f"{waar}: scènes maken of wijzigen tijdens het draaien ({dienst})")
+        for i in ids:
+            _scene_veilig(ctx, i, risico, waar)
+    elif dom in HELPERS:
+        if any(i.startswith("input_boolean.assistent_") for i in ids):
+            risico.zet("hoog", f"{waar}: de schakelaars van de assistent zelf")
+        else:
+            risico.zet("midden", f"{waar}: een hulpschakelaar (kan andere automatiseringen starten)")
+    elif dom in MIDDEN:
+        risico.zet("midden", f"{waar}: {dom}")
+    elif dom not in LAAG:
+        risico.zet("hoog", f"{waar}: {NOOIT_TEKST.get(dom, f'dit soort actie ({dom})')}")
+
+    for i in ids:
+        if i == "all" or _sjabloon(i):
+            continue
+        if not ctx.bestaat(i):
+            raise Ongeldig(f"{waar}: apparaat '{i}' bestaat niet")
+        edom = i.split(".", 1)[0]
+        if edom != dom and dom not in VRIJ_DOEL:
+            raise Ongeldig(f"{waar}: {dienst} past niet bij '{i}'")
+        if edom in ("switch", "light") and is_garage(ctx.huis, i):
+            risico.zet("hoog", f"{waar}: schakelaar van een garagedeur of poort")
+    if dom not in ("script",) and ctx.diensten and naam not in (ctx.diensten.get(dom) or {}):
+        raise Ongeldig(f"{waar}: de actie {dienst} bestaat niet in dit huis")
+
+
+def _voorwaarden(lijst, ctx: Context, waar: str) -> None:
+    for c in _lijst(lijst):
+        if isinstance(c, str):
+            continue
+        if not isinstance(c, dict) or not c.get("condition"):
+            raise Ongeldig(f"{waar}: elke voorwaarde moet een 'condition' hebben")
+        for i in _lijst(c.get("entity_id")):
+            if isinstance(i, str) and not _sjabloon(i) and not ctx.bestaat(i):
+                raise Ongeldig(f"{waar}: apparaat '{i}' in een voorwaarde bestaat niet")
+        _voorwaarden(c.get("conditions"), ctx, waar)
+
+
+def _triggers(lijst, ctx: Context, risico: Risico, waar: str) -> None:
+    for t in _lijst(lijst):
+        if not isinstance(t, dict) or not (t.get("trigger") or t.get("platform")):
+            raise Ongeldig(f"{waar}: elke trigger moet een soort hebben")
+        soort = t.get("trigger") or t.get("platform")
+        if soort == "webhook":
+            risico.zet("hoog", f"{waar}: starten vanaf internet (webhook)")
+        elif soort == "device":
+            risico.zet("midden", f"{waar}: trigger op apparaatniveau")
+        for i in _lijst(t.get("entity_id")):
+            if isinstance(i, str) and not _sjabloon(i) and not ctx.bestaat(i):
+                raise Ongeldig(f"{waar}: apparaat '{i}' in de trigger bestaat niet")
+
+
+def _acties(lijst, ctx: Context, risico: Risico, waar: str, diepte: int = 0) -> None:
+    lijst = _lijst(lijst)
+    if len(lijst) > 40 or diepte > 6:
+        raise Ongeldig(f"{waar}: te veel of te diep geneste acties")
+    for n, a in enumerate(lijst, 1):
+        w = f"{waar} actie {n}"
+        if not isinstance(a, dict):
+            raise Ongeldig(f"{w}: elke actie moet een object zijn")
+        if "action" in a or "service" in a:
+            _dienst(a.get("action") or a.get("service"), a, ctx, risico, w)
+        elif "choose" in a:
+            for o in _lijst(a["choose"]):
+                if not isinstance(o, dict):
+                    raise Ongeldig(f"{w}: ongeldige keuze")
+                _voorwaarden(o.get("conditions"), ctx, w)
+                _acties(o.get("sequence"), ctx, risico, w, diepte + 1)
+            _acties(a.get("default"), ctx, risico, w, diepte + 1)
+        elif "if" in a:
+            _voorwaarden(a["if"], ctx, w)
+            _acties(a.get("then"), ctx, risico, w, diepte + 1)
+            _acties(a.get("else"), ctx, risico, w, diepte + 1)
+        elif "repeat" in a:
+            r = a["repeat"] if isinstance(a["repeat"], dict) else {}
+            for k in ("while", "until"):
+                _voorwaarden(r.get(k), ctx, w)
+            _acties(r.get("sequence"), ctx, risico, w, diepte + 1)
+        elif "parallel" in a:
+            for x in _lijst(a["parallel"]):
+                _acties(x.get("sequence") if isinstance(x, dict) and "sequence" in x else x, ctx, risico, w, diepte + 1)
+        elif "sequence" in a:
+            _acties(a["sequence"], ctx, risico, w, diepte + 1)
+        elif "wait_for_trigger" in a:
+            _triggers(a["wait_for_trigger"], ctx, risico, w)
+        elif "condition" in a:
+            _voorwaarden([a], ctx, w)
+        elif "scene" in a:
+            i = a["scene"]
+            if not isinstance(i, str) or not i.startswith("scene.") or not ctx.bestaat(i):
+                raise Ongeldig(f"{w}: scène '{i}' bestaat niet")
+            _scene_veilig(ctx, i, risico, w)
+        elif "event" in a:
+            risico.zet("midden", f"{w}: stuurt een gebeurtenis (kan andere automatiseringen starten)")
+        elif "device_id" in a and "domain" in a:
+            if a.get("domain") in ("light", "switch", "fan"):
+                risico.zet("midden", f"{w}: actie op apparaatniveau ({a.get('domain')})")
+            else:
+                risico.zet("hoog", f"{w}: actie op apparaatniveau voor {a.get('domain')}")
+        elif any(k in a for k in ("delay", "wait_template", "stop", "variables")):
+            continue
+        else:
+            raise Ongeldig(f"{w}: onbekende soort actie ({', '.join(list(a)[:4])})")
+
+
+def _nieuwe_links(cfg, basis, risico: Risico, waar: str) -> None:
+    oud = {t for t in _teksten(basis) if LINK.search(t)} if basis else set()
+    nieuw = sorted(t for t in _teksten(cfg) if LINK.search(t) and t not in oud)
+    if nieuw:
+        risico.zet("hoog", f"{waar}: nieuwe link ({nieuw[0][:60]})")
+
+
+def _valideer(ctx: Context, waar: str, **delen) -> None:
+    (res,) = ctx.ha.ws([{"type": "validate_config", **delen}])
+    if not isinstance(res, dict) or "_fout" in res:
+        return
+    for deel, uitslag in res.items():
+        if isinstance(uitslag, dict) and not uitslag.get("valid", True):
+            raise Ongeldig(f"{waar}: Home Assistant keurt de {deel} af: {str(uitslag.get('error'))[:300]}")
+
+
+# ---------------------------------------------------------------- stappen controleren
+def _config_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
+    soort, doel, cfg = s["soort"], s["doel"], s.get("config")
+    dom = REST_SOORT[soort]
+    waar = f"stap {n} ({soort})"
+    if not isinstance(doel, str) or not re.fullmatch(r"[a-z0-9_]{1,64}", doel):
+        raise Ongeldig(f"{waar}: doel moet een config-id zijn (a-z, 0-9, _)")
+    if not isinstance(cfg, dict) or len(json.dumps(cfg)) > MAX_CONFIG:
+        raise Ongeldig(f"{waar}: config ontbreekt of is te groot")
+    cfg = copy.deepcopy(cfg)
+    toegestaan = {"automatisering": AUTO_SLEUTELS, "script": SCRIPT_SLEUTELS, "scene": SCENE_SLEUTELS}[soort]
+    if set(cfg) - toegestaan:
+        raise Ongeldig(f"{waar}: onbekende onderdelen {', '.join(sorted(set(cfg) - toegestaan))}")
+    if "id" in cfg and str(cfg["id"]) != doel:
+        raise Ongeldig(f"{waar}: id in de config hoort bij iets anders")
+    naam = cfg.get("name" if soort == "scene" else "alias")
+    if not isinstance(naam, str) or not naam.strip() or len(naam) > 100:
+        raise Ongeldig(f"{waar}: naam ontbreekt")
+    if "mode" in cfg and cfg["mode"] not in MODES:
+        raise Ongeldig(f"{waar}: ongeldige mode")
+
+    basis = ctx.ha.rest("GET", f"/api/config/{dom}/config/{doel}")
+    if basis is not None:
+        if "use_blueprint" in basis:
+            raise Geweigerd(f"{waar}: komt uit een blauwdruk; dat passen wij met de hand aan")
+        if (soort, doel) not in ctx.gemaakt:
+            risico.zet("midden", f"{waar}: wijzigt iets wat niet door het portaal gemaakt is")
+
+    if soort == "automatisering":
+        trig, cond, act = (_lijst(cfg.get("triggers", cfg.get("trigger"))), _lijst(cfg.get("conditions", cfg.get("condition"))),
+                           _lijst(cfg.get("actions", cfg.get("action"))))
+        if not trig or not act:
+            raise Ongeldig(f"{waar}: minstens één trigger en één actie")
+        _triggers(trig, ctx, risico, waar)
+        _voorwaarden(cond, ctx, waar)
+        if _sjabloon(trig) or _sjabloon(cond):
+            risico.zet("midden", f"{waar}: berekende trigger of voorwaarde")
+        _acties(act, ctx, risico, waar)
+        _valideer(ctx, waar, triggers=trig, conditions=cond, actions=act)
+        if basis is None:
+            ctx.nieuw.add(f"automation.{slug(naam)}")
+    elif soort == "script":
+        seq = _lijst(cfg.get("sequence"))
+        if not seq:
+            raise Ongeldig(f"{waar}: een script heeft minstens één actie nodig")
+        _acties(seq, ctx, risico, waar)
+        _valideer(ctx, waar, actions=seq)
+        ctx.nieuw.add(f"script.{doel}")
+    else:
+        ents = cfg.get("entities")
+        if not isinstance(ents, dict) or not 1 <= len(ents) <= 40:
+            raise Ongeldig(f"{waar}: entities moet 1 tot 40 apparaten bevatten")
+        for i, st in ents.items():
+            if not ctx.bestaat(i):
+                raise Ongeldig(f"{waar}: apparaat '{i}' bestaat niet")
+            if _sjabloon(st):
+                risico.zet("hoog", f"{waar}: berekende stand in een scène")
+            d = i.split(".", 1)[0]
+            stand = st if isinstance(st, str) else str((st or {}).get("state", "")) if isinstance(st, dict) else ""
+            if d == "climate":
+                if stand == "off" or (isinstance(st, dict) and st.get("hvac_mode") == "off"):
+                    risico.zet("hoog", f"{waar}: de verwarming uitzetten")
+                else:
+                    _temperaturen(st if isinstance(st, dict) else {}, ctx, risico, waar)
+                    risico.zet("midden", f"{waar}: de verwarming regelen")
+            elif d == "cover":
+                risico.zet("hoog" if is_garage(ctx.huis, i) else "midden", f"{waar}: {i}")
+            elif d in ("switch", "light") and is_garage(ctx.huis, i):
+                risico.zet("hoog", f"{waar}: schakelaar van een garagedeur of poort")
+            elif d in HELPERS:
+                if i.startswith("input_boolean.assistent_"):
+                    risico.zet("hoog", f"{waar}: de schakelaars van de assistent zelf")
+                else:
+                    risico.zet("midden", f"{waar}: hulpschakelaar in een scène")
+            elif d not in SCENE_VEILIG:
+                risico.zet("hoog", f"{waar}: {NOOIT_TEKST.get(d, d)} in een scène")
+        if basis is None:
+            ctx.nieuw.add(f"scene.{slug(naam)}")
+    _nieuwe_links(cfg, basis, risico, waar)
+    return {"soort": soort, "doel": doel, "config": cfg, "basis": basis}
+
+
+def _zonder_tegels(cfg: dict) -> dict:
+    c = copy.deepcopy(cfg)
+    for v in c.get("views") or []:
+        if isinstance(v, dict):
+            v.pop("cards", None)
+            for s in v.get("sections") or []:
+                if isinstance(s, dict):
+                    s.pop("cards", None)
+    return c
+
+
+def _alle_tegels(cfg: dict) -> list[dict]:
+    uit = []
+
+    def loop(k, diepte=0):
+        if not isinstance(k, dict) or diepte > 6:
+            return
+        uit.append(k)
+        for b in _lijst(k.get("cards")) + ([k["card"]] if isinstance(k.get("card"), dict) else []):
+            loop(b, diepte + 1)
+
+    for v in cfg.get("views") or []:
+        if not isinstance(v, dict):
+            continue
+        for k in _lijst(v.get("cards")):
+            loop(k)
+        for s in v.get("sections") or []:
+            for k in _lijst((s or {}).get("cards")):
+                loop(k)
+    return uit
+
+
+def _kaart_entities(k: dict) -> list[str]:
+    uit = [k["entity"]] if isinstance(k.get("entity"), str) else []
+    for e in _lijst(k.get("entities")):
+        if isinstance(e, str):
+            uit.append(e)
+        elif isinstance(e, dict) and isinstance(e.get("entity"), str):
+            uit.append(e["entity"])
+    return uit
+
+
+NIEUW_DASH_SLEUTELS = {"title", "views", "button_card_templates"}
+VIEW_SLEUTELS = {"title", "path", "icon", "cards", "sections", "type", "max_columns", "badges", "background"}
+_HUISSTIJL_PAD = os.path.join(os.path.dirname(__file__), "huisstijl.json")
+
+
+def _huisstijl() -> dict:
+    """De officiële tegelsjablonen die met de add-on meekomen (sjablonen/dashboard/huisstijl.json)."""
+    try:
+        with open(_HUISSTIJL_PAD, encoding="utf-8") as f:
+            return json.load(f).get("button_card_templates") or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _zonder_kleur(o) -> str:
+    """Voor vergelijken met de huisstijl: kleurcodes en hoekronding mogen per klant anders zijn, de rest niet."""
+    t = json.dumps(o, sort_keys=True, ensure_ascii=False)
+    t = re.sub(r"#[0-9a-fA-F]{3,8}\b", "#", t)
+    return re.sub(r'("border-radius": ")\d{1,2}px', r"\1px", t)
+
+
+def _nieuw_dashboard(ctx: Context, pad: str, cfg: dict, lijst: list, risico: Risico, waar: str) -> list[dict]:
+    """Een dashboard uit de lijst in de opties dat nog niet bestaat: nieuw aanmaken mag, met een eenvoudige opbouw.
+    Geeft de configs van de bestaande toegestane dashboards terug: code en tegelsoorten die daar al staan, gelden
+    als 'al in huis' (een kopie van een tegel die de bewoner al heeft)."""
+    if "-" not in pad or not re.fullmatch(r"[a-z0-9-]{3,40}", pad):
+        raise Ongeldig(f"{waar}: ongeldig url-pad voor een nieuw dashboard")
+    if set(cfg) - NIEUW_DASH_SLEUTELS or not isinstance(cfg.get("views"), list) or not 1 <= len(cfg["views"]) <= 5:
+        raise Geweigerd(f"{waar}: een nieuw dashboard heeft alleen een titel en 1 tot 5 tabbladen")
+    titel = cfg.get("title", pad)
+    if not isinstance(titel, str) or not titel.strip() or len(titel) > 60:
+        raise Ongeldig(f"{waar}: titel ontbreekt of is te lang")
+    for v in cfg["views"]:
+        if not isinstance(v, dict) or set(v) - VIEW_SLEUTELS:
+            raise Geweigerd(f"{waar}: tabbladen hebben alleen titel, pad, icoon en tegels")
+    _nieuwe_links({k: v for k, v in _zonder_tegels(cfg).items() if k != "button_card_templates"}, None, risico, waar)
+    bekend = {d.get("url_path") for d in lijst if d.get("mode") == "storage"}
+    anderen = [p for p in ctx.inst.dashboards if p != pad and p in bekend]
+    uit = ctx.ha.ws([{"type": "lovelace/config", "url_path": p} for p in anderen]) if anderen else []
+    uit = [c for c in uit if isinstance(c, dict) and "_fout" not in c]
+    # Tegelstijlen (button-card) bevatten code: alleen letterlijke kopieën van stijlen die al op een toegestaan dashboard
+    # staan, of de officiële huisstijl die met de add-on meekomt (daarvan mogen alleen kleuren en hoekronding afwijken).
+    tpl = cfg.get("button_card_templates")
+    if tpl is not None:
+        if not isinstance(tpl, dict):
+            raise Ongeldig(f"{waar}: button_card_templates moet een object zijn")
+        huis = _huisstijl()
+        for naam, t in tpl.items():
+            if any((c.get("button_card_templates") or {}).get(naam) == t for c in uit):
+                continue
+            if naam in huis and _zonder_kleur(t) == _zonder_kleur(huis[naam]):
+                continue
+            raise Geweigerd(f"{waar}: tegelstijl '{naam}' is niet de huisstijl en staat nog niet op een toegestaan dashboard")
+        # Code in de huisstijl is vertrouwd: geldt voor de tegelcontrole als 'al in huis'.
+        uit = uit + [{"button_card_templates": {n: huis[n] for n in tpl if n in huis}}]
+    return uit
+
+
+def _dashboard_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
+    waar = f"stap {n} (dashboard)"
+    pad, cfg = s["doel"], s.get("config")
+    if pad not in ctx.inst.dashboards:
+        raise Geweigerd(f"{waar}: het dashboard '{pad}' staat niet in de lijst van deze add-on")
+    if not isinstance(cfg, dict) or len(json.dumps(cfg)) > 2_000_000:
+        raise Ongeldig(f"{waar}: config ontbreekt of is te groot")
+    lijst, basis = ctx.ha.ws([{"type": "lovelace/dashboards/list"},
+                              {"type": "lovelace/config", "url_path": pad}])
+    lijst = lijst if isinstance(lijst, list) else []
+    info = next((d for d in lijst if d.get("url_path") == pad), None)
+    if info is None:
+        # Nieuw dashboard (alleen uit de lijst in de opties). Niets ervan is 'ongewijzigd': elke tegel wordt gecontroleerd.
+        anderen = _nieuw_dashboard(ctx, pad, cfg, lijst, risico, waar)
+        basis = None
+        oud_tegels: set[str] = set()
+        oud_teksten = set().union(*[_teksten(c) for c in anderen]) if anderen else set()
+        oud_soorten = {k.get("type") for c in anderen for k in _alle_tegels(c)}
+    else:
+        if info.get("mode") != "storage" or not isinstance(basis, dict) or "_fout" in basis or "strategy" in basis:
+            raise Geweigerd(f"{waar}: dit dashboard bestaat niet of wordt niet in de interface beheerd")
+        if _zonder_tegels(cfg) != _zonder_tegels(basis):
+            raise Geweigerd(f"{waar}: alleen tegels mogen veranderen (tabbladen, stijlen en titels blijven gelijk)")
+        oud_tegels = {hash_van(k) for k in _alle_tegels(basis)}
+        oud_teksten = _teksten(basis)
+        oud_soorten = {k.get("type") for k in _alle_tegels(basis)}
+    for m, k in enumerate(_alle_tegels(cfg), 1):
+        if hash_van(k) in oud_tegels:
+            continue  # ongewijzigde tegel
+        w = f"{waar} tegel {m}"
+        t = k.get("type")
+        if not isinstance(t, str) or (t not in KAART_SOORTEN and t not in oud_soorten):
+            risico.zet("hoog", f"{w}: tegelsoort '{t}'")
+        for tekst in _teksten(k) - oud_teksten:
+            if "[[[" in tekst:
+                risico.zet("hoog", f"{w}: nieuwe programmacode in een tegel")
+            if LINK.search(tekst):
+                risico.zet("hoog", f"{w}: nieuwe link ({tekst[:60]})")
+        for i in _kaart_entities(k):
+            if not ctx.bestaat(i):
+                raise Ongeldig(f"{w}: apparaat '{i}' bestaat niet")
+            d = i.split(".", 1)[0]
+            if d in ("lock", "alarm_control_panel", "camera") or (d == "cover" and is_garage(ctx.huis, i)):
+                risico.zet("midden", f"{w}: tegel met {NOOIT_TEKST.get(d, 'een garagedeur')} erop")
+        for veld in KLIK_VELDEN:
+            act = k.get(veld)
+            if act is None:
+                continue
+            if not isinstance(act, dict):
+                raise Ongeldig(f"{w}: {veld} moet een object zijn")
+            a = act.get("action")
+            if a in (None, "none", "more-info", "assist", "navigate"):
+                if a == "navigate" and not str(act.get("navigation_path", "")).startswith("/"):
+                    raise Ongeldig(f"{w}: navigation_path moet met / beginnen")
+                continue
+            if a == "toggle":
+                for i in _kaart_entities(k):
+                    d = i.split(".", 1)[0]
+                    if d in NOOIT_TEKST or d in ("climate", "cover") or is_garage(ctx.huis, i):
+                        risico.zet("hoog", f"{w}: met één tik {NOOIT_TEKST.get(d, d)} bedienen")
+            elif a in ("perform-action", "call-service"):
+                dienst = act.get("perform_action") or act.get("service")
+                if isinstance(dienst, str) and "[[[" in dienst:
+                    # Bestaande code van de bewoner (nieuwe code is hierboven al hoog): alleen voor lampen/stekkers.
+                    doms = {i.split(".", 1)[0] for i in _kaart_entities(k)}
+                    if not doms or not doms <= {"light", "switch", "fan"} or any(is_garage(ctx.huis, i) for i in _kaart_entities(k)):
+                        risico.zet("hoog", f"{w}: berekende actie op iets anders dan een lamp of stekker")
+                    continue
+                _dienst(dienst, {**act, "data": act.get("data") or act.get("service_data") or {}}, ctx, risico, w)
+            else:
+                risico.zet("hoog", f"{w}: klik-actie '{a}'")
+    return {"soort": "dashboard", "doel": pad, "config": cfg, "basis": basis}
+
+
+def controleer(ctx: Context, stappen) -> tuple[list[dict], Risico]:
+    if not isinstance(stappen, list) or not 1 <= len(stappen) <= MAX_STAPPEN:
+        raise Ongeldig(f"stappen: 1 tot {MAX_STAPPEN}")
+    for s in stappen:
+        if not isinstance(s, dict) or s.get("soort") not in SOORTEN or set(s) - {"soort", "doel", "config"}:
+            raise Ongeldig("elke stap heeft alleen soort, doel en config")
+    doelen = [(s["soort"], s.get("doel")) for s in stappen]
+    if len(set(doelen)) != len(doelen):
+        raise Ongeldig("twee stappen met hetzelfde doel")
+    risico = Risico()
+    uit = []
+    for n, s in enumerate(sorted(stappen, key=lambda x: SOORTEN.index(x["soort"])), 1):
+        uit.append(_dashboard_stap(ctx, s, risico, n) if s["soort"] == "dashboard" else _config_stap(ctx, s, risico, n))
+    return uit, risico
+
+
+# ---------------------------------------------------------------- schrijven, controleren, terugzetten
+def _pad(stap: dict) -> str:
+    return f"/api/config/{REST_SOORT[stap['soort']]}/config/{stap['doel']}"
+
+
+def _lees_doel(ha: Ha, stap: dict):
+    if stap["soort"] == "dashboard":
+        (cfg,) = ha.ws([{"type": "lovelace/config", "url_path": stap["doel"]}])
+        return None if not isinstance(cfg, dict) or "_fout" in cfg else cfg
+    return ha.rest("GET", _pad(stap))
+
+
+def _schrijf(ha: Ha, inst: Instellingen, opslag: Opslag, stap: dict, cfg) -> None:
+    """De enige plek waar voorstellen schrijven. cfg None = weghalen (alleen wat de add-on zelf maakte)."""
+    if stap["soort"] == "dashboard":
+        pad = stap["doel"]
+        if pad not in inst.dashboards:
+            raise HaFout("buiten de lijst van deze add-on schrijven kan niet")
+        (lijst,) = ha.ws([{"type": "lovelace/dashboards/list"}])
+        info = next((d for d in (lijst if isinstance(lijst, list) else []) if d.get("url_path") == pad), None)
+        if cfg is None:
+            # Weghalen: alleen een dashboard dat de add-on zelf nieuw maakte (terugdraaien).
+            if ("dashboard", pad) not in opslag.gemaakt() or stap.get("basis") is not None:
+                raise HaFout("een dashboard weghalen kan alleen als de add-on het zelf maakte")
+            if info:
+                ha.ws([{"type": "lovelace/dashboards/delete", "dashboard_id": info["id"]}], streng=True)
+            return
+        if info is None:
+            if stap.get("basis") is not None or ("dashboard", pad) not in opslag.gemaakt():
+                raise HaFout("dit dashboard bestaat niet (meer)")
+            ha.ws([{"type": "lovelace/dashboards/create", "url_path": pad, "title": str(cfg.get("title") or pad)[:60],
+                    "icon": "mdi:view-dashboard-outline", "show_in_sidebar": True, "require_admin": False,
+                    "mode": "storage"}], streng=True)
+        ha.ws([{"type": "lovelace/config/save", "url_path": pad, "config": cfg}], streng=True)
+    elif cfg is None:
+        if (stap["soort"], stap["doel"]) not in opslag.gemaakt():
+            raise HaFout("weghalen kan alleen bij iets wat de add-on zelf maakte")
+        ha.rest("DELETE", _pad(stap))
+    else:
+        ha.rest("POST", _pad(stap), cfg)
+
+
+def _gelijk(stap: dict, nu, verwacht) -> bool:
+    if verwacht is None or nu is None:
+        return nu is None and verwacht is None
+    if stap["soort"] == "dashboard":
+        return nu == verwacht
+    return all(nu.get(k) == v for k, v in verwacht.items())
+
+
+def _entity_van(ha: Ha, stap: dict) -> dict | None:
+    (states,) = ha.ws([{"type": "get_states"}])
+    dom = REST_SOORT[stap["soort"]]
+    for s in states if isinstance(states, list) else []:
+        eid = s.get("entity_id", "")
+        if not eid.startswith(dom + "."):
+            continue
+        if dom == "script" and eid == f"script.{stap['doel']}":
+            return s
+        if dom != "script" and str(s.get("attributes", {}).get("id")) == stap["doel"]:
+            return s
+    return None
+
+
+def _na_controle(ha: Ha, stap: dict, wachten: float = 12.0) -> str | None:
+    """None = goed; anders de reden (na de wachttijd)."""
+    eind = time.time() + wachten
+    while True:
+        reden = None
+        if not _gelijk(stap, _lees_doel(ha, stap), stap["config"]):
+            reden = "de instellingen in Home Assistant zijn niet wat we schreven"
+        elif stap["soort"] != "dashboard":
+            s = _entity_van(ha, stap)
+            if s is None:
+                reden = "de automatisering/scène/script is (nog) niet verschenen"
+            elif s.get("state") in ("unavailable", None):
+                reden = f"{s['entity_id']} werkt niet (niet beschikbaar)"
+            else:
+                stap["entity_id"] = s["entity_id"]
+        if reden is None or time.time() > eind:
+            return reden
+        time.sleep(1)
+
+
+def _zet_terug(ha: Ha, inst: Instellingen, opslag: Opslag, stappen: list[dict]) -> list[str]:
+    fouten = []
+    for s in stappen:
+        try:
+            if _gelijk(s, _lees_doel(ha, s), s["basis"]):
+                if s["basis"] is None:
+                    opslag.zet_gemaakt(s["soort"], s["doel"], False)
+                continue
+            _schrijf(ha, inst, opslag, s, s["basis"])
+            for _ in range(10):
+                time.sleep(0.5)
+                if _gelijk(s, _lees_doel(ha, s), s["basis"]):
+                    break
+            else:
+                fouten.append(f"{s['soort']} {s['doel']}: na terugzetten niet zoals het was")
+                continue
+            opslag.journaal(f"terugzetten {s['soort']}", s["doel"], s["config"], s["basis"], True)
+            if s["basis"] is None:
+                opslag.zet_gemaakt(s["soort"], s["doel"], False)
+        except HaFout as e:
+            fouten.append(f"{s['soort']} {s['doel']}: {e}")
+    return fouten
+
+
+def _uitkomst(rec: dict) -> dict:
+    return {k: rec.get(k) for k in ("voorstel_id", "status", "risico", "redenen", "fout", "na", "toegepast_op",
+                                    "teruggedraaid_op", "stappen_kort")}
+
+
+def pas_toe(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
+    eis_schrijven(inst)
+    vid = veilig_id(data.get("voorstel_id"))
+    stappen_in = data.get("stappen")
+    invoer_hash = hash_van(stappen_in)
+    with SCHRIJF_SLOT:
+        eerder = opslag.voorstel(vid)
+        if eerder:
+            if eerder.get("invoer_hash") == invoer_hash:
+                return _uitkomst(eerder)  # al eens gedaan: zelfde uitkomst, niet opnieuw
+            raise Ongeldig("dit voorstel-id is al gebruikt voor iets anders")
+        ctx = Context(ha, inst, opslag)
+        if "input_boolean.assistent_mag_huis_aanpassen" in ctx.huis.states and not ctx.huis.aan("input_boolean.assistent_mag_huis_aanpassen"):
+            raise Geweigerd("'Huis aanpassen' staat uit in Home Assistant")
+        stappen, risico = controleer(ctx, stappen_in)
+        kort = [f"{s['soort']} {s['doel']}" for s in stappen]
+        if risico.niveau == "hoog" or ORDE[risico.niveau] > ORDE[inst.max_risico]:
+            opslag.journaal("voorstel geweigerd", vid, None, {"stappen": kort, "redenen": risico.redenen}, False)
+            raise Geweigerd("; ".join(r for r in risico.redenen if r.startswith(("hoog", risico.niveau)))
+                            + ("" if risico.niveau == "hoog" else f" (deze add-on staat maximaal '{inst.max_risico}' toe)"))
+
+        rec = {"voorstel_id": vid, "invoer_hash": invoer_hash, "status": "bezig", "risico": risico.niveau,
+               "redenen": risico.redenen, "stappen": stappen, "stappen_kort": kort, "gedaan": 0, "fout": None,
+               "gemaakt_op": time.time()}
+        opslag.bewaar_voorstel(vid, rec)  # backup staat op schijf vóór de eerste schrijfactie
+        gedaan = []
+        try:
+            for n, s in enumerate(stappen, 1):
+                gedaan.append(s)
+                rec["gedaan"] = n
+                opslag.bewaar_voorstel(vid, rec)
+                if s["basis"] is None:
+                    opslag.zet_gemaakt(s["soort"], s["doel"], True)  # vóór het schrijven: dan kan terugzetten het weghalen
+                _schrijf(ha, inst, opslag, s, s["config"])
+                opslag.journaal(s["soort"], s["doel"], s["basis"], s["config"], True)
+                if _TEST_STOP_NA_STAP and inst.op_pc and str(n) == _TEST_STOP_NA_STAP:
+                    os._exit(3)  # testhaak: kastje valt uit midden in het toepassen
+                reden = _na_controle(ha, s)
+                if reden:
+                    raise HaFout(f"controle na toepassen mislukt: {reden}")
+        except (HaFout, Ongeldig) as e:
+            fouten = _zet_terug(ha, inst, opslag, list(reversed(gedaan)))
+            rec.update(status="mislukt_handwerk" if fouten else "mislukt_teruggezet",
+                       fout=str(e) + (" | terugzetten: " + "; ".join(fouten) if fouten else ""))
+            opslag.bewaar_voorstel(vid, rec)
+            ha.logboek(f"voorstel {vid} niet gelukt, {'NIET alles teruggezet' if fouten else 'alles teruggezet'}")
+            return _uitkomst(rec)
+        rec.update(status="toegepast", toegepast_op=time.time(), na=[hash_van(_lees_doel(ha, s)) for s in stappen])
+        opslag.bewaar_voorstel(vid, rec)
+    ha.logboek(f"voorstel {vid} toegepast: {', '.join(kort)}")
+    return _uitkomst(rec)
+
+
+def draai_terug(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
+    vid = veilig_id(data.get("voorstel_id"))
+    with SCHRIJF_SLOT:
+        rec = opslag.voorstel(vid)
+        if not rec:
+            raise Geweigerd("dit voorstel is niet door deze add-on toegepast")
+        if rec["status"] == "teruggedraaid":
+            return _uitkomst(rec)
+        if rec["status"] != "toegepast":
+            raise Geweigerd(f"alleen een toegepast voorstel kan terug (nu: {rec['status']})")
+        if time.time() - (rec.get("toegepast_op") or 0) > TERUGDRAAI_DAGEN * 86400:
+            raise Geweigerd(f"langer dan {TERUGDRAAI_DAGEN} dagen geleden; dat doen wij met de hand")
+        for s, h in zip(rec["stappen"], rec.get("na") or []):
+            if hash_van(_lees_doel(ha, s)) != h:
+                raise Geweigerd(f"{s['soort']} {s['doel']} is na dit voorstel nog veranderd; draai eerst het nieuwere terug")
+        fouten = _zet_terug(ha, inst, opslag, list(reversed(rec["stappen"])))
+        if fouten:
+            rec.update(status="mislukt_handwerk", fout="terugdraaien: " + "; ".join(fouten))
+        else:
+            rec.update(status="teruggedraaid", teruggedraaid_op=time.time())
+        opslag.bewaar_voorstel(vid, rec)
+    ha.logboek(f"voorstel {vid} teruggedraaid" + (" (NIET helemaal gelukt)" if fouten else ""))
+    return _uitkomst(rec)
+
+
+def herstel_onderbroken(ha: Ha, inst: Instellingen, opslag: Opslag) -> list[dict]:
+    """Bij het starten: een voorstel op 'bezig' is onderbroken (add-on of kastje viel uit). Zet het terug met de
+    lokale backup. Geeft de uitkomsten terug, voor het portaal."""
+    uit = []
+    for rec in opslag.voorstellen():
+        if rec.get("status") != "bezig":
+            continue
+        gedaan = rec["stappen"][: max(1, int(rec.get("gedaan") or 0))]
+        with SCHRIJF_SLOT:
+            try:
+                fouten = _zet_terug(ha, inst, opslag, list(reversed(gedaan)))
+            except Exception as e:  # HA nog niet klaar e.d.: laten staan, volgende start opnieuw
+                return uit + [{"voorstel_id": rec["voorstel_id"], "status": "bezig", "fout": f"herstel later: {e}"}]
+            rec.update(status="mislukt_handwerk" if fouten else "mislukt_teruggezet",
+                       fout="de add-on stopte tijdens het toepassen; " +
+                            ("terugzetten mislukt: " + "; ".join(fouten) if fouten else "alles teruggezet met de backup"))
+            opslag.bewaar_voorstel(rec["voorstel_id"], rec)
+        ha.logboek(f"voorstel {rec['voorstel_id']} was onderbroken en is teruggezet")
+        uit.append(_uitkomst(rec))
+    return uit
+
+
+def status(opslag: Opslag) -> dict:
+    vs = opslag.voorstellen()
+    return {"voorstellen": [{k: v.get(k) for k in ("voorstel_id", "status", "risico", "bijgewerkt")} for v in vs[-20:]],
+            "gemaakt": sorted(list(x) for x in opslag.gemaakt())}

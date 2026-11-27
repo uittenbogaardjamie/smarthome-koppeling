@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistent</title>
+<link rel="stylesheet" href="chat.css">
+<script src="chat.js" defer></script>
+</head>
+<body>
+<main class="wrap">
+  <header class="kop">
+    <div>
+      <h1>Assistent</h1>
+      <p class="sub">Vraag iets over je huis, of vraag om iets te veranderen.</p>
+    </div>
+    <span class="stip" id="stip" title="Verbinding">verbinden…</span>
+  </header>
+
+  <form class="invoer" id="invoer" autocomplete="off">
+    <textarea id="tekst" rows="2" maxlength="1000" placeholder="Bijv. welke lampen staan er nog aan?" aria-label="Je vraag"></textarea>
+    <button type="submit" id="stuur">Vraag</button>
+  </form>
+
+  <div class="voorbeelden" id="voorbeelden" aria-label="Voorbeeldvragen">
+    <button type="button">Welke lampen staan er nog aan?</button>
+    <button type="button">Hoe warm is het binnen?</button>
+    <button type="button">Wat is er vandaag gebeurd in huis?</button>
+    <button type="button">Zet een knop voor de buitenlamp op mijn dashboard.</button>
+  </div>
+
+  <div class="balk">
+    <span class="noot" id="wie"></span>
+    <button type="button" class="link" id="nieuw">Nieuw gesprek</button>
+  </div>
+
+  <section class="gesprek" id="gesprek" aria-live="polite"></section>
+
+  <p class="voet">Wil de assistent iets blijvends maken (dashboard, automatisering, scène), dan zie je een voorstel.
+    Dat keur je goed in het portaal. Sloten, alarm en camera's raakt de assistent nooit aan.</p>
+</main>
+</body>
+</html>

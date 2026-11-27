@@ -1,0 +1,296 @@
+"""De grens in het huis voor lezen en direct schrijven (bedienen, ruimtes, schakelaars).
+
+Even streng of strenger dan platform/app/ha.py en schrijf.py. Wat het portaal stuurt, is invoer: alles wordt hier
+opnieuw gecontroleerd tegen de stand van het huis en de lokale opties (die het portaal niet kan wijzigen).
+Voorstellen (automatiseringen, scènes, scripts, dashboards) staan in voorstel.py.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+
+from .ha import Ha, HaFout
+from .instellingen import Instellingen
+from .opslag import Opslag
+
+
+class Geweigerd(Exception):
+    code = "geweigerd"
+
+
+class Ongeldig(Exception):
+    code = "ongeldig"
+
+
+# Eén schrijfactie tegelijk in dit huis (ook voorstellen).
+SCHRIJF_SLOT = threading.Lock()
+
+# ---------------------------------------------------------------- lezen
+REST_LEZEN = ("/api/states", "/api/config", "/api/logbook/", "/api/history/period/")
+WS_LEZEN = frozenset({
+    "get_states", "get_config", "get_services", "validate_config", "search/related",
+    "config/area_registry/list", "config/device_registry/list", "config/entity_registry/list",
+    "lovelace/config", "lovelace/dashboards/list", "automation/config", "config/auth/list",
+})
+GEVOELIG = ("token", "picture", "latitude", "longitude", "gps", "password", "api_key", "access", "secret")
+MAX_WS_OPDRACHTEN = 10
+
+
+def _schoon(obj, diepte: int = 0):
+    """Gevoelige attributen weghalen uit elke state (ook in geschiedenis-lijsten)."""
+    if diepte > 6:
+        return obj
+    if isinstance(obj, list):
+        return [_schoon(x, diepte + 1) for x in obj]
+    if isinstance(obj, dict):
+        if isinstance(obj.get("attributes"), dict):
+            obj = {**obj, "attributes": {k: v for k, v in obj["attributes"].items()
+                                         if not any(g in k.lower() for g in GEVOELIG)}}
+        if "a" in obj and isinstance(obj.get("a"), dict):  # compacte geschiedenis
+            obj = {**obj, "a": {k: v for k, v in obj["a"].items() if not any(g in k.lower() for g in GEVOELIG)}}
+        return {k: _schoon(v, diepte + 1) if isinstance(v, (list, dict)) else v for k, v in obj.items()}
+    return obj
+
+
+def lees_rest(ha: Ha, data: dict):
+    pad = str(data.get("pad") or "")
+    if not pad.startswith(REST_LEZEN) or "camera_proxy" in pad or ".." in pad:
+        raise Geweigerd(f"lezen van {pad or '(leeg)'} is niet toegestaan")
+    params = data.get("params") or None
+    if params is not None and (not isinstance(params, dict) or
+                               not all(isinstance(k, str) and isinstance(v, (str, int, float, type(None))) for k, v in params.items())):
+        raise Ongeldig("params moet een object met eenvoudige waarden zijn")
+    return _schoon(ha.rest("GET", pad, params=params))
+
+
+def lees_ws(ha: Ha, data: dict):
+    opdrachten = data.get("opdrachten")
+    if not isinstance(opdrachten, list) or not 1 <= len(opdrachten) <= MAX_WS_OPDRACHTEN:
+        raise Ongeldig(f"opdrachten moet 1 tot {MAX_WS_OPDRACHTEN} opdrachten bevatten")
+    for o in opdrachten:
+        if not isinstance(o, dict) or o.get("type") not in WS_LEZEN:
+            raise Geweigerd(f"opdracht niet toegestaan: {o.get('type') if isinstance(o, dict) else o}")
+        if "id" in o:
+            raise Ongeldig("geef geen eigen id mee")
+    return _schoon(ha.ws(opdrachten))
+
+
+# ---------------------------------------------------------------- huisstand
+SCHAKELAAR_HELPERS = {
+    "bedienen": "input_boolean.assistent_mag_bedienen",
+    "temperatuur": "input_boolean.assistent_mag_temperatuur_regelen",
+    "verplaatsen": "input_boolean.assistent_mag_verplaatsen",
+    "ruimtes": "input_boolean.assistent_mag_ruimtes_beheren",
+}
+UITLEG = {"bedienen": "Apparaten bedienen", "temperatuur": "Temperatuur regelen",
+          "verplaatsen": "Apparaten verplaatsen", "ruimtes": "Ruimtes beheren"}
+
+
+class Huis:
+    def __init__(self, ha: Ha, registers: bool = True):
+        opdr = [{"type": "get_states"}]
+        if registers:
+            opdr += [{"type": "config/area_registry/list"}, {"type": "config/device_registry/list"},
+                     {"type": "config/entity_registry/list"}]
+        uit = ha.ws(opdr, streng=True)
+        self.states = {s["entity_id"]: s for s in uit[0]}
+        self.areas = {a["area_id"]: a for a in (uit[1] if registers else [])}
+        self.devices = {d["id"]: d for d in (uit[2] if registers else [])}
+        self.entities = {e["entity_id"]: e for e in (uit[3] if registers else [])}
+
+    def ruimte(self, eid: str) -> str | None:
+        e = self.entities.get(eid) or {}
+        return e.get("area_id") or (self.devices.get(e.get("device_id")) or {}).get("area_id")
+
+    def verborgen(self, eid: str) -> bool:
+        e = self.entities.get(eid) or {}
+        return bool(e.get("hidden_by") or e.get("entity_category") or e.get("disabled_by"))
+
+    def aan(self, eid: str) -> bool:
+        return (self.states.get(eid) or {}).get("state") == "on"
+
+    def attr(self, eid: str) -> dict:
+        return (self.states.get(eid) or {}).get("attributes", {})
+
+
+def is_garage(huis: Huis, eid: str) -> bool:
+    a = huis.attr(eid)
+    tekst = f"{eid} {a.get('friendly_name', '')}".lower()
+    return a.get("device_class") in ("garage", "gate") or any(w in tekst for w in ("garage", "poort", "gate"))
+
+
+def eis_schakelaar(huis: Huis, soort: str) -> None:
+    eid = SCHAKELAAR_HELPERS[soort]
+    if not huis.aan(eid):
+        raise Geweigerd(f"'{UITLEG[soort]}' staat uit in Home Assistant ({eid}); de bewoner kan dat daar aanzetten")
+
+
+def eis_schrijven(inst: Instellingen) -> None:
+    if inst.alleen_lezen:
+        raise Geweigerd("deze koppeling staat op alleen lezen (optie in de add-on)")
+
+
+# ---------------------------------------------------------------- bedienen (zoals schrijf.py)
+BEDIEN_DIENSTEN = frozenset({
+    ("light", "turn_on"), ("light", "turn_off"),
+    ("switch", "turn_on"), ("switch", "turn_off"),
+    ("climate", "turn_on"), ("climate", "set_temperature"), ("climate", "set_hvac_mode"),  # nooit turn_off
+})
+MAX_DOELEN = 20
+
+
+def _ids(target) -> list[str]:
+    if not isinstance(target, dict) or set(target) - {"entity_id"}:
+        raise Geweigerd("alleen losse apparaten (entity_id) als doel; geen ruimtes, apparaten of labels")
+    ids = target.get("entity_id")
+    ids = [ids] if isinstance(ids, str) else ids
+    if not isinstance(ids, list) or not 1 <= len(ids) <= MAX_DOELEN or not all(isinstance(i, str) for i in ids):
+        raise Ongeldig(f"geef 1 tot {MAX_DOELEN} entity_id's")
+    return list(dict.fromkeys(ids))
+
+
+def bedien(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
+    eis_schrijven(inst)
+    dom, dienst = data.get("domain"), data.get("service")
+    if (dom, dienst) not in BEDIEN_DIENSTEN:
+        raise Geweigerd(f"dienst niet toegestaan: {dom}.{dienst}")
+    sd = data.get("service_data") or {}
+    if not isinstance(sd, dict):
+        raise Ongeldig("service_data moet een object zijn")
+    ids = _ids(data.get("target"))
+    if dom == "light" and dienst == "turn_on":
+        if set(sd) - {"brightness_pct"}:
+            raise Geweigerd("bij een lamp alleen helderheid (brightness_pct)")
+        if "brightness_pct" in sd and not (isinstance(sd["brightness_pct"], (int, float)) and 1 <= sd["brightness_pct"] <= 100):
+            raise Geweigerd("helderheid moet tussen 1 en 100 procent liggen")
+    elif dom == "climate":
+        if set(sd) - {"temperature", "hvac_mode"}:
+            raise Geweigerd("onbekende instelling voor de thermostaat")
+        if sd.get("hvac_mode") == "off" or (dienst == "set_hvac_mode" and not sd.get("hvac_mode")):
+            raise Geweigerd("de verwarming uitzetten mag niet")
+        if "temperature" in sd:
+            t = sd["temperature"]
+            if not isinstance(t, (int, float)) or not inst.temp_min <= float(t) <= inst.temp_max:
+                raise Geweigerd(f"temperatuur buiten de grenzen van dit huis ({inst.temp_min:g}–{inst.temp_max:g} °C)")
+    elif sd:
+        raise Geweigerd("deze dienst heeft geen extra instellingen")
+
+    with SCHRIJF_SLOT:
+        huis = Huis(ha)
+        eis_schakelaar(huis, "temperatuur" if dom == "climate" else "bedienen")
+        for i in ids:
+            if i.split(".", 1)[0] != dom:
+                raise Geweigerd(f"{i} is geen {dom}")
+            if i not in huis.states:
+                raise Ongeldig(f"{i} bestaat niet")
+            if huis.verborgen(i) or not huis.ruimte(i):
+                raise Geweigerd(f"{i} is geen apparaat van de bewoner (systeemonderdeel of niet in een ruimte)")
+            if dom in ("light", "switch") and is_garage(huis, i):
+                raise Geweigerd(f"{i} hoort bij een garagedeur of poort")
+            if huis.states[i].get("state") == "unavailable":
+                raise Geweigerd(f"{i} is niet bereikbaar")
+            if dom == "climate" and sd.get("hvac_mode") and sd["hvac_mode"] not in (huis.attr(i).get("hvac_modes") or []):
+                raise Ongeldig(f"stand '{sd['hvac_mode']}' kan niet bij {i}")
+        oud = {i: {"stand": huis.states[i].get("state"),
+                   **{k: huis.attr(i)[k] for k in ("brightness", "temperature", "hvac_mode") if huis.attr(i).get(k) is not None}}
+               for i in ids}
+        try:
+            ha.ws([{"type": "call_service", "domain": dom, "service": dienst, "service_data": sd,
+                    "target": {"entity_id": ids}}], streng=True)
+        except HaFout:
+            opslag.journaal("bedien", ",".join(ids), oud, {"dienst": f"{dom}.{dienst}", **sd}, False)
+            raise
+        opslag.journaal("bedien", ",".join(ids), oud, {"dienst": f"{dom}.{dienst}", **sd}, True)
+        time.sleep(0.6)
+        na = Huis(ha, registers=False)
+    ha.logboek(f"{dom}.{dienst} op {', '.join(ids)} (via het portaal)")
+    return {"oud": oud, "nu": {i: na.states.get(i, {}).get("state") for i in ids}}
+
+
+# ---------------------------------------------------------------- register (verplaatsen, ruimtes)
+def register(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
+    eis_schrijven(inst)
+    o = data.get("opdracht")
+    if not isinstance(o, dict):
+        raise Ongeldig("opdracht ontbreekt")
+    t = o.get("type")
+    sleutels = {
+        "config/entity_registry/update": {"type", "entity_id", "area_id"},
+        "config/device_registry/update": {"type", "device_id", "area_id"},
+        "config/area_registry/create": {"type", "name"},
+        "config/area_registry/delete": {"type", "area_id"},
+    }
+    if t not in sleutels:
+        raise Geweigerd(f"registeropdracht niet toegestaan: {t}")
+    if set(o) != sleutels[t]:
+        raise Geweigerd(f"bij {t} alleen de velden {', '.join(sorted(sleutels[t] - {'type'}))}")
+    with SCHRIJF_SLOT:
+        huis = Huis(ha)
+        if t in ("config/entity_registry/update", "config/device_registry/update"):
+            eis_schakelaar(huis, "verplaatsen")
+            if o["area_id"] is not None and o["area_id"] not in huis.areas:
+                raise Ongeldig("die ruimte bestaat niet")
+            if t == "config/entity_registry/update":
+                e = huis.entities.get(o["entity_id"])
+                if not e:
+                    raise Ongeldig("entiteit staat niet in het register")
+                doel, oud = o["entity_id"], {"area_id": e.get("area_id")}
+            else:
+                d = huis.devices.get(o["device_id"])
+                if not d:
+                    raise Ongeldig("apparaat bestaat niet")
+                doel, oud = o["device_id"], {"area_id": d.get("area_id")}
+        elif t == "config/area_registry/create":
+            eis_schakelaar(huis, "ruimtes")
+            naam = " ".join(str(o["name"] or "").split())
+            if not 1 <= len(naam) <= 50:
+                raise Ongeldig("naam van de ruimte: 1 tot 50 tekens")
+            if any(a["name"].strip().lower() == naam.lower() for a in huis.areas.values()):
+                raise Ongeldig("die ruimte bestaat al")
+            o = {**o, "name": naam}
+            doel, oud = naam, None
+        else:
+            eis_schakelaar(huis, "ruimtes")
+            a = huis.areas.get(o["area_id"])
+            if not a:
+                raise Ongeldig("die ruimte bestaat niet")
+            doel = o["area_id"]
+            oud = {"ruimte": a,
+                   "apparaten": [d for d, x in huis.devices.items() if x.get("area_id") == doel],
+                   "entiteiten": [e for e, x in huis.entities.items() if x.get("area_id") == doel]}
+        try:
+            (res,) = ha.ws([o], streng=True)
+        except HaFout:
+            opslag.journaal(t, doel, oud, o, False)
+            raise
+        opslag.journaal(t, doel, oud, o, True)
+    ha.logboek(f"{t.split('/')[1].replace('_registry', '')} {t.rsplit('/', 1)[1]}: {doel} (via het portaal)")
+    return {"oud": oud, "resultaat": res}
+
+
+# ---------------------------------------------------------------- schakelaars "wat mag de assistent"
+def schakelaar(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
+    soort, aan = data.get("soort"), data.get("aan")
+    if soort not in SCHAKELAAR_HELPERS or not isinstance(aan, bool):
+        raise Ongeldig("soort (bedienen/temperatuur/verplaatsen/ruimtes) en aan (true/false) zijn nodig")
+    if aan and not inst.schakelaars_aan_vanuit_portaal:
+        raise Geweigerd(f"'{UITLEG[soort]}' aanzetten kan alleen in Home Assistant zelf (tab Assistent)")
+    eid = SCHAKELAAR_HELPERS[soort]
+    with SCHRIJF_SLOT:
+        huis = Huis(ha, registers=False)
+        if eid not in huis.states:
+            raise Ongeldig(f"{eid} bestaat niet in dit huis")
+        oud = huis.states[eid].get("state")
+        ha.ws([{"type": "call_service", "domain": "input_boolean", "service": "turn_on" if aan else "turn_off",
+                "target": {"entity_id": eid}}], streng=True)
+        opslag.journaal("schakelaar", eid, oud, "on" if aan else "off", True)
+    ha.logboek(f"'{UITLEG[soort]}' {'aan' if aan else 'uit'} gezet (via het portaal)")
+    return {"oud": oud, "nu": "on" if aan else "off"}
+
+
+def veilig_id(v) -> str:
+    v = str(v or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", v):
+        raise Ongeldig("voorstel_id: 1 tot 40 tekens (letters, cijfers, - en _)")
+    return v
