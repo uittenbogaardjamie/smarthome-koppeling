@@ -20,6 +20,8 @@
 
   <section class="kaart">
     <h2>Wat mag de assistent in dit huis?</h2>
+    <p class="sub">Dit zijn de hoofdschakelaars. Staat er hier iets uit, dan kan niemand het, ook niet met een vinkje
+      bij een naam hieronder.</p>
     <div id="huis"></div>
   </section>
 
@@ -38,10 +40,11 @@
     <p class="sub">Per account in Home Assistant. Een <b>tablet</b> (bijvoorbeeld aan de muur) kan nooit goedkeuren,
       terugdraaien of rechten wijzigen. Een koppeling (zoals MQTT of Zigbee2MQTT) staat standaard op <b>geen toegang</b>.
       Een account dat hier niet staat, mag vragen en bedienen, maar niet goedkeuren.</p>
+    <p id="hoofd-uit" class="melding" hidden></p>
     <div id="gebruikers"></div>
   </section>
 
-  <div class="acties">
+  <div class="acties" id="acties">
     <button id="opslaan" class="knop" hidden>Opslaan</button>
     <span id="melding" class="sub" role="status"></span>
   </div>

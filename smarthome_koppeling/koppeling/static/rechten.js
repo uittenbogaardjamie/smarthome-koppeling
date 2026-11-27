@@ -50,7 +50,7 @@ function toon(d) {
   $("#waarschuwing").hidden = !d.waarschuwing;
   $("#waarschuwing").textContent = d.waarschuwing || "";
   $("#huis").innerHTML = HUIS.map(([k, t, uitleg]) => `<div class="rij"><div><b>${esc(t)}</b><small>${esc(uitleg)}</small></div>
-    <label><input type="checkbox" data-huis="${k}" ${s.huis[k] ? "checked" : ""} ${mag ? "" : "disabled"}> ${s.huis[k] ? "aan" : "uit"}</label></div>`).join("");
+    <label><input type="checkbox" data-huis="${k}" ${s.huis[k] ? "checked" : ""} ${mag ? "" : "disabled"}> <span class="stand">${s.huis[k] ? "aan" : "uit"}</span></label></div>`).join("");
   $("#tmin").value = s.temp_min; $("#tmax").value = s.temp_max;
   $("#tmin").disabled = $("#tmax").disabled = !mag;
   $("#tmin").min = $("#tmax").min = s.buiten_min; $("#tmin").max = $("#tmax").max = s.buiten_max;
@@ -71,7 +71,42 @@ function toon(d) {
       <div class="vinkjes">${vinkjes}</div></div>${kies}</div>`;
   }).join("") : `<p class="sub">${mag ? "Geen accounts gevonden." : "Alleen een beheerder ziet de accounts."}</p>`;
   $("#opslaan").hidden = !mag;
+  gewijzigd(false);
+  controleer();
 }
+
+// Een vinkje bij een naam werkt alleen als de hoofdschakelaar van het huis ook aan staat (portaal: gezin.SOORTEN_PER_RECHT).
+const NODIG = { bedienen: ["bedienen", "temperatuur", "verplaatsen", "ruimtes"], voorstellen: ["bouwen"], goedkeuren: ["bouwen"] };
+function controleer() {
+  const aan = {};
+  document.querySelectorAll("[data-huis]").forEach((c) => {
+    aan[c.dataset.huis] = c.checked;
+    c.parentElement.querySelector(".stand").textContent = c.checked ? "aan" : "uit";
+  });
+  const dood = Object.keys(NODIG).filter((r) => !NODIG[r].some((h) => aan[h]));
+  document.querySelectorAll("[data-recht]").forEach((c) => {
+    const nutteloos = dood.includes(c.dataset.recht);
+    c.parentElement.classList.toggle("dood", nutteloos);
+    if (nutteloos && !c.parentElement.title) c.parentElement.dataset.dood = "1";
+    if (c.parentElement.dataset.dood) c.parentElement.title = nutteloos ? "Doet nu niets: de hoofdschakelaar hierboven staat uit" : "";
+    if (!nutteloos) delete c.parentElement.dataset.dood;
+  });
+  const zinnen = [];
+  if (!aan.bouwen) zinnen.push("\"Huis aanpassen\" staat hierboven uit, dus \"aanpassingen vragen\" en \"goedkeuren\" bij een naam doen nu niets.");
+  if (dood.includes("bedienen")) zinnen.push("Bedienen, temperatuur, verplaatsen en ruimtes staan hierboven allemaal uit, dus \"bedienen\" bij een naam doet nu niets.");
+  $("#hoofd-uit").hidden = !zinnen.length;
+  $("#hoofd-uit").textContent = zinnen.join(" ");
+}
+
+function gewijzigd(ja) {
+  $("#acties").classList.toggle("open", ja);
+  if (ja) $("#melding").textContent = "Nog niet opgeslagen: tik op Opslaan.";
+}
+document.addEventListener("input", (e) => {
+  if (!staat || !staat.mag_wijzigen || !e.target.closest("main") || e.target.id === "opslaan") return;
+  gewijzigd(true);
+  controleer();
+});
 
 function verzamel() {
   const nieuw = { huis: {}, gebruikers: {}, temp_min: Number($("#tmin").value), temp_max: Number($("#tmax").value) };
@@ -105,7 +140,7 @@ $("#opslaan").addEventListener("click", async () => {
   try {
     const d = await vraag({ type: "rechten_zet", nieuw: verzamel() });
     if (d.ok === false) { $("#melding").textContent = d.melding || "Dat lukte niet."; return; }
-    toon(d); $("#melding").textContent = "Opgeslagen. Het portaal weet het meteen.";
+    toon(d); $("#melding").textContent = "Opgeslagen. Het portaal en de assistent weten het meteen.";
   } finally { $("#opslaan").disabled = false; }
 });
 

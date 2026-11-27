@@ -28,5 +28,9 @@ select { font: inherit; color: inherit; background: var(--kaart); border: 1px so
   font-weight: 600; cursor: pointer; }
 .knop:disabled { opacity: .5; cursor: default; }
 .acties { display: flex; align-items: center; gap: 12px; }
+.acties.open { position: sticky; bottom: 0; background: var(--kaart); border: 1px solid var(--accent); border-radius: 16px;
+  padding: 10px 14px; box-shadow: 0 -4px 16px rgba(0,0,0,.12); }
+.acties.open #melding { color: var(--tekst); font-weight: 600; }
+.vinkjes label.dood { color: var(--zacht); text-decoration: line-through; text-decoration-color: var(--zacht); }
 .melding { background: var(--oranje-zacht); color: var(--oranje); border-radius: 12px; padding: 10px 12px; margin: 0; }
 .slot { color: var(--zacht); font-size: 13px; }

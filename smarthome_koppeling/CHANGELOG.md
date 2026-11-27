@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.3.4
+
+- Rechten: duidelijker dat de schakelaars van het huis de hoofdschakelaars zijn. Staat er een uit, dan zie je bij
+  "Wie mag wat?" welke vinkjes daardoor niets doen (doorgestreept, met uitleg). "aan/uit" verandert meteen mee, en
+  zolang je iets niet hebt opgeslagen blijft onderaan een balk staan met de knop Opslaan.
+- Het versienummer in het log klopt weer met de add-on.
+
 ## 0.3.3
 
 - Kledingkast: een nieuwe persoon blijft staan, ook als er nog niets in diens kast zit.
