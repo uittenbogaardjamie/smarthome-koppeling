@@ -42,13 +42,17 @@ LOKAAL = {
 GETUNNELD = {"/": "text/html; charset=utf-8", "/portaal.js": "text/javascript; charset=utf-8",
              "/portaal.css": "text/css; charset=utf-8"}
 API_PADEN = re.compile(r"^/api/(ik|gesprek|vraag|huis|voorstellen|voorstel|voorstel/icoon|kastje|instellingen|gezin|"
-                       r"gewoonte|iconen)$")
+                       r"gewoonte|iconen|kledingkast(/(stuk|wijzig|weg|gedragen|beeld|paspop|voorstel|snel|pas))?)$")
+# Alleen deze mogen een foto meesturen (kledingkast: kledingstuk of paspop); de rest blijft klein.
+FOTO_PADEN = {"/api/kledingkast/stuk", "/api/kledingkast/paspop"}
 INGRESS_IP = "172.30.32.2"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
        "font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; frame-src 'self'; "
        "frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
 MAX_VRAAG = 1000
 MAX_BODY = 64 * 1024
+MAX_FOTO_BODY = 8 * 1024 * 1024  # foto's worden in de browser al verkleind (1600 px), dit is ruim
+MAX_WS = MAX_FOTO_BODY + 64 * 1024
 HA_ID = re.compile(r"^[0-9a-f]{32}$")
 GEBRUIKERS_CACHE_SEC = 60
 
@@ -192,7 +196,7 @@ class ChatServer:
         body = b.get("body")
         if methode == "POST":
             tekst = json.dumps(body if isinstance(body, dict) else {}, ensure_ascii=False)
-            if len(tekst) > MAX_BODY:
+            if len(tekst) > (MAX_FOTO_BODY if pad_zonder in FOTO_PADEN else MAX_BODY):
                 return {"status": 413, "inhoud": json.dumps({"detail": "te groot"})}
         start = time.monotonic()
         a = await self.k.app({"methode": methode, "pad": pad_zonder, "query": query[:400],
@@ -253,6 +257,6 @@ class ChatServer:
     async def draai(self) -> None:
         host = "127.0.0.1" if self.op_pc else "0.0.0.0"
         async with serve(self._sessie, host, self.poort, process_request=self._verzoek,
-                         max_size=256 * 1024, ping_interval=30, ping_timeout=20):
+                         max_size=MAX_WS, ping_interval=30, ping_timeout=20):
             log.info("menu-item Jouw slimme huis luistert op poort %s", self.poort)
             await asyncio.Future()

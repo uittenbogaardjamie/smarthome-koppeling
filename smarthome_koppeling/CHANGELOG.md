@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.3.2
+
+- De **Kledingkast** werkt nu ook in Jouw slimme huis in Home Assistant: kleding en een foto voor de paspop toevoegen,
+  outfitvoorstellen en passen. Alleen deze twee soorten verzoeken mogen een foto meesturen (max. 8 MB); de rest blijft
+  klein.
+
 ## 0.3.1
 
 - Rechten: nieuwe keuze **Geen toegang** (alles uit). Accounts die een koppeling zijn in plaats van een persoon (zoals
