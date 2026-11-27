@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.3.3
+
+- Kledingkast: een nieuwe persoon blijft staan, ook als er nog niets in diens kast zit.
+
 ## 0.3.2
 
 - De **Kledingkast** werkt nu ook in Jouw slimme huis in Home Assistant: kleding en een foto voor de paspop toevoegen,
