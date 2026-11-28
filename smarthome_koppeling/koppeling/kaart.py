@@ -5,8 +5,8 @@ Het portaal stuurt de kaart; deze module zet hem neer, maar alleen als:
   gehackt portaal kan geen eigen JavaScript in het huis zetten);
 - de versie hoger is dan wat er al staat (geen oude versie terugzetten).
 
-Schrijft alleen in <HA-config>/www/glas-tegel/ en meldt alleen de bron /local/glas-tegel/… aan. De kaart staat los van de
-add-on: haalt iemand de add-on weg (bijv. bij opzeggen), dan blijft de kaart werken in de laatste versie.
+Schrijft alleen in <HA-config>/www/glas-tegel/ en meldt alleen de bron /local/glas-tegel/… aan. Bij opzeggen halen wij
+de kaart met de hand weg (checklist 12, besluit 169); de add-on zelf haalt nooit iets weg (ook niet bij een storing).
 """
 from __future__ import annotations
 
