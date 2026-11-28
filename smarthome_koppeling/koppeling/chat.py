@@ -162,6 +162,19 @@ class ChatServer:
         await ws.send(json.dumps({"type": "welkom", "naam": naam, "gebruiker": hid or "onbekend",
                                   "portaal": portaal_adres(self.k.inst.portaal_url),
                                   "verbonden": self.k.ws_nu is not None}, ensure_ascii=False))
+        # API-verzoeken tegelijk afhandelen (max. 4 per scherm): anders wacht bijv. de wachttekst (/api/voortgang)
+        # tot de vraag zelf klaar is. Elk antwoord draagt zijn eigen nr; volgorde doet er niet toe.
+        tegelijk = asyncio.Semaphore(4)
+        taken: set[asyncio.Task] = set()
+
+        async def api_taak(b: dict, nr) -> None:
+            async with tegelijk:
+                uit = await self._api(b, hid, naam)
+            try:
+                await ws.send(json.dumps({"type": "api_antwoord", "nr": nr, **uit}, ensure_ascii=False))
+            except ConnectionClosed:
+                pass
+
         try:
             async for ruw in ws:
                 try:
@@ -174,8 +187,13 @@ class ChatServer:
                 if t == "status":
                     await ws.send(json.dumps({"type": "status", "verbonden": self.k.ws_nu is not None}))
                 elif t == "api":
-                    await ws.send(json.dumps({"type": "api_antwoord", "nr": nr, **await self._api(b, hid, naam)},
-                                             ensure_ascii=False))
+                    if len(taken) >= 16:  # een scherm dat blijft sturen: niet eindeloos taken opstapelen
+                        await ws.send(json.dumps({"type": "api_antwoord", "nr": nr, "status": 429,
+                                                  "inhoud": json.dumps({"detail": "Even geduld: er lopen al veel verzoeken."})}))
+                        continue
+                    taak = asyncio.create_task(api_taak(b, nr))
+                    taken.add(taak)
+                    taak.add_done_callback(taken.discard)
                 elif t == "rechten_lees":
                     await ws.send(json.dumps({"type": "rechten", "nr": nr, **await self._rechten_lees(hid, naam)},
                                              ensure_ascii=False))
@@ -186,6 +204,9 @@ class ChatServer:
                     await self._vraag(ws, b, hid, naam)
         except ConnectionClosed:
             pass
+        finally:
+            for taak in taken:
+                taak.cancel()
 
     async def _api(self, b: dict, hid: str, naam: str) -> dict:
         methode = "POST" if b.get("methode") == "POST" else "GET"

@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.5
+
+- Het scherm in Home Assistant handelt verzoeken nu tegelijk af (max. 4). Daardoor verschijnt de wachttekst ook
+  terwijl de assistent nog aan een antwoord werkt, in plaats van pas daarna.
+
 ## 0.4.4
 
 - In de chat zie je tijdens het wachten wat de assistent doet ("Ik kijk in het logboek…"), en onder het gesprek een
