@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.3
+
+- Het tabblad **Rechten** heeft nu dezelfde opmaak als Mijn kastje: glazen vlakken op de achtergrond van Jouw slimme
+  huis, en een schakelaar die aan staat wordt crème, net als een tegel die aan staat.
+
 ## 0.4.2
 
 - De assistent kan dashboards bouwen met de nieuwe tegels (glas-tegel). De add-on controleert ook die tegels: alleen

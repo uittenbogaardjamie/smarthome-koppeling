@@ -1,4 +1,6 @@
 "use strict";
+// In het menu-item (iframe in het portaal) een doorzichtige achtergrond, zodat het er net zo uitziet als Mijn kastje.
+try { if (window.top !== window.self) document.documentElement.classList.add("in-frame"); } catch (_) { document.documentElement.classList.add("in-frame"); }
 // Rechten-scherm in HA (ontwerp §14). Praat alleen met de add-on zelf over de websocket "ws" (dezelfde herkomst).
 // Wijzigen kan alleen een HA-beheerder die niet als tablet gemarkeerd is; de add-on controleert dat zelf opnieuw.
 
