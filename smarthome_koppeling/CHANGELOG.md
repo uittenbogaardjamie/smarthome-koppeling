@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.4
+
+- In de chat zie je tijdens het wachten wat de assistent doet ("Ik kijk in het logboek…"), en onder het gesprek een
+  balk met hoeveel van je assistent-tegoed voor deze maand gebruikt is.
+
 ## 0.4.3
 
 - Het tabblad **Rechten** heeft nu dezelfde opmaak als Mijn kastje: glazen vlakken op de achtergrond van Jouw slimme

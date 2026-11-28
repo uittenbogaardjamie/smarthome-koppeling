@@ -1,5 +1,5 @@
 name: Smarthome-koppeling
-version: "0.4.3"
+version: "0.4.4"
 slug: smarthome_koppeling
 description: Veilige koppeling met het klantportaal. Het huis belt zelf naar buiten; de add-on bewaakt wat mag.
 url: https://github.com/uittenbogaardjamie/smarthome-koppeling
