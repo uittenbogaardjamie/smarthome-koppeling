@@ -11,6 +11,7 @@ de kaart met de hand weg (checklist 12, besluit 169); de add-on zelf haalt nooit
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import hashlib
 import json
 import os
@@ -90,6 +91,19 @@ def _bron(ha, versie: str) -> str:
               streng=True)
         return "bijgewerkt"
     return "ongewijzigd"
+
+
+def zet_sleutel(inst, dagen: int) -> str | None:
+    """Sleutel voor de kaart (besluit 170): geldig tot nu + dagen. Alleen na 'welkom' van het portaal (dus alleen zolang
+    het huis gekoppeld is); zonder nieuwe sleutel gaat de kaart na die dagen op slot. Geeft geldig_tot, of None."""
+    if inst.ha_config is None or not isinstance(dagen, int) or not 1 <= dagen <= 60:
+        return None
+    nu = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    tot = (nu + dt.timedelta(days=dagen)).isoformat()
+    m = _map(inst)
+    m.mkdir(parents=True, exist_ok=True)
+    _schrijf(m / "sleutel.json", json.dumps({"geldig_tot": tot, "gezet": nu.isoformat(), "dagen": dagen}) + chr(10))
+    return tot
 
 
 def installeer(ha, inst, data: dict) -> dict:

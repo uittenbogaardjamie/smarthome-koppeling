@@ -26,6 +26,7 @@ MAX_BERICHT = 32 * 1024 * 1024
 SCHRIJF_SOORTEN = {"bedien", "register", "schakelaar", "pas_voorstel_toe", "draai_terug"}
 WACHT_MIN, WACHT_MAX = 2, 300
 GOED_NA = 60  # een verbinding die langer open was, telt als "weer even goed"
+SLEUTEL_ELKE = 12 * 3600  # kaartsleutel (besluit 170): zolang de verbinding openstaat elke 12 uur vernieuwen
 MAX_OPEN_VRAGEN = 2  # chat: tegelijk lopende vragen per kastje
 WACHT_VRAAG = 150  # chat: max. wachten op het portaal (s)
 MAX_OPEN_APP = 4  # webapp (ontwerp §14): tegelijk lopende verzoeken naar het portaal
@@ -263,12 +264,27 @@ class Koppeling:
             log.info("verbonden met het portaal als huis %s", k["huis"])
             self.welkom_op = time.monotonic()
             self.ws_nu = ws
+            dagen = antw.get("kaart_sleutel_dagen")
+            sleutel = asyncio.create_task(self._sleutel_lus(dagen)) if isinstance(dagen, int) else None
             try:
                 await self._lus(ws)
             finally:
                 self.ws_nu = None
                 self._vragen_weg()
+                if sleutel is not None:
+                    sleutel.cancel()
             return "dicht"
+
+    async def _sleutel_lus(self, dagen: int) -> None:
+        """Kaartsleutel vernieuwen: meteen en daarna elke 12 uur, zolang deze verbinding openstaat."""
+        while True:
+            try:
+                tot = await asyncio.to_thread(kaart.zet_sleutel, self.inst, dagen)
+                if tot:
+                    log.info("kaartsleutel vernieuwd (geldig tot %s)", tot)
+            except OSError as e:
+                log.warning("kaartsleutel niet geschreven: %s", type(e).__name__)
+            await asyncio.sleep(SLEUTEL_ELKE)
 
     async def _lus(self, ws) -> None:
         for u in self.opslag.open_uitkomsten():

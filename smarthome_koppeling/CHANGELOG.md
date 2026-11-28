@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.4.1
+
+- **Sleutel voor het dashboard**: zolang het kastje verbinding heeft met Jouw slimme huis, vernieuwt de add-on elke
+  12 uur een sleutel voor de dashboardkaart (`www/glas-tegel/sleutel.json`, 10 dagen geldig). Is er 10 dagen geen
+  verbinding, of is de dienst gestopt, dan gaan de tegels op slot. Home Assistant zelf en het Thuis-dashboard blijven
+  gewoon werken. Vanaf 7 dagen zonder verbinding staat er een waarschuwing op het dashboard.
+
 ## 0.4.0
 
 - **Eigen dashboardkaart**: de add-on zet de tegels van Jouw slimme huis (glas-tegel) in Home Assistant en houdt ze
