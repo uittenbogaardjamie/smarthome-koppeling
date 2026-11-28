@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.4.2
+
+- De assistent kan dashboards bouwen met de nieuwe tegels (glas-tegel). De add-on controleert ook die tegels: alleen
+  bekende instellingen, en een sfeertegel mag alleen een bestaande scène of een script starten (met dezelfde regels
+  als elke andere actie).
+
 ## 0.4.1
 
 - **Sleutel voor het dashboard**: zolang het kastje verbinding heeft met Jouw slimme huis, vernieuwt de add-on elke

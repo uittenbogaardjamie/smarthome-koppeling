@@ -55,7 +55,11 @@ NOOIT_TEKST = {"lock": "sloten", "alarm_control_panel": "het alarm", "camera": "
 SCENE_VEILIG = {"light", "switch", "fan", "media_player"}
 KAART_SOORTEN = {"tile", "button", "entity", "entities", "glance", "light", "thermostat", "heading", "markdown",
                  "sensor", "gauge", "history-graph", "weather-forecast", "horizontal-stack", "vertical-stack",
-                 "grid", "custom:button-card", "area", "media-control"}
+                 "grid", "custom:button-card", "area", "media-control", "custom:glas-tegel"}
+# Onze eigen kaart (glas-tegel, besluit 171): vaste velden en soorten; geen code mogelijk.
+GLAS_VELDEN = {"type", "soort", "entity", "name", "icon", "plat", "eenvoudig", "label", "modus", "actie", "eenheid",
+               "decimalen", "uitleg", "nachtstand", "iemand_thuis", "accent", "vorm", "view_layout", "grid_options"}
+GLAS_SOORTEN = {"licht", "sfeer", "klimaat", "sensor", "net", "kop", "welkom"}
 KLIK_VELDEN = ("tap_action", "hold_action", "double_tap_action", "icon_tap_action")
 LINK = re.compile(r"://|www\.", re.I)
 
@@ -516,6 +520,28 @@ def _nieuw_dashboard(ctx: Context, pad: str, cfg: dict, lijst: list, risico: Ris
     return uit
 
 
+def _glas_tegel(ctx: Context, k: dict, risico: Risico, w: str) -> None:
+    """Een glas-tegel: alleen bekende velden; een sfeertegel start een scène of script (zelfde controle als een dienst)."""
+    over = set(k) - GLAS_VELDEN
+    if over:
+        raise Ongeldig(f"{w}: glas-tegel kent {', '.join(sorted(over))} niet")
+    soort = k.get("soort")
+    if soort not in GLAS_SOORTEN:
+        raise Ongeldig(f"{w}: onbekende soort glas-tegel")
+    for veld in ("nachtstand", "iemand_thuis"):
+        if veld in k and not (isinstance(k[veld], str) and ctx.bestaat(k[veld])):
+            raise Ongeldig(f"{w}: {veld} bestaat niet")
+    if soort == "sfeer":
+        actie = k.get("actie")
+        if not isinstance(actie, str) or not re.fullmatch(r"(scene|script)\.[a-z0-9_]+", actie) or not ctx.bestaat(actie):
+            raise Ongeldig(f"{w}: sfeertegel zonder bestaande scene.* of script.*")
+        _dienst(actie.split(".", 1)[0] + ".turn_on", {"data": {"entity_id": actie}}, ctx, risico, w)
+    if soort == "licht" and isinstance(k.get("entity"), str):
+        d = k["entity"].split(".", 1)[0]
+        if d not in ("light", "switch", "input_boolean", "fan"):
+            risico.zet("hoog", f"{w}: met één tik {NOOIT_TEKST.get(d, d)} bedienen")
+
+
 def _dashboard_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
     waar = f"stap {n} (dashboard)"
     pad, cfg = s["doel"], s.get("config")
@@ -553,6 +579,8 @@ def _dashboard_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
         t = k.get("type")
         if not isinstance(t, str) or (t not in KAART_SOORTEN and t not in oud_soorten):
             risico.zet("hoog", f"{w}: tegelsoort '{t}'")
+        if t == "custom:glas-tegel":
+            _glas_tegel(ctx, k, risico, w)
         for tekst in _teksten(k) - oud_teksten:
             if "[[[" in tekst:
                 risico.zet("hoog", f"{w}: nieuwe programmacode in een tegel")
