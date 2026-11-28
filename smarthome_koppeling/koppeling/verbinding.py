@@ -14,7 +14,7 @@ import uuid
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
-from . import PROTOCOL, VERSIE, grens, voorstel
+from . import PROTOCOL, VERSIE, grens, kaart, voorstel
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
@@ -155,10 +155,16 @@ class Koppeling:
             return voorstel.pas_toe(h, i, o, data)
         if soort == "draai_terug":
             return voorstel.draai_terug(h, i, o, data)
+        if soort == "kaart":
+            return kaart.installeer(h, i, data)
         if soort == "status":
             return {"versie": VERSIE, "protocol": PROTOCOL, "grenzen": i.grenzen(), "rechten": self.rechten.voor_portaal(),
-                    **voorstel.status(o)}
+                    "kaart": self._kaart_stand(), **voorstel.status(o)}
         raise grens.Ongeldig(f"onbekende soort: {soort}")
+
+    def _kaart_stand(self) -> dict | None:
+        """Voor 'hallo'/'status': None = deze add-on kan geen kaart neerzetten; anders de versie die er staat."""
+        return None if self.inst.ha_config is None else {"versie": kaart.geinstalleerd(self.inst)}
 
     def antwoord(self, vid: str, soort: str, data) -> dict:
         start = time.monotonic()
@@ -246,7 +252,8 @@ class Koppeling:
         async with self._verbind() as ws:
             await ws.send(json.dumps({"type": "hallo", "huis": k["huis"], "sleutel": k["sleutel"], "protocol": PROTOCOL,
                                       "versie": VERSIE, "ha_versie": await asyncio.to_thread(self._ha_versie),
-                                      "grenzen": self.inst.grenzen(), "rechten": self.rechten.voor_portaal()}))
+                                      "grenzen": self.inst.grenzen(), "rechten": self.rechten.voor_portaal(),
+                                      "kaart": await asyncio.to_thread(self._kaart_stand)}))
             antw = json.loads(await asyncio.wait_for(ws.recv(), 15))
             self.portaal_versie = str(antw.get("portaal_versie") or "")[:40] or None
             if antw.get("type") != "welkom":

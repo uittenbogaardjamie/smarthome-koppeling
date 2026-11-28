@@ -1,1 +1,2 @@
 websockets==17.4
+cryptography==50.0.2

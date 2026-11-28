@@ -29,5 +29,5 @@ wijzigen. De rechten staan alleen in deze add-on; het portaal en automatiseringe
 ## Wat de koppeling nooit doet
 
 Sloten, alarm, camera's, garagedeur of poort, sirenes, kranen, de verwarming uitzetten, Home Assistant herstarten,
-add-ons of bestanden. Elke wijziging komt in het logboek van Home Assistant ("Smarthome-koppeling") en is terug te
+add-ons of bestanden (behalve de eigen dashboardkaart in `www/glas-tegel/`, alleen met onze handtekening). Elke wijziging komt in het logboek van Home Assistant ("Smarthome-koppeling") en is terug te
 draaien. **Stoppen = de add-on stoppen.**

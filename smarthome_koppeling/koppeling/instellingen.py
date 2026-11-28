@@ -45,6 +45,9 @@ class Instellingen:
     op_pc: bool
     token_bestand: Path | None = None
     extra: dict = field(default_factory=dict)
+    # De HA-configmap (in HA: /homeassistant via `map: homeassistant_config`). Alleen kaart.py schrijft erin, en alleen
+    # in www/glas-tegel/. Op de pc optioneel (`ha_config_map`); zonder map levert het portaal geen kaart.
+    ha_config: Path | None = None
 
     def token(self) -> str:
         """Elke keer opnieuw gelezen; nooit loggen of doorgeven aan het portaal."""
@@ -112,10 +115,12 @@ def laad() -> Instellingen:
         data = Path(ruw.get("data_map") or (Path(pc_pad).parent / "data"))
         basis, ws = ha_url, "ws" + ha_url[4:] + "/api/websocket"
         token_bestand = Path(ruw["token_bestand"]) if ruw.get("token_bestand") else None
+        ha_config = Path(ruw["ha_config_map"]) if ruw.get("ha_config_map") else None
     else:
         data = Path("/data")
         basis, ws = "http://supervisor/core", "ws://supervisor/core/websocket"
         token_bestand = None
+        ha_config = Path("/homeassistant")
     data.mkdir(parents=True, exist_ok=True)
     return Instellingen(
         portaal_url=str(o["portaal_url"]).rstrip("/"),
@@ -127,4 +132,5 @@ def laad() -> Instellingen:
         temp_max=float(o["temp_max"]),
         schakelaars_aan_vanuit_portaal=bool(o["schakelaars_aan_vanuit_portaal"]),
         data=data, ha_basis=basis, ha_ws=ws, op_pc=op_pc, token_bestand=token_bestand,
+        ha_config=ha_config,
     )

@@ -29,7 +29,10 @@ WS_ALLE = frozenset({
     "config/device_registry/update", "config/entity_registry/update",
     "lovelace/config/save", "call_service",
     "lovelace/dashboards/create", "lovelace/dashboards/delete",  # alleen nieuw/eigen dashboard (voorstel._schrijf)
+    "lovelace/resources", "lovelace/resources/create", "lovelace/resources/update",  # alleen de eigen kaart (kaart.py)
 })
+# Dashboardbronnen: alleen onze eigen kaart aanmelden of bijwerken, nooit een andere bron (dat zou JavaScript zijn).
+BRON_EIGEN = "/local/glas-tegel/glas-tegel.js"
 # call_service kan alleen deze domeinen raken (de precieze diensten controleert grens.py).
 DIENST_DOMEINEN = frozenset({"light", "switch", "climate", "logbook"})  # input_boolean weg: rechten staan in /data (§14)
 
@@ -94,6 +97,9 @@ class Ha:
                 raise HaFout(f"opdracht niet toegestaan in de add-on: {t}")
             if t == "call_service" and o.get("domain") not in DIENST_DOMEINEN:
                 raise HaFout(f"dienst niet toegestaan in de add-on: {o.get('domain')}.{o.get('service')}")
+            if t in ("lovelace/resources/create", "lovelace/resources/update") and (
+                    str(o.get("url", "")).split("?")[0] != BRON_EIGEN or o.get("res_type") != "module"):
+                raise HaFout("alleen de eigen dashboardkaart mag als bron aangemeld worden")
         try:
             with connect(self.inst.ha_ws, open_timeout=10, max_size=64 * 1024 * 1024) as w:
                 json.loads(w.recv(timeout=10))  # auth_required

@@ -1,5 +1,5 @@
 name: Smarthome-koppeling
-version: "0.3.8"
+version: "0.4.0"
 slug: smarthome_koppeling
 description: Veilige koppeling met het klantportaal. Het huis belt zelf naar buiten; de add-on bewaakt wat mag.
 url: https://github.com/uittenbogaardjamie/smarthome-koppeling
@@ -9,8 +9,13 @@ arch:
 init: false
 startup: application
 boot: auto
-# Alleen de Core-API van HA (via de Supervisor). Geen Supervisor-API, geen poorten, geen host-netwerk, geen mappen.
+# Alleen de Core-API van HA (via de Supervisor). Geen Supervisor-API, geen poorten, geen host-netwerk.
 homeassistant_api: true
+# De HA-configmap, alleen voor de dashboardkaart (besluit 168): koppeling/kaart.py schrijft uitsluitend in
+# www/glas-tegel/ en alleen een kaart met een geldige handtekening. Niets anders leest of schrijft in deze map.
+map:
+  - type: homeassistant_config
+    read_only: false
 hassio_api: false
 host_network: false
 # Menu-item "Jouw slimme huis" in de zijbalk (ontwerp §14): het hele portaalscherm plus de tab Rechten. Alleen via de

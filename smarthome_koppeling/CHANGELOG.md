@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.4.0
+
+- **Eigen dashboardkaart**: de add-on zet de tegels van Jouw slimme huis (glas-tegel) in Home Assistant en houdt ze
+  bij. Alleen een kaart met onze handtekening wordt geaccepteerd, en nooit een oudere versie. De kaart staat los in
+  `www/glas-tegel/`: stop je met de dienst, dan blijft hij werken (alleen de updates stoppen).
+- Daarvoor vraagt de add-on nu toegang tot de configmap van Home Assistant. Hij schrijft daar alleen in
+  `www/glas-tegel/` en leest er verder niets.
+
 ## 0.3.8
 
 - **Bouw een dashboard**: de assistent mag nu zelf nieuwe dashboards maken (na jouw Goedkeuren), zoveel als je
