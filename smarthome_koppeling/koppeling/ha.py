@@ -25,6 +25,11 @@ REST_FLOW = "/api/config/config_entries/flow"
 REST_FLOW_STAP = re.compile(r"^/api/config/config_entries/flow/([0-9A-Za-z]{20,40})$")
 REST_ENTRY = re.compile(r"^/api/config/config_entries/entry/[0-9A-Za-z]{20,40}$")
 FLOW_SOORTEN = frozenset({"group", "switch_as_x"})
+# Opties van een bestaande lampgroep wijzigen (andere lampen erin; 0.4.13). Starten mag alleen voor een helper-id;
+# voorstel.py controleert vooraf dat het een lampgroep-helper (platform group) is. Vervolgstap alleen in een eigen wizard.
+REST_OPTIES = "/api/config/config_entries/options/flow"
+REST_OPTIES_STAP = re.compile(r"^/api/config/config_entries/options/flow/([0-9A-Za-z]{20,40})$")
+ENTRY_ID = re.compile(r"^[0-9A-Za-z]{20,40}$")
 
 WS_ALLE = frozenset({
     # lezen
@@ -75,6 +80,10 @@ class Ha:
             pass
         elif methode == "DELETE" and REST_ENTRY.match(pad):
             pass
+        elif methode == "POST" and pad == REST_OPTIES and isinstance(data, dict) and set(data) == {"handler"}                 and ENTRY_ID.match(str(data["handler"])):
+            pass
+        elif methode in ("POST", "DELETE") and REST_OPTIES_STAP.match(pad)                 and REST_OPTIES_STAP.match(pad).group(1) in self._flows:
+            pass
         else:
             raise HaFout(f"route niet toegestaan in de add-on: {methode} {pad}")
         url = self.inst.ha_basis + urllib.parse.quote(pad, safe="/:+-._")
@@ -87,7 +96,7 @@ class Ha:
             with urllib.request.urlopen(req, timeout=30) as r:
                 body = r.read()
                 uit = json.loads(body) if body else None
-                if pad == REST_FLOW and isinstance(uit, dict) and isinstance(uit.get("flow_id"), str):
+                if pad in (REST_FLOW, REST_OPTIES) and isinstance(uit, dict) and isinstance(uit.get("flow_id"), str):
                     self._flows.add(uit["flow_id"])
                 return uit
         except urllib.error.HTTPError as e:

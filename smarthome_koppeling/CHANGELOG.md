@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.13
+
+- Lampgroepen aanpassen door te slepen in het portaal: een lamp erbij of eruit bij een bestaande lampgroep (alleen groepen die als helper in Home Assistant staan, niet die van een Hue-bridge). Een groep die via het portaal gemaakt is, kan ook weer opgeheven worden. Terugdraaien zet de oude lampen terug.
+
 ## 0.4.12
 
 - Ook de glas-tegel (kaart 0.5.4) kan bij een meetwaarde een tweede waarde tonen, helemaal rechts op de regel (bijv. de vochtigheid naast de temperatuur). Het kastje controleert die sensor.
