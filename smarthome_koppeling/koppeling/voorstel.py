@@ -927,10 +927,22 @@ def _als_lampen(ha: Ha, opslag: Opslag, stap: dict, leden: list[str]) -> list[st
             entry = _wizard(ha, "switch_as_x", [{"entity_id": i, "invert": False, "target_domain": "light"}])
             opslag.zet_gemaakt("lampgroep_helper", f"{stap['doel']}/x/{entry}", True)  # meteen: dan kan terugzetten het weghalen
             stap.setdefault("x_nieuw", []).append(entry)
-            uit.append(_lamp_van_helper(ha, entry))
+            lamp = _lamp_van_helper(ha, entry)
+            _zelfde_kamer(ha, i, lamp)
+            uit.append(lamp)
         else:
             uit.append(i)
     return uit
+
+
+def _zelfde_kamer(ha: Ha, stekker: str, lamp: str) -> None:
+    """De stekker-als-lamp in dezelfde kamer als de stekker (0.4.15). Staat de kamer bij het apparaat, dan erft de
+    nieuwe lamp die vanzelf; staat hij alleen bij de stekker zelf, dan zou de lamp (en de groep) zonder kamer staan."""
+    (ents,) = ha.ws([{"type": "config/entity_registry/list"}], streng=True)
+    per = {e.get("entity_id"): e for e in ents if isinstance(e, dict)}
+    kamer = (per.get(stekker) or {}).get("area_id")
+    if kamer and not (per.get(lamp) or {}).get("area_id"):
+        ha.ws([{"type": "config/entity_registry/update", "entity_id": lamp, "area_id": kamer}], streng=True)
 
 
 def _maak_groep(ha: Ha, opslag: Opslag, stap: dict, naam: str, leden: list[str]) -> str:

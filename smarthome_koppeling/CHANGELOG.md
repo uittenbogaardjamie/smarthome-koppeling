@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.15
+
+- Gaat een stekker in een lampgroep als lamp tellen, dan komt die lamp nu in dezelfde kamer als de stekker. Zo blijft de groep in de kamer staan.
+
 ## 0.4.14
 
 - De glas-tegel (kaart 0.6.0) kent nu ook knoppen (naar een tabblad of één actie, bijv. een playlist of tv-app), een robotstofzuiger, een camera, een agenda, sfeerknoppen met een rijtje acties en een muziektegel die uitklapt met een grote hoes. Het kastje controleert die tegels.
