@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.9
+
+- Meetwaardetegels tonen een vast aantal decimalen (1,80 in plaats van 1,8).
+- Een voorstel mag de tegelstijlen van een bestaand dashboard bijwerken, maar alleen naar de huisstijl die met deze add-on meekomt (op kleuren en hoekronding na). Zo komt zo'n verbetering ook in een dashboard dat er al stond.
+
 ## 0.4.8
 
 - Lampgroep: een voorstel kan een paar lampen of stekkers samen laten werken als één lamp (een groep in Home Assistant). Een stekker gaat daarvoor als lamp tellen. Het kastje controleert alles opnieuw, onthoudt wat het aanmaakte en haalt bij terugdraaien precies dat weer weg.

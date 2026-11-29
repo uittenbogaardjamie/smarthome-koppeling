@@ -305,7 +305,7 @@
     "decimalen": 0,
     "uitleg": ""
    },
-   "state_display": "[[[ const v = Number(entity?.state);\n    if (!Number.isFinite(v)) return '—';\n    return v.toLocaleString('nl-NL', { maximumFractionDigits: variables.decimalen })\n      + (variables.eenheid ? ' ' + variables.eenheid : ''); ]]]\n",
+   "state_display": "[[[ const v = Number(entity?.state);\n    if (!Number.isFinite(v)) return '—';\n    return v.toLocaleString('nl-NL', { minimumFractionDigits: variables.decimalen, maximumFractionDigits: variables.decimalen })\n      + (variables.eenheid ? ' ' + variables.eenheid : ''); ]]]\n",
    "label": "[[[ return variables.uitleg; ]]]",
    "tap_action": {
     "action": "more-info"

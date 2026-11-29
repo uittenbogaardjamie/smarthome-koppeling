@@ -521,6 +521,19 @@ def _zonder_kleur(o) -> str:
     return re.sub(r'("border-radius": ")\d{1,2}px', r"\1px", t)
 
 
+def _stijlen_bijwerken(oud, nieuw, waar: str) -> None:
+    """Tegelstijlen van een bestaand dashboard: gelijk laten, of bijwerken naar de officiële huisstijl van deze add-on
+    (op kleuren en hoekronding na). Zo komt een verbetering (bijv. vaste decimalen, 0.4.9) ook in een bestaand dashboard."""
+    if nieuw == oud:
+        return
+    huis = _huisstijl()
+    if not isinstance(oud, dict) or not isinstance(nieuw, dict) or set(oud) != set(nieuw):
+        raise Geweigerd(f"{waar}: alleen tegels mogen veranderen (tegelstijlen komen er niet bij en gaan er niet af)")
+    for naam, t in nieuw.items():
+        if t != oud[naam] and not (naam in huis and _zonder_kleur(t) == _zonder_kleur(huis[naam])):
+            raise Geweigerd(f"{waar}: tegelstijl '{naam}' mag alleen veranderen naar de huisstijl van deze add-on")
+
+
 def _nieuw_dashboard(ctx: Context, pad: str, cfg: dict, lijst: list, risico: Risico, waar: str) -> list[dict]:
     """Een dashboard uit de lijst in de opties dat nog niet bestaat: nieuw aanmaken mag, met een eenvoudige opbouw.
     Geeft de configs van de bestaande toegestane dashboards terug: code en tegelsoorten die daar al staan, gelden
@@ -612,8 +625,10 @@ def _dashboard_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
     else:
         if info.get("mode") != "storage" or not isinstance(basis, dict) or "_fout" in basis or "strategy" in basis:
             raise Geweigerd(f"{waar}: dit dashboard bestaat niet of wordt niet in de interface beheerd")
-        if _zonder_tegels(cfg) != _zonder_tegels(basis):
+        zonder = lambda c: {k: v for k, v in _zonder_tegels(c).items() if k != "button_card_templates"}  # noqa: E731
+        if zonder(cfg) != zonder(basis):
             raise Geweigerd(f"{waar}: alleen tegels mogen veranderen (tabbladen, stijlen en titels blijven gelijk)")
+        _stijlen_bijwerken(basis.get("button_card_templates"), cfg.get("button_card_templates"), waar)
         oud_tegels = {hash_van(k) for k in _alle_tegels(basis)}
         oud_teksten = _teksten(basis)
         oud_soorten = {k.get("type") for k in _alle_tegels(basis)}
