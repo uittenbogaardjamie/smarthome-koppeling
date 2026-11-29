@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.6
+
+- Dashboardvoorstellen mogen de nieuwe mediategel van de glas-tegel gebruiken (muziek en tv, kaart 0.5.0). Het kastje controleert dat de tegel een bestaande mediaspeler bedient.
+
 ## 0.4.5
 
 - Het scherm in Home Assistant handelt verzoeken nu tegelijk af (max. 4). Daardoor verschijnt de wachttekst ook

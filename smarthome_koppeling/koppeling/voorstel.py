@@ -58,8 +58,9 @@ KAART_SOORTEN = {"tile", "button", "entity", "entities", "glance", "light", "the
                  "grid", "custom:button-card", "area", "media-control", "custom:glas-tegel"}
 # Onze eigen kaart (glas-tegel, besluit 171): vaste velden en soorten; geen code mogelijk.
 GLAS_VELDEN = {"type", "soort", "entity", "name", "icon", "plat", "eenvoudig", "label", "modus", "actie", "eenheid",
-               "decimalen", "uitleg", "nachtstand", "iemand_thuis", "accent", "vorm", "view_layout", "grid_options"}
-GLAS_SOORTEN = {"licht", "sfeer", "klimaat", "sensor", "net", "kop", "welkom"}
+               "decimalen", "uitleg", "nachtstand", "iemand_thuis", "accent", "vorm", "spelers", "view_layout",
+               "grid_options"}
+GLAS_SOORTEN = {"licht", "sfeer", "klimaat", "sensor", "net", "media", "kop", "welkom"}
 KLIK_VELDEN = ("tap_action", "hold_action", "double_tap_action", "icon_tap_action")
 LINK = re.compile(r"://|www\.", re.I)
 
@@ -531,6 +532,13 @@ def _glas_tegel(ctx: Context, k: dict, risico: Risico, w: str) -> None:
     for veld in ("nachtstand", "iemand_thuis"):
         if veld in k and not (isinstance(k[veld], str) and ctx.bestaat(k[veld])):
             raise Ongeldig(f"{w}: {veld} bestaat niet")
+    if soort == "media" and not (isinstance(k.get("entity"), str) and k["entity"].startswith("media_player.")):
+        raise Ongeldig(f"{w}: mediategel zonder media_player.*")
+    if "spelers" in k:  # mediategel die de speler volgt die speelt (kaart 0.5.0)
+        sp = k["spelers"]
+        if soort != "media" or not isinstance(sp, list) or len(sp) > 8 or not all(
+                isinstance(e, str) and re.fullmatch(r"media_player\.[a-z0-9_]+", e) and ctx.bestaat(e) for e in sp):
+            raise Ongeldig(f"{w}: spelers moet een lijst met bestaande media_player.* zijn")
     if soort == "sfeer":
         actie = k.get("actie")
         if not isinstance(actie, str) or not re.fullmatch(r"(scene|script)\.[a-z0-9_]+", actie) or not ctx.bestaat(actie):
