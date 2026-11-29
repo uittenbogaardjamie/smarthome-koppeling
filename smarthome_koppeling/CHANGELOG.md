@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.14
+
+- De glas-tegel (kaart 0.6.0) kent nu ook knoppen (naar een tabblad of één actie, bijv. een playlist of tv-app), een robotstofzuiger, een camera, een agenda, sfeerknoppen met een rijtje acties en een muziektegel die uitklapt met een grote hoes. Het kastje controleert die tegels.
+- Een knop of sfeertegel die een actie aanroept die al op het dashboard stond, of een camera die er al op stond, telt niet als iets nieuws. Zo kan een bestaand dashboard ter plekke naar glas-tegels.
+
 ## 0.4.13
 
 - Lampgroepen aanpassen door te slepen in het portaal: een lamp erbij of eruit bij een bestaande lampgroep (alleen groepen die als helper in Home Assistant staan, niet die van een Hue-bridge). Een groep die via het portaal gemaakt is, kan ook weer opgeheven worden. Terugdraaien zet de oude lampen terug.

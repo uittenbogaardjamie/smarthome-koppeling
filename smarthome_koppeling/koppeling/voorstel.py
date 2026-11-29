@@ -68,8 +68,10 @@ KAART_SOORTEN = {"tile", "button", "entity", "entities", "glance", "light", "the
 # Onze eigen kaart (glas-tegel, besluit 171): vaste velden en soorten; geen code mogelijk.
 GLAS_VELDEN = {"type", "soort", "entity", "name", "icon", "plat", "eenvoudig", "label", "modus", "actie", "eenheid",
                "decimalen", "uitleg", "nachtstand", "iemand_thuis", "accent", "vorm", "spelers", "view_layout",
-               "grid_options", "extra", "extra_decimalen", "extra_eenheid"}
-GLAS_SOORTEN = {"licht", "sfeer", "klimaat", "sensor", "net", "media", "kop", "welkom"}
+               "grid_options", "extra", "extra_decimalen", "extra_eenheid",
+               "navigatie", "data", "acties", "speler_veld", "agendas", "dagen", "uitklappen"}  # kaart 0.6.0
+GLAS_SOORTEN = {"licht", "sfeer", "klimaat", "sensor", "net", "media", "kop", "welkom", "knop", "robot", "camera", "agenda"}
+DIENST_NAAM = re.compile(r"[a-z_]+\.[a-z0-9_]+")
 KLIK_VELDEN = ("tap_action", "hold_action", "double_tap_action", "icon_tap_action")
 LINK = re.compile(r"://|www\.", re.I)
 
@@ -134,6 +136,9 @@ class Context:
             self.diensten = {}
         self.gemaakt = opslag.gemaakt()
         self.nieuw: set[str] = set()  # entity_id's die een eerdere stap maakt
+        # Diensten en apparaten die al in een tegel op het (toegestane) dashboard staan; zie _al_in_huis.
+        self.al_diensten: frozenset = frozenset()
+        self.al_ids: frozenset = frozenset()
 
     def bestaat(self, eid: str) -> bool:
         return eid in self.huis.states or eid in self.nieuw
@@ -616,6 +621,55 @@ def _nieuw_dashboard(ctx: Context, pad: str, cfg: dict, lijst: list, risico: Ris
     return uit
 
 
+def _al_in_huis(cfgs: list) -> tuple[frozenset, frozenset]:
+    """(diensten, apparaten) die al in een tegel staan. Een glas-knop of sfeertegel met dezelfde dienst, of een
+    camerategel voor dezelfde camera, is dan niets nieuws: de bewoner had die knop al (zelfde principe als code die al
+    op een toegestaan dashboard staat). Zo kan een oud dashboard ter plekke naar glas-tegels (kaart 0.6.0)."""
+    diensten, ids = set(), set()
+
+    def loop(o):
+        if isinstance(o, dict):
+            for veld in KLIK_VELDEN:
+                act = o.get(veld)
+                if isinstance(act, dict):
+                    for a in [act] + [x for x in act.get("actions") or [] if isinstance(x, dict)]:
+                        d = a.get("perform_action") or a.get("service")
+                        if isinstance(d, str) and DIENST_NAAM.fullmatch(d):
+                            diensten.add(d)
+            if o.get("type") == "custom:glas-tegel":
+                for a in [o] + [x for x in o.get("acties") or [] if isinstance(x, dict)]:
+                    if isinstance(a.get("actie"), str) and DIENST_NAAM.fullmatch(a["actie"]):
+                        diensten.add(a["actie"])
+            for veld in ("entity", "entities"):
+                v = o.get(veld)
+                for e in v if isinstance(v, list) else [v]:
+                    if isinstance(e, str):
+                        ids.add(e)
+            for v in o.values():
+                if isinstance(v, (dict, list)):
+                    loop(v)
+        elif isinstance(o, list):
+            for x in o:
+                loop(x)
+    for c in cfgs:
+        loop(c)
+    return frozenset(diensten), frozenset(ids)
+
+
+def _vaste_data(d) -> bool:
+    return isinstance(d, dict) and not _sjabloon(d) and "[[[" not in json.dumps(d)
+
+
+def _glas_dienst(ctx: Context, dienst: str, data: dict, risico: Risico, w: str) -> None:
+    if dienst in ctx.al_diensten:
+        ids, _ = _doelen({"data": data})
+        for i in ids:
+            if not _sjabloon(i) and i != "all" and not ctx.bestaat(i):
+                raise Ongeldig(f"{w}: apparaat '{i}' bestaat niet")
+        return
+    _dienst(dienst, {"data": data}, ctx, risico, w)
+
+
 def _glas_tegel(ctx: Context, k: dict, risico: Risico, w: str) -> None:
     """Een glas-tegel: alleen bekende velden; een sfeertegel start een scène of script (zelfde controle als een dienst)."""
     over = set(k) - GLAS_VELDEN
@@ -637,16 +691,61 @@ def _glas_tegel(ctx: Context, k: dict, risico: Risico, w: str) -> None:
             raise Ongeldig(f"{w}: {veld} bestaat niet")
     if soort == "media" and not (isinstance(k.get("entity"), str) and k["entity"].startswith("media_player.")):
         raise Ongeldig(f"{w}: mediategel zonder media_player.*")
-    if "spelers" in k:  # mediategel die de speler volgt die speelt (kaart 0.5.0)
+    for s_, dom in (("robot", "vacuum"), ("camera", "camera")):
+        if soort == s_ and not (isinstance(k.get("entity"), str) and k["entity"].startswith(dom + ".") and ctx.bestaat(k["entity"])):
+            raise Ongeldig(f"{w}: {soort}tegel zonder bestaande {dom}.*")
+    if "uitklappen" in k and (soort != "media" or not isinstance(k["uitklappen"], bool)):
+        raise Ongeldig(f"{w}: uitklappen hoort bij soort media")
+    if soort == "knop":
+        nav, actie = k.get("navigatie"), k.get("actie")
+        if not isinstance(k.get("name"), str) or not k["name"].strip() or _sjabloon(k["name"]) or "[[[" in k["name"]:
+            raise Ongeldig(f"{w}: knop zonder gewone naam")
+        if bool(nav) == bool(actie):
+            raise Ongeldig(f"{w}: knop met navigatie of actie, niet allebei")
+        if nav and not (isinstance(nav, str) and re.fullmatch(r"/[A-Za-z0-9_\-/]*", nav)):
+            raise Ongeldig(f"{w}: navigatie moet een pad binnen Home Assistant zijn")
+        if actie:
+            if not (isinstance(actie, str) and DIENST_NAAM.fullmatch(actie)) or ("data" in k and not _vaste_data(k["data"])):
+                raise Ongeldig(f"{w}: knop met actie domein.dienst en data met vaste waarden")
+            _glas_dienst(ctx, actie, k.get("data") or {}, risico, w)
+        elif "data" in k:
+            raise Ongeldig(f"{w}: data hoort bij een knop met actie")
+        if "speler_veld" in k and not (isinstance(k["speler_veld"], str) and re.fullmatch(r"[a-z_]+", k["speler_veld"])
+                                       and k.get("spelers") and actie):
+            raise Ongeldig(f"{w}: speler_veld hoort bij een knop met actie en spelers")
+    elif any(v in k for v in ("navigatie", "data", "speler_veld")):
+        raise Ongeldig(f"{w}: navigatie, data en speler_veld horen bij soort knop")
+    if soort == "agenda" or "agendas" in k or "dagen" in k:
+        ag = k.get("agendas") or ([k["entity"]] if isinstance(k.get("entity"), str) else [])
+        if soort != "agenda" or not isinstance(ag, list) or not 1 <= len(ag) <= 6 or not all(
+                isinstance(a, str) and re.fullmatch(r"calendar\.[a-z0-9_]+", a) and ctx.bestaat(a) for a in ag):
+            raise Ongeldig(f"{w}: agendategel met agendas: [bestaande calendar.*] (1 tot 6)")
+        d = k.get("dagen", 7)
+        if not (isinstance(d, int) and not isinstance(d, bool) and 1 <= d <= 31):
+            raise Ongeldig(f"{w}: dagen is 1 tot 31")
+    if "spelers" in k:  # mediategel die de speler volgt die speelt (kaart 0.5.0); knop: speel op die speler (0.6.0)
         sp = k["spelers"]
-        if soort != "media" or not isinstance(sp, list) or len(sp) > 8 or not all(
+        if soort not in ("media", "knop") or not isinstance(sp, list) or len(sp) > 8 or not all(
                 isinstance(e, str) and re.fullmatch(r"media_player\.[a-z0-9_]+", e) and ctx.bestaat(e) for e in sp):
             raise Ongeldig(f"{w}: spelers moet een lijst met bestaande media_player.* zijn")
     if soort == "sfeer":
-        actie = k.get("actie")
-        if not isinstance(actie, str) or not re.fullmatch(r"(scene|script)\.[a-z0-9_]+", actie) or not ctx.bestaat(actie):
-            raise Ongeldig(f"{w}: sfeertegel zonder bestaande scene.* of script.*")
-        _dienst(actie.split(".", 1)[0] + ".turn_on", {"data": {"entity_id": actie}}, ctx, risico, w)
+        actie, acties = k.get("actie"), k.get("acties")
+        if actie is None and acties is None:
+            raise Ongeldig(f"{w}: sfeertegel zonder actie of acties")
+        if actie is not None:
+            if not isinstance(actie, str) or not re.fullmatch(r"(scene|script)\.[a-z0-9_]+", actie) or not ctx.bestaat(actie):
+                raise Ongeldig(f"{w}: sfeertegel zonder bestaande scene.* of script.*")
+            _dienst(actie.split(".", 1)[0] + ".turn_on", {"data": {"entity_id": actie}}, ctx, risico, w)
+        if acties is not None:  # een rijtje diensten, zoals de oude multi-actions-knoppen (kaart 0.6.0)
+            if not isinstance(acties, list) or not 1 <= len(acties) <= 8:
+                raise Ongeldig(f"{w}: acties is een lijst van 1 tot 8")
+            for n, a in enumerate(acties, 1):
+                if not isinstance(a, dict) or set(a) - {"actie", "data"} or not isinstance(a.get("actie"), str) \
+                        or not DIENST_NAAM.fullmatch(a["actie"]) or ("data" in a and not _vaste_data(a["data"])):
+                    raise Ongeldig(f"{w} actie {n}: actie domein.dienst met data met vaste waarden")
+                _glas_dienst(ctx, a["actie"], a.get("data") or {}, risico, f"{w} actie {n}")
+    elif "acties" in k:
+        raise Ongeldig(f"{w}: acties horen bij een sfeertegel")
     if soort == "licht" and isinstance(k.get("entity"), str):
         d = k["entity"].split(".", 1)[0]
         if d not in ("light", "switch", "input_boolean", "fan"):
@@ -675,6 +774,7 @@ def _dashboard_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
         oud_tegels: set[str] = set()
         oud_teksten = set().union(*[_teksten(c) for c in anderen]) if anderen else set()
         oud_soorten = {k.get("type") for c in anderen for k in _alle_tegels(c)}
+        ctx.al_diensten, ctx.al_ids = frozenset(), frozenset()
     else:
         if info.get("mode") != "storage" or not isinstance(basis, dict) or "_fout" in basis or "strategy" in basis:
             raise Geweigerd(f"{waar}: dit dashboard bestaat niet of wordt niet in de interface beheerd")
@@ -685,6 +785,7 @@ def _dashboard_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
         oud_tegels = {hash_van(k) for k in _alle_tegels(basis)}
         oud_teksten = _teksten(basis)
         oud_soorten = {k.get("type") for k in _alle_tegels(basis)}
+        ctx.al_diensten, ctx.al_ids = _al_in_huis([basis])
     for m, k in enumerate(_alle_tegels(cfg), 1):
         if hash_van(k) in oud_tegels:
             continue  # ongewijzigde tegel
@@ -703,6 +804,8 @@ def _dashboard_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
             if not ctx.bestaat(i):
                 raise Ongeldig(f"{w}: apparaat '{i}' bestaat niet")
             d = i.split(".", 1)[0]
+            if d == "camera" and i in ctx.al_ids:
+                continue  # die camera stond al op dit dashboard
             if d in ("lock", "alarm_control_panel", "camera") or (d == "cover" and is_garage(ctx.huis, i)):
                 risico.zet("midden", f"{w}: tegel met {NOOIT_TEKST.get(d, 'een garagedeur')} erop")
         for veld in KLIK_VELDEN:
