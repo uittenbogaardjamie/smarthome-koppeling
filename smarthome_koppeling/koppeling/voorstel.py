@@ -497,6 +497,9 @@ def _kaart_entities(k: dict) -> list[str]:
             uit.append(e)
         elif isinstance(e, dict) and isinstance(e.get("entity"), str):
             uit.append(e["entity"])
+    var = k.get("variables")
+    if isinstance(var, dict) and isinstance(var.get("extra"), str) and var["extra"]:
+        uit.append(var["extra"])  # tweede waarde op een metertegel (glas_sensor, 0.4.10)
     return uit
 
 

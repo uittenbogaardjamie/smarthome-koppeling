@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.10
+
+- Meetwaardetegels kunnen een tweede waarde tonen, bijvoorbeeld de vochtigheid onder de temperatuur. Het kastje controleert dat die sensor bestaat.
+
 ## 0.4.9
 
 - Meetwaardetegels tonen een vast aantal decimalen (1,80 in plaats van 1,8).
