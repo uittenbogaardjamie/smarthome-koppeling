@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.16
+
+- Een lampgroep opheffen door te slepen kan nu ook bij een groep die je zelf in Home Assistant hebt gemaakt (Helpers → Groep), niet alleen bij groepen uit het portaal. Terugdraaien maakt de groep opnieuw, met dezelfde naam, lampen en kamer.
+
 ## 0.4.15
 
 - Gaat een stekker in een lampgroep als lamp tellen, dan komt die lamp nu in dezelfde kamer als de stekker. Zo blijft de groep in de kamer staan.

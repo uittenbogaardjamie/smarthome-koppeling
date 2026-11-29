@@ -479,10 +479,14 @@ def _lampgroep_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
             raise Geweigerd(f"{waar}: deze groep komt van een bridge (zoals Hue) of uit YAML; die kan hier niet veranderen")
         oud = sorted(ctx.huis.attr(groep).get("entity_id") or [])
         naam = str(ctx.huis.attr(groep).get("friendly_name") or doel)
+        kamer = (ctx.huis.entities.get(groep) or {}).get("area_id")
         if leden == []:
-            if ("lampgroep_helper", f"{doel}/g/{entry}") not in ctx.gemaakt:
-                raise Geweigerd(f"{waar}: opheffen kan alleen bij een groep die via het portaal gemaakt is; een groep "
-                                "heeft verder minstens 2 lampen")
+            # Sinds 0.4.16 (besluit Jamie 29-11-2026) ook een groep-helper die de bewoner zelf in HA maakte. Terugzetten
+            # maakt hem opnieuw met dezelfde naam; dat lukt alleen als light.<doel> bij die naam hoort.
+            eigen = ("lampgroep_helper", f"{doel}/g/{entry}") in ctx.gemaakt
+            if not eigen and re.sub(r"[^a-z0-9]+", "_", naam.lower()).strip("_") != doel:
+                raise Geweigerd(f"{waar}: deze groep heeft in Home Assistant een ander id dan zijn naam; opheffen zou niet "
+                                "terug te draaien zijn. Verwijder hem in Home Assistant zelf")
         else:
             if isinstance(leden, list) and groep in leden:
                 raise Ongeldig(f"{waar}: een groep kan niet in zichzelf")
@@ -490,7 +494,7 @@ def _lampgroep_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
             if sorted(leden) == oud:
                 raise Ongeldig(f"{waar}: er verandert niets aan deze groep")
         return {"soort": "lampgroep", "doel": doel, "config": copy.deepcopy(cfg), "entry": entry,
-                "basis": {"naam": naam[:60], "leden": oud}}
+                "basis": {"naam": naam[:60], "leden": oud, "kamer": kamer}}
     if not isinstance(cfg, dict) or set(cfg) != LAMPGROEP_SLEUTELS:
         raise Ongeldig(f"{waar}: alleen naam en leden")
     naam, leden = cfg["naam"], cfg["leden"]
@@ -1024,7 +1028,9 @@ def _herstel_lampgroep(ha: Ha, opslag: Opslag, stap: dict) -> None:
     deze stap aan omzettingen maakte."""
     basis = stap["basis"]
     if _lees_doel(ha, stap) is None:
-        _maak_groep(ha, opslag, stap, basis["naam"], basis["leden"])
+        eid = _maak_groep(ha, opslag, stap, basis["naam"], basis["leden"])
+        if basis.get("kamer"):  # de groep stond in een kamer: daar hoort hij weer
+            ha.ws([{"type": "config/entity_registry/update", "entity_id": eid, "area_id": basis["kamer"]}], streng=True)
     else:
         _zet_leden(ha, _entry_nu(ha, stap), basis["leden"])
     _weg_helpers(ha, opslag, stap["doel"], [("x", e) for e in stap.get("x_nieuw") or []])
