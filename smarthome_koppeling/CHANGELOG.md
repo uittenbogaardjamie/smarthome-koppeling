@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.11
+
+- De tweede waarde op een meetwaardetegel staat nu rechts naast de hoofdwaarde (kleiner) in plaats van eronder.
+
 ## 0.4.10
 
 - Meetwaardetegels kunnen een tweede waarde tonen, bijvoorbeeld de vochtigheid onder de temperatuur. Het kastje controleert dat die sensor bestaat.

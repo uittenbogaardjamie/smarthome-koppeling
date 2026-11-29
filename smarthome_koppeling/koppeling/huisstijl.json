@@ -308,8 +308,8 @@
     "extra_decimalen": 0,
     "extra_eenheid": ""
    },
-   "state_display": "[[[ const v = Number(entity?.state);\n    if (!Number.isFinite(v)) return '—';\n    return v.toLocaleString('nl-NL', { minimumFractionDigits: variables.decimalen, maximumFractionDigits: variables.decimalen })\n      + (variables.eenheid ? ' ' + variables.eenheid : ''); ]]]\n",
-   "label": "[[[ const e = variables.extra ? states[variables.extra] : null;\n    if (!e) return variables.uitleg;\n    const v = Number(e.state);\n    const d = variables.extra_decimalen;\n    const u = variables.extra_eenheid || e.attributes.unit_of_measurement || '';\n    const w = Number.isFinite(v) ? v.toLocaleString('nl-NL', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';\n    const t = w + (u ? ' ' + u : '');\n    return variables.uitleg ? variables.uitleg + ' · ' + t : t; ]]]\n",
+   "state_display": "[[[ const getal = (x, d) => Number(x).toLocaleString('nl-NL', { minimumFractionDigits: d, maximumFractionDigits: d });\n    const v = Number(entity?.state);\n    const hoofd = Number.isFinite(v) ? getal(v, variables.decimalen) + (variables.eenheid ? ' ' + variables.eenheid : '') : '—';\n    const e = variables.extra ? states[variables.extra] : null;\n    if (!e) return hoofd;\n    const x = Number(e.state);\n    const u = variables.extra_eenheid || e.attributes.unit_of_measurement || '';\n    const w = (Number.isFinite(x) ? getal(x, variables.extra_decimalen) : '—') + (u ? ' ' + u : '');\n    return hoofd + '<span style=\"font-size:0.6em;font-weight:500;opacity:0.8;margin-left:0.6em\">' + w + '</span>'; ]]]\n",
+   "label": "[[[ return variables.uitleg; ]]]",
    "tap_action": {
     "action": "more-info"
    },
