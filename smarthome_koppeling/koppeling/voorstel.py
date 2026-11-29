@@ -14,7 +14,10 @@ Strenger dan bouw.py:
   mogen alleen tegels veranderen; een dashboard dat nog niet bestaat mag nieuw ("Bouw een dashboard", max.
   MAX_EIGEN_DASHBOARDS; eenvoudige opbouw; code in tegels alleen als die al op een toegestaan dashboard staat of
   uit de huisstijl komt), en bij terugdraaien haalt de add-on alleen een dashboard weg dat hij zelf maakte;
-- terugdraaien met de eigen backup in het huis; het portaal kan geen inhoud meesturen.
+- terugdraaien met de eigen backup in het huis; het portaal kan geen inhoud meesturen;
+- lampgroep (29-11-2026): alleen een nieuwe groep van 2 tot 10 bestaande, zichtbare lampen of stekkers; een stekker
+  gaat eerst als lamp tellen (helper switch_as_x). Alles wat de add-on daarvoor aanmaakt, staat meteen in gemaakt.json;
+  terugdraaien haalt alleen dat weer weg.
 """
 from __future__ import annotations
 
@@ -30,7 +33,7 @@ from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag, hash_van
 
-SOORTEN = ("scene", "script", "automatisering", "dashboard")  # ook de volgorde van toepassen
+SOORTEN = ("lampgroep", "scene", "script", "automatisering", "dashboard")  # ook de volgorde van toepassen
 REST_SOORT = {"automatisering": "automation", "scene": "scene", "script": "script"}
 MAX_STAPPEN = 3
 MAX_CONFIG = 20000
@@ -42,6 +45,8 @@ AUTO_SLEUTELS = {"alias", "description", "triggers", "conditions", "actions", "m
 SCRIPT_SLEUTELS = {"alias", "description", "sequence", "mode", "max", "icon"}
 SCENE_SLEUTELS = {"name", "entities", "icon", "id"}
 MODES = {"single", "restart", "queued", "parallel"}
+LAMPGROEP_SLEUTELS = {"naam", "leden"}
+LAMPGROEP_LEDEN = (2, 10)
 
 LAAG = {"light", "switch", "fan", "persistent_notification", "counter", "timer", "media_player"}
 HELPERS = {"input_boolean", "input_number", "input_select", "input_text", "input_datetime", "input_button"}
@@ -421,6 +426,38 @@ def _config_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
     return {"soort": soort, "doel": doel, "config": cfg, "basis": basis}
 
 
+def _lampgroep_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
+    """Een nieuwe lampgroep (zoals Plantenspots): één lamp light.<doel> die de leden samen schakelt en dimt."""
+    waar = f"stap {n} (lampgroep)"
+    doel, cfg = s["doel"], s.get("config")
+    if not isinstance(doel, str) or not re.fullmatch(r"[a-z0-9_]{1,60}", doel):
+        raise Ongeldig(f"{waar}: doel moet een naam in kleine letters zijn (a-z, 0-9, _)")
+    if not isinstance(cfg, dict) or set(cfg) != LAMPGROEP_SLEUTELS:
+        raise Ongeldig(f"{waar}: alleen naam en leden")
+    naam, leden = cfg["naam"], cfg["leden"]
+    if not isinstance(naam, str) or not 1 <= len(naam.strip()) <= 60 or slug(naam) != doel:
+        raise Ongeldig(f"{waar}: naam ontbreekt of past niet bij het doel")
+    if not isinstance(leden, list) or not all(isinstance(i, str) for i in leden) or len(set(leden)) != len(leden) \
+            or not LAMPGROEP_LEDEN[0] <= len(leden) <= LAMPGROEP_LEDEN[1]:
+        raise Ongeldig(f"{waar}: {LAMPGROEP_LEDEN[0]} tot {LAMPGROEP_LEDEN[1]} verschillende lampen of stekkers")
+    if ctx.bestaat(f"light.{doel}"):
+        raise Ongeldig(f"{waar}: er is al een lamp light.{doel}")
+    for i in leden:
+        d = i.split(".", 1)[0]
+        if d not in ("light", "switch"):
+            raise Geweigerd(f"{waar}: in een lampgroep kunnen alleen lampen en stekkers ({i})")
+        if i not in ctx.huis.states:
+            raise Ongeldig(f"{waar}: apparaat '{i}' bestaat niet")
+        if ctx.huis.verborgen(i):
+            raise Ongeldig(f"{waar}: '{i}' is een systeemonderdeel of telt al als lamp; gebruik de lamp")
+        if is_garage(ctx.huis, i):
+            risico.zet("hoog", f"{waar}: schakelaar van een garagedeur of poort")
+        if d == "switch":
+            risico.zet("midden", f"{waar}: {i} gaat als lamp tellen")
+    ctx.nieuw.add(f"light.{doel}")
+    return {"soort": "lampgroep", "doel": doel, "config": copy.deepcopy(cfg), "basis": None}
+
+
 def _zonder_tegels(cfg: dict) -> dict:
     c = copy.deepcopy(cfg)
     for v in c.get("views") or []:
@@ -642,7 +679,8 @@ def controleer(ctx: Context, stappen) -> tuple[list[dict], Risico]:
     risico = Risico()
     uit = []
     for n, s in enumerate(sorted(stappen, key=lambda x: SOORTEN.index(x["soort"])), 1):
-        uit.append(_dashboard_stap(ctx, s, risico, n) if s["soort"] == "dashboard" else _config_stap(ctx, s, risico, n))
+        maak = {"dashboard": _dashboard_stap, "lampgroep": _lampgroep_stap}.get(s["soort"], _config_stap)
+        uit.append(maak(ctx, s, risico, n))
     return uit, risico
 
 
@@ -652,14 +690,95 @@ def _pad(stap: dict) -> str:
 
 
 def _lees_doel(ha: Ha, stap: dict):
+    if stap["soort"] == "lampgroep":
+        # Alleen de leden: aan/uit en helderheid veranderen steeds en tellen niet als "veranderd".
+        (states,) = ha.ws([{"type": "get_states"}])
+        s = next((x for x in states if isinstance(states, list) and x.get("entity_id") == f"light.{stap['doel']}"), None)
+        return None if s is None else {"leden": sorted(s.get("attributes", {}).get("entity_id") or [])}
     if stap["soort"] == "dashboard":
         (cfg,) = ha.ws([{"type": "lovelace/config", "url_path": stap["doel"]}])
         return None if not isinstance(cfg, dict) or "_fout" in cfg else cfg
     return ha.rest("GET", _pad(stap))
 
 
+FLOW = "/api/config/config_entries/flow"
+
+
+def _wizard(ha: Ha, soort: str, invoer: list[dict]) -> str:
+    """Een helper maken met de wizard van HA (group of switch_as_x). Geeft het entry_id; bij een fout stopt de wizard."""
+    f = ha.rest("POST", FLOW, {"handler": soort, "show_advanced_options": False})
+    try:
+        for stap in invoer:
+            f = ha.rest("POST", f"{FLOW}/{f['flow_id']}", stap)
+            if not isinstance(f, dict) or f.get("type") == "abort" or f.get("errors"):
+                raise HaFout(f"Home Assistant maakte de helper niet: {str((f or {}).get('errors') or (f or {}).get('reason'))[:200]}")
+        if f.get("type") != "create_entry" or not isinstance(f.get("result"), dict):
+            raise HaFout("Home Assistant maakte de helper niet (onverwachte stap)")
+        return str(f["result"]["entry_id"])
+    except (HaFout, KeyError, TypeError):
+        try:
+            ha.rest("DELETE", f"{FLOW}/{f['flow_id']}")
+        except (HaFout, KeyError, TypeError):
+            pass
+        raise
+
+
+def _lamp_van_helper(ha: Ha, entry_id: str, wachten: float = 10.0) -> str:
+    eind = time.time() + wachten
+    while True:
+        (ents,) = ha.ws([{"type": "config/entity_registry/list"}], streng=True)
+        eid = next((e["entity_id"] for e in ents if e.get("config_entry_id") == entry_id
+                    and str(e.get("entity_id", "")).startswith("light.")), None)
+        if eid or time.time() > eind:
+            if not eid:
+                raise HaFout("de nieuwe lamp is niet verschenen")
+            return eid
+        time.sleep(0.5)
+
+
+def _lampgroep_helpers(opslag: Opslag, doel: str) -> list[tuple[str, str]]:
+    """Wat de add-on voor deze lampgroep aanmaakte: (soort, entry_id); de groep zelf (g) eerst, dan de omzettingen (x)."""
+    uit = []
+    for soort, x in opslag.gemaakt():
+        if soort == "lampgroep_helper" and x.startswith(doel + "/"):
+            _, wat, entry = x.split("/", 2)
+            uit.append((wat, entry))
+    return sorted(uit, key=lambda w: w[0] != "g")
+
+
+def _schrijf_lampgroep(ha: Ha, opslag: Opslag, stap: dict, cfg) -> None:
+    doel = stap["doel"]
+    if cfg is None:
+        for wat, entry in _lampgroep_helpers(opslag, doel):
+            try:
+                ha.rest("DELETE", f"/api/config/config_entries/entry/{entry}")
+            except HaFout as e:
+                if "fout 404" not in str(e):
+                    raise
+            opslag.zet_gemaakt("lampgroep_helper", f"{doel}/{wat}/{entry}", False)
+        return
+    leden = []
+    for i in cfg["leden"]:
+        if i.startswith("switch."):
+            entry = _wizard(ha, "switch_as_x", [{"entity_id": i, "invert": False, "target_domain": "light"}])
+            opslag.zet_gemaakt("lampgroep_helper", f"{doel}/x/{entry}", True)  # meteen: dan kan terugzetten het weghalen
+            leden.append(_lamp_van_helper(ha, entry))
+        else:
+            leden.append(i)
+    entry = _wizard(ha, "group", [{"next_step_id": "light"},
+                                  {"name": cfg["naam"], "entities": leden, "hide_members": False, "all": False}])
+    opslag.zet_gemaakt("lampgroep_helper", f"{doel}/g/{entry}", True)
+    eid = _lamp_van_helper(ha, entry)
+    stap["entity_id"], stap["leden_na"] = eid, sorted(leden)
+    if eid != f"light.{doel}":
+        raise HaFout(f"de lampgroep kreeg een andere naam dan verwacht ({eid})")
+
+
 def _schrijf(ha: Ha, inst: Instellingen, opslag: Opslag, stap: dict, cfg) -> None:
     """De enige plek waar voorstellen schrijven. cfg None = weghalen (alleen wat de add-on zelf maakte)."""
+    if stap["soort"] == "lampgroep":
+        _schrijf_lampgroep(ha, opslag, stap, cfg)
+        return
     if stap["soort"] == "dashboard":
         pad = stap["doel"]
         if pad not in inst.dashboards and ("dashboard", pad) not in opslag.gemaakt():
@@ -691,6 +810,8 @@ def _schrijf(ha: Ha, inst: Instellingen, opslag: Opslag, stap: dict, cfg) -> Non
 def _gelijk(stap: dict, nu, verwacht) -> bool:
     if verwacht is None or nu is None:
         return nu is None and verwacht is None
+    if stap["soort"] == "lampgroep":
+        return nu.get("leden") == sorted(stap.get("leden_na") or verwacht.get("leden") or [])
     if stap["soort"] == "dashboard":
         return nu == verwacht
     return all(nu.get(k) == v for k, v in verwacht.items())
@@ -717,6 +838,11 @@ def _na_controle(ha: Ha, stap: dict, wachten: float = 12.0) -> str | None:
         reden = None
         if not _gelijk(stap, _lees_doel(ha, stap), stap["config"]):
             reden = "de instellingen in Home Assistant zijn niet wat we schreven"
+        elif stap["soort"] == "lampgroep":
+            (states,) = ha.ws([{"type": "get_states"}])
+            s = next((x for x in states if x.get("entity_id") == f"light.{stap['doel']}"), None)
+            if s is None or s.get("state") in ("unavailable", None):
+                reden = "de lampgroep werkt niet (niet beschikbaar)"
         elif stap["soort"] != "dashboard":
             s = _entity_van(ha, stap)
             if s is None:
@@ -734,6 +860,19 @@ def _zet_terug(ha: Ha, inst: Instellingen, opslag: Opslag, stappen: list[dict]) 
     fouten = []
     for s in stappen:
         try:
+            if s["soort"] == "lampgroep":
+                # Altijd alles weghalen wat de add-on voor deze groep maakte (ook als de groep zelf al weg is).
+                _schrijf(ha, inst, opslag, s, None)
+                for _ in range(10):
+                    if _lees_doel(ha, s) is None:
+                        break
+                    time.sleep(0.5)
+                else:
+                    fouten.append(f"lampgroep {s['doel']}: na terugzetten nog aanwezig")
+                    continue
+                opslag.journaal("terugzetten lampgroep", s["doel"], s["config"], None, True)
+                opslag.zet_gemaakt(s["soort"], s["doel"], False)
+                continue
             if _gelijk(s, _lees_doel(ha, s), s["basis"]):
                 if s["basis"] is None:
                     opslag.zet_gemaakt(s["soort"], s["doel"], False)

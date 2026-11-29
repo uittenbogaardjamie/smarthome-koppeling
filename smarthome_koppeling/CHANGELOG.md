@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.8
+
+- Lampgroep: een voorstel kan een paar lampen of stekkers samen laten werken als één lamp (een groep in Home Assistant). Een stekker gaat daarvoor als lamp tellen. Het kastje controleert alles opnieuw, onthoudt wat het aanmaakte en haalt bij terugdraaien precies dat weer weg.
+- (De routes daarvoor stonden per ongeluk al in 0.4.7, nog zonder gebruik.)
+
 ## 0.4.7
 
 - De add-on meldt zijn echte versie weer aan het portaal (bleef sinds 0.4.3 op 0.4.3 staan).
