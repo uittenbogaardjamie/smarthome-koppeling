@@ -6,6 +6,7 @@ uitkomsten.json     antwoorden die niet aankwamen omdat de verbinding wegviel (w
 gemaakt.json        wat de add-on zelf nieuw maakte (alleen dat mag hij weer weghalen)
 voorstellen/<id>    backup, wat geschreven is (hash) en status per voorstel
 journaal.jsonl      elke schrijfactie met de oude stand
+thuis.json          de tegels van het Thuis-scherm die het kastje aanvaardde (en welke niet, met de reden)
 """
 from __future__ import annotations
 
@@ -123,6 +124,19 @@ class Opslag:
             except (OSError, ValueError):
                 continue
         return uit
+
+    # ---------------- Thuis-scherm (ontwerp §16): de tegels die het kastje zelf keurde
+    def thuis(self) -> dict | None:
+        t = self._lees("thuis.json", None)
+        return t if isinstance(t, dict) and isinstance(t.get("aanvaard"), list) else None
+
+    def bewaar_thuis(self, data: dict | None) -> None:
+        """Een nieuwe lijst vervangt de oude helemaal; None wist hem."""
+        with _slot:
+            if data is None:
+                (self.map / "thuis.json").unlink(missing_ok=True)
+            else:
+                self._schrijf("thuis.json", data)
 
     # ---------------- journaal
     def journaal(self, soort: str, doel: str, oud, nieuw, ok: bool, wie: str = "portaal") -> None:

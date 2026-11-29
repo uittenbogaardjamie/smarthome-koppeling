@@ -2,6 +2,8 @@
 
 ## 0.4.16
 
+- Het nieuwe Thuis-scherm in de app van Jouw slimme huis kan nu ook muziek, sfeerknoppen, de robotstofzuiger, knoppen en hulpschakelaars (zoals de nachtstand) bedienen. Alleen wat als tegel op jouw Thuis-scherm staat, en het kastje controleert dat zelf: elke tegel wordt vooraf gekeurd, en wat niet mag (sloten, alarm, een script dat niet via het portaal gemaakt is) komt er niet op. Een sfeerknop mag lampen ook op een kleur of wittint zetten. Een tegel die het kastje bij het keuren goedkeurt, werkt ook als je erop tikt.
+- Een tik op een tegel gaat sneller: het kastje wacht niet meer even om na te meten.
 - Een lampgroep opheffen door te slepen kan nu ook bij een groep die je zelf in Home Assistant hebt gemaakt (Helpers → Groep), niet alleen bij groepen uit het portaal. Terugdraaien maakt de groep opnieuw, met dezelfde naam, lampen en kamer.
 
 ## 0.4.15

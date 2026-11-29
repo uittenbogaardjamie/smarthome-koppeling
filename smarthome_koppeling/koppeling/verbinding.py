@@ -14,7 +14,7 @@ import uuid
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
-from . import PROTOCOL, VERSIE, grens, kaart, voorstel
+from . import PROTOCOL, VERSIE, grens, kaart, thuis, voorstel
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
@@ -23,7 +23,7 @@ from .rechten import Rechten, ha_gebruikers_lijst
 log = logging.getLogger("koppeling")
 
 MAX_BERICHT = 32 * 1024 * 1024
-SCHRIJF_SOORTEN = {"bedien", "register", "schakelaar", "pas_voorstel_toe", "draai_terug"}
+SCHRIJF_SOORTEN = {"bedien", "register", "schakelaar", "pas_voorstel_toe", "draai_terug", "thuis_indeling", "tegel"}
 WACHT_MIN, WACHT_MAX = 2, 300
 GOED_NA = 60  # een verbinding die langer open was, telt als "weer even goed"
 SLEUTEL_ELKE = 12 * 3600  # kaartsleutel (besluit 170): zolang de verbinding openstaat elke 12 uur vernieuwen
@@ -158,9 +158,13 @@ class Koppeling:
             return voorstel.draai_terug(h, i, o, data)
         if soort == "kaart":
             return kaart.installeer(h, i, data)
+        if soort == "thuis_indeling":
+            return thuis.indeling(h, i, o, data)
+        if soort == "tegel":
+            return thuis.tegel(h, i, o, data)
         if soort == "status":
             return {"versie": VERSIE, "protocol": PROTOCOL, "grenzen": i.grenzen(), "rechten": self.rechten.voor_portaal(),
-                    "kaart": self._kaart_stand(), **voorstel.status(o)}
+                    "kaart": self._kaart_stand(), "thuis": thuis.stand(o), **voorstel.status(o)}
         raise grens.Ongeldig(f"onbekende soort: {soort}")
 
     def _kaart_stand(self) -> dict | None:
@@ -254,7 +258,8 @@ class Koppeling:
             await ws.send(json.dumps({"type": "hallo", "huis": k["huis"], "sleutel": k["sleutel"], "protocol": PROTOCOL,
                                       "versie": VERSIE, "ha_versie": await asyncio.to_thread(self._ha_versie),
                                       "grenzen": self.inst.grenzen(), "rechten": self.rechten.voor_portaal(),
-                                      "kaart": await asyncio.to_thread(self._kaart_stand)}))
+                                      "kaart": await asyncio.to_thread(self._kaart_stand),
+                                      "thuis": thuis.stand(self.opslag)}))
             antw = json.loads(await asyncio.wait_for(ws.recv(), 15))
             self.portaal_versie = str(antw.get("portaal_versie") or "")[:40] or None
             if antw.get("type") != "welkom":

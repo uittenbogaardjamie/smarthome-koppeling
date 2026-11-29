@@ -6,6 +6,7 @@ Voorstellen (automatiseringen, scènes, scripts, dashboards) staan in voorstel.p
 """
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -145,16 +146,57 @@ def _ids(target) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-def bedien(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
-    eis_schrijven(inst)
-    dom, dienst = data.get("domain"), data.get("service")
+# Alleen voor een lamp via een tegel van het Thuis-scherm (thuis.py), niet voor bedien: hoe een lamp eruitziet
+# (kleur, wittint, overgang). Dat is geen nieuw soort risico. Elk veld met een controle op soort en bereik.
+def _getal(v, laag: float, hoog: float) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and laag <= v <= hoog
+
+
+def _kleur(v) -> bool:
+    return isinstance(v, list) and 2 <= len(v) <= 5 and all(_getal(x, 0, 65535) for x in v)
+
+
+def _korte_tekst(v) -> bool:
+    return isinstance(v, str) and 1 <= len(v) <= 40
+
+
+LICHT_UITERLIJK = {
+    "brightness_pct": (lambda v: _getal(v, 1, 100), "helderheid moet tussen 1 en 100 procent liggen"),
+    "brightness": (lambda v: _getal(v, 0, 255), "brightness moet tussen 0 en 255 liggen"),
+    "color_temp": (lambda v: _getal(v, 1, 100000), "color_temp moet een getal zijn"),
+    "color_temp_kelvin": (lambda v: _getal(v, 1, 100000), "color_temp_kelvin moet een getal zijn"),
+    "kelvin": (lambda v: _getal(v, 1, 100000), "kelvin moet een getal zijn"),
+    "rgb_color": (_kleur, "rgb_color moet een lijst van 2 tot 5 getallen zijn"),
+    "rgbw_color": (_kleur, "rgbw_color moet een lijst van 2 tot 5 getallen zijn"),
+    "rgbww_color": (_kleur, "rgbww_color moet een lijst van 2 tot 5 getallen zijn"),
+    "hs_color": (_kleur, "hs_color moet een lijst van 2 tot 5 getallen zijn"),
+    "xy_color": (_kleur, "xy_color moet een lijst van 2 tot 5 getallen zijn"),
+    "color_name": (_korte_tekst, "color_name moet een korte tekst zijn"),
+    "effect": (_korte_tekst, "effect moet een korte tekst zijn"),
+    "transition": (lambda v: _getal(v, 0, 300), "transition moet tussen 0 en 300 seconden liggen"),
+    "white": (lambda v: v is True or _getal(v, 0, 255), "white moet een getal of true zijn"),
+}
+
+
+def controleer_bedien_velden(inst: Instellingen, opslag: Opslag, dom, dienst, sd, uiterlijk: bool = False) -> None:
+    """Welke dienst en welke instellingen (zonder het huis te lezen en zonder rechten). Gedeeld door bedien en de
+    Thuis-tegels (thuis.py). uiterlijk=True (alleen het tegelpad): een lamp mag ook kleur, wittint en overgang."""
     if (dom, dienst) not in BEDIEN_DIENSTEN:
         raise Geweigerd(f"dienst niet toegestaan: {dom}.{dienst}")
-    sd = data.get("service_data") or {}
     if not isinstance(sd, dict):
         raise Ongeldig("service_data moet een object zijn")
-    ids = _ids(data.get("target"))
-    if dom == "light" and dienst == "turn_on":
+    if dom == "light" and dienst == "turn_on" and uiterlijk:
+        for k, v in sd.items():
+            if k not in LICHT_UITERLIJK:
+                raise Geweigerd(f"bij een lamp alleen helderheid, kleur, wittint, effect en overgang (niet '{k}')")
+            if not LICHT_UITERLIJK[k][0](v):
+                raise Geweigerd(LICHT_UITERLIJK[k][1])
+    elif dom == "light" and dienst == "turn_off" and uiterlijk:
+        if set(sd) - {"transition"}:
+            raise Geweigerd("bij een lamp uitzetten alleen een overgang (transition)")
+        if "transition" in sd and not LICHT_UITERLIJK["transition"][0](sd["transition"]):
+            raise Geweigerd(LICHT_UITERLIJK["transition"][1])
+    elif dom == "light" and dienst == "turn_on":
         if set(sd) - {"brightness_pct"}:
             raise Geweigerd("bij een lamp alleen helderheid (brightness_pct)")
         if "brightness_pct" in sd and not (isinstance(sd["brightness_pct"], (int, float)) and 1 <= sd["brightness_pct"] <= 100):
@@ -172,25 +214,47 @@ def bedien(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     elif sd:
         raise Geweigerd("deze dienst heeft geen extra instellingen")
 
+
+def controleer_bedien_opdracht(inst: Instellingen, opslag: Opslag, dom, dienst, sd, uiterlijk: bool = False) -> None:
+    """controleer_bedien_velden plus het recht bedienen of temperatuur."""
+    controleer_bedien_velden(inst, opslag, dom, dienst, sd, uiterlijk)
     eis_recht(inst, opslag, "temperatuur" if dom == "climate" else "bedienen")
+
+
+def controleer_bedien_doelen(huis: Huis, dom: str, ids: list[str], sd: dict, nu: bool = True) -> dict:
+    """Elk doel tegen de stand van het huis (gedeeld door bedien en de Thuis-tegels). Geeft de oude stand terug.
+    nu=False (keuren van een Thuis-tegel): zonder wat alleen van het moment afhangt (niet bereikbaar)."""
+    for i in ids:
+        if i.split(".", 1)[0] != dom:
+            raise Geweigerd(f"{i} is geen {dom}")
+        if i not in huis.states:
+            raise Ongeldig(f"{i} bestaat niet")
+        if huis.verborgen(i) or not huis.ruimte(i):
+            raise Geweigerd(f"{i} is geen apparaat van de bewoner (systeemonderdeel of niet in een ruimte)")
+        if dom in ("light", "switch") and is_garage(huis, i):
+            raise Geweigerd(f"{i} hoort bij een garagedeur of poort")
+        if nu and huis.states[i].get("state") == "unavailable":
+            raise Geweigerd(f"{i} is niet bereikbaar")
+        if dom == "climate" and sd.get("hvac_mode") and sd["hvac_mode"] not in (huis.attr(i).get("hvac_modes") or []):
+            raise Ongeldig(f"stand '{sd['hvac_mode']}' kan niet bij {i}")
+    return {i: {"stand": huis.states[i].get("state"),
+                **{k: huis.attr(i)[k] for k in ("brightness", "temperature", "hvac_mode") if huis.attr(i).get(k) is not None}}
+            for i in ids}
+
+
+def bedien(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
+    eis_schrijven(inst)
+    dom, dienst = data.get("domain"), data.get("service")
+    if (dom, dienst) not in BEDIEN_DIENSTEN:
+        raise Geweigerd(f"dienst niet toegestaan: {dom}.{dienst}")
+    sd = data.get("service_data") or {}
+    if not isinstance(sd, dict):
+        raise Ongeldig("service_data moet een object zijn")
+    ids = _ids(data.get("target"))
+    controleer_bedien_opdracht(inst, opslag, dom, dienst, sd)
     with SCHRIJF_SLOT:
         huis = Huis(ha)
-        for i in ids:
-            if i.split(".", 1)[0] != dom:
-                raise Geweigerd(f"{i} is geen {dom}")
-            if i not in huis.states:
-                raise Ongeldig(f"{i} bestaat niet")
-            if huis.verborgen(i) or not huis.ruimte(i):
-                raise Geweigerd(f"{i} is geen apparaat van de bewoner (systeemonderdeel of niet in een ruimte)")
-            if dom in ("light", "switch") and is_garage(huis, i):
-                raise Geweigerd(f"{i} hoort bij een garagedeur of poort")
-            if huis.states[i].get("state") == "unavailable":
-                raise Geweigerd(f"{i} is niet bereikbaar")
-            if dom == "climate" and sd.get("hvac_mode") and sd["hvac_mode"] not in (huis.attr(i).get("hvac_modes") or []):
-                raise Ongeldig(f"stand '{sd['hvac_mode']}' kan niet bij {i}")
-        oud = {i: {"stand": huis.states[i].get("state"),
-                   **{k: huis.attr(i)[k] for k in ("brightness", "temperature", "hvac_mode") if huis.attr(i).get(k) is not None}}
-               for i in ids}
+        oud = controleer_bedien_doelen(huis, dom, ids, sd)
         try:
             ha.ws([{"type": "call_service", "domain": dom, "service": dienst, "service_data": sd,
                     "target": {"entity_id": ids}}], streng=True)

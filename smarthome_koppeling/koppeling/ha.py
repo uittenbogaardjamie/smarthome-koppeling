@@ -47,6 +47,46 @@ WS_ALLE = frozenset({
 BRON_EIGEN = "/local/glas-tegel/glas-tegel.js"
 # call_service kan alleen deze domeinen raken (de precieze diensten controleert grens.py).
 DIENST_DOMEINEN = frozenset({"light", "switch", "climate", "logbook"})  # input_boolean weg: rechten staan in /data (§14)
+# Eén uitzondering (0.4.16, ontwerp §16): tegel_dienst, alleen aangeroepen door thuis.tegel NÁ de controle "staat deze
+# aanroep op een aanvaarde tegel van het Thuis-scherm". Die mag andere domeinen (muziek, robot, sfeer, knop,
+# hulpschakelaar). Het keuren van de tegels (thuis.indeling) weigert alles wat de risicoregels "hoog" noemen al; deze
+# harde lijst is de tweede grens, voor het geval daar ooit een fout in zit. Hij geldt voor het domein van de dienst én
+# voor elk apparaat dat in de aanroep genoemd wordt (homeassistant.toggle op een slot komt er dus ook niet door).
+NOOIT_TEGEL = frozenset({
+    "lock", "alarm_control_panel", "siren", "valve", "camera",            # beveiliging en water: nooit
+    "hassio", "homeassistant", "shell_command", "python_script", "pyscript", "rest_command", "command_line",
+    "mqtt", "persistent_notification", "recorder", "logger", "system_log", "backup", "cloud", "frontend", "lovelace",
+    "auth", "person", "update", "hacs", "zha", "zwave_js", "matter", "esphome", "ffmpeg", "websocket_api",
+    "button", "number", "select", "text",                                 # apparaatinstellingen (kunnen van alles doen)
+})
+NOOIT_TEGEL_DIENSTEN = frozenset({"reload", "reload_all", "restart", "shutdown", "reboot", "remove", "delete",
+                                  "install", "uninstall", "set_options"})
+_ENTITY = re.compile(r"^([a-z_]+)\.[a-z0-9_]+$")
+
+
+def nooit_via_tegel(domein, dienst, data) -> str | None:
+    """De reden als deze aanroep nooit via een tegel mag (ook niet als hij op een tegel staat), anders None."""
+    if not isinstance(domein, str) or not isinstance(dienst, str) or not isinstance(data, dict):
+        return "ongeldige aanroep"
+    if domein in NOOIT_TEGEL or dienst in NOOIT_TEGEL_DIENSTEN:
+        return f"{domein}.{dienst} kan nooit via een tegel"
+
+    def teksten(v, diepte=0):
+        if diepte > 5:
+            return
+        if isinstance(v, str):
+            yield v
+        elif isinstance(v, dict):
+            for x in v.values():
+                yield from teksten(x, diepte + 1)
+        elif isinstance(v, list):
+            for x in v:
+                yield from teksten(x, diepte + 1)
+    for t in teksten(data):
+        m = _ENTITY.match(t)
+        if m and m.group(1) in NOOIT_TEGEL:
+            return f"{t} kan nooit via een tegel"
+    return None
 
 
 class HaFout(Exception):
@@ -126,6 +166,17 @@ class Ha:
             if t in ("lovelace/resources/create", "lovelace/resources/update") and (
                     str(o.get("url", "")).split("?")[0] != BRON_EIGEN or o.get("res_type") != "module"):
                 raise HaFout("alleen de eigen dashboardkaart mag als bron aangemeld worden")
+        return self._stuur(opdrachten, streng)
+
+    def tegel_dienst(self, domein: str, dienst: str, data: dict) -> None:
+        """Eén dienst voor een tegel van het Thuis-scherm (zie NOOIT_TEGEL). Alleen voor thuis.tegel, ná de tegelcontrole;
+        geen ander pad roept dit aan. Zonder target: de apparaten staan in data, precies zoals de kaart ze stuurt."""
+        reden = nooit_via_tegel(domein, dienst, data)
+        if reden or not re.fullmatch(r"[a-z_]+", domein) or not re.fullmatch(r"[a-z0-9_]+", dienst):
+            raise HaFout(f"dienst niet toegestaan in de add-on: {reden or f'{domein}.{dienst}'}")
+        self._stuur([{"type": "call_service", "domain": domein, "service": dienst, "service_data": data}], streng=True)
+
+    def _stuur(self, opdrachten: list[dict], streng: bool) -> list:
         try:
             with connect(self.inst.ha_ws, open_timeout=10, max_size=64 * 1024 * 1024) as w:
                 json.loads(w.recv(timeout=10))  # auth_required

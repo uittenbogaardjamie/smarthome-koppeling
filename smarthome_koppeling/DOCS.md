@@ -26,6 +26,15 @@ Hier staat het hele portaal, zonder inlogcode. In de tab **Rechten** zet een beh
 Markeer het account van een wandtablet als **tablet**. Een tablet kan nooit goedkeuren, terugdraaien of rechten
 wijzigen. De rechten staan alleen in deze add-on; het portaal en automatiseringen kunnen ze niet wijzigen.
 
+## Het Thuis-scherm
+
+Het portaal heeft een eigen Thuis-scherm met tegels, net als je dashboard. Welke tegels daarop staan, bewaart deze
+add-on zelf, en hij keurt elke tegel voordat hij erop mag (daarvoor moet "Huis aanpassen" aan staan). Een tik op een
+tegel doet alleen wat die tegel doet: een lamp of stekker aan of uit (een lamp ook dimmen of op een kleur, als de
+tegel dat doet), de thermostaat binnen jouw grenzen, muziek, een
+sfeer, de robotstofzuiger, een knop of een hulpschakelaar zoals de nachtstand ("Apparaten bedienen" moet aan staan).
+Wat niet als tegel op het scherm staat, kan het portaal zo niet laten doen. Elke tik komt in het logboek ("via Thuis").
+
 ## Wat de koppeling nooit doet
 
 Sloten, alarm, camera's, garagedeur of poort, sirenes, kranen, de verwarming uitzetten, Home Assistant herstarten,
