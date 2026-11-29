@@ -64,7 +64,7 @@ KAART_SOORTEN = {"tile", "button", "entity", "entities", "glance", "light", "the
 # Onze eigen kaart (glas-tegel, besluit 171): vaste velden en soorten; geen code mogelijk.
 GLAS_VELDEN = {"type", "soort", "entity", "name", "icon", "plat", "eenvoudig", "label", "modus", "actie", "eenheid",
                "decimalen", "uitleg", "nachtstand", "iemand_thuis", "accent", "vorm", "spelers", "view_layout",
-               "grid_options"}
+               "grid_options", "extra", "extra_decimalen", "extra_eenheid"}
 GLAS_SOORTEN = {"licht", "sfeer", "klimaat", "sensor", "net", "media", "kop", "welkom"}
 KLIK_VELDEN = ("tap_action", "hold_action", "double_tap_action", "icon_tap_action")
 LINK = re.compile(r"://|www\.", re.I)
@@ -500,6 +500,8 @@ def _kaart_entities(k: dict) -> list[str]:
     var = k.get("variables")
     if isinstance(var, dict) and isinstance(var.get("extra"), str) and var["extra"]:
         uit.append(var["extra"])  # tweede waarde op een metertegel (glas_sensor, 0.4.10)
+    if k.get("type") == "custom:glas-tegel" and isinstance(k.get("extra"), str) and k["extra"]:
+        uit.append(k["extra"])  # tweede waarde op een glas-tegel-sensor (0.4.12)
     return uit
 
 
@@ -582,6 +584,14 @@ def _glas_tegel(ctx: Context, k: dict, risico: Risico, w: str) -> None:
     soort = k.get("soort")
     if soort not in GLAS_SOORTEN:
         raise Ongeldig(f"{w}: onbekende soort glas-tegel")
+    if any(v in k for v in ("extra", "extra_decimalen", "extra_eenheid")):
+        if soort != "sensor" or not (isinstance(k.get("extra"), str) and re.fullmatch(r"(sensor|number|input_number)\.[a-z0-9_]+", k["extra"])):
+            raise Ongeldig(f"{w}: extra (tweede waarde) is een sensor, alleen bij soort sensor")
+        d = k.get("extra_decimalen", 0)
+        if not (isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 4):
+            raise Ongeldig(f"{w}: extra_decimalen moet 0 tot 4 zijn")
+        if "extra_eenheid" in k and not (isinstance(k["extra_eenheid"], str) and len(k["extra_eenheid"]) <= 12):
+            raise Ongeldig(f"{w}: extra_eenheid moet korte tekst zijn")
     for veld in ("nachtstand", "iemand_thuis"):
         if veld in k and not (isinstance(k[veld], str) and ctx.bestaat(k[veld])):
             raise Ongeldig(f"{w}: {veld} bestaat niet")

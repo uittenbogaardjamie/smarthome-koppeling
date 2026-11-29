@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.12
+
+- Ook de glas-tegel (kaart 0.5.4) kan bij een meetwaarde een tweede waarde tonen, helemaal rechts op de regel (bijv. de vochtigheid naast de temperatuur). Het kastje controleert die sensor.
+
 ## 0.4.11
 
 - De tweede waarde op een meetwaardetegel staat nu rechts naast de hoofdwaarde (kleiner) in plaats van eronder.
