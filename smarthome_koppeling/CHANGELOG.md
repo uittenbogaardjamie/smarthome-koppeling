@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.17
+
+- Je minimumtemperatuur geldt nu voor het hele huis, niet alleen voor de assistent. Zet een automatisering, een script (zoals Naar bed), de app of iemand aan de knop een verwarming lager dan je minimum, dan zet het kastje hem binnen een minuut terug en schrijft het dat in het logboek. Een verwarming die uit staat of koelt blijft zoals hij is. Blijft iets hem steeds weer laag zetten, dan stopt het kastje na 3 keer voor dat uur en meldt het dat. Dit werkt alleen als Temperatuur regelen aan staat in Rechten.
+
 ## 0.4.16
 
 - Het nieuwe Thuis-scherm in de app van Jouw slimme huis kan nu ook muziek, sfeerknoppen, de robotstofzuiger, knoppen en hulpschakelaars (zoals de nachtstand) bedienen. Alleen wat als tegel op jouw Thuis-scherm staat, en het kastje controleert dat zelf: elke tegel wordt vooraf gekeurd, en wat niet mag (sloten, alarm, een script dat niet via het portaal gemaakt is) komt er niet op. Een sfeerknop mag lampen ook op een kleur of wittint zetten. Een tegel die het kastje bij het keuren goedkeurt, werkt ook als je erop tikt.

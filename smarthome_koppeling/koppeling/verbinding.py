@@ -14,7 +14,7 @@ import uuid
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
-from . import PROTOCOL, VERSIE, grens, kaart, thuis, voorstel
+from . import PROTOCOL, VERSIE, grens, kaart, minimum, thuis, voorstel
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
@@ -316,6 +316,18 @@ class Koppeling:
                 if f is not None and not f.done():
                     f.set_result(bericht)
 
+    async def _minimum_lus(self) -> None:
+        """Minimumbewaker (minimum.py): elke 30 s, ook zonder portaal. Een fout stopt de lus nooit."""
+        b = minimum.Bewaker(self.ha, self.inst, self.opslag)
+        while True:
+            await asyncio.sleep(minimum.ELKE)
+            try:
+                await asyncio.to_thread(b.ronde)
+            except HaFout as e:
+                log.debug("minimum: ronde overgeslagen: %s", e)
+            except Exception:  # noqa: BLE001 - de bewaker mag de koppeling nooit laten vallen
+                log.exception("minimum: onverwachte fout")
+
     async def draai(self) -> None:
         log.info("Smarthome-koppeling %s (protocol %s) start; grenzen: %s", VERSIE, PROTOCOL, self.inst.grenzen())
         try:  # eenmalig: rechten.json maken (oude helpers overnemen als ze er zijn, anders alles uit)
@@ -331,6 +343,8 @@ class Koppeling:
         except HaFout:
             pass
         herstel = await asyncio.to_thread(voorstel.herstel_onderbroken, self.ha, self.inst, self.opslag)
+        bewaker = asyncio.create_task(self._minimum_lus())  # draait los van de verbinding met het portaal
+        self.taken.add(bewaker)
         for r in herstel:
             log.warning("voorstel %s was onderbroken: %s", r.get("voorstel_id"), r.get("status"))
             self.opslag.voeg_uitkomst_toe({"type": "uitkomst", "id": f"herstel-{r.get('voorstel_id')}",

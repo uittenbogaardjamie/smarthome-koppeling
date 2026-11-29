@@ -20,7 +20,11 @@ poort open, en het portaal krijgt geen wachtwoord of token van je Home Assistant
 Hier staat het hele portaal, zonder inlogcode. In de tab **Rechten** zet een beheerder van Home Assistant:
 
 - wat de assistent in huis mag (bedienen, temperatuur, verplaatsen, hernoemen, ruimtes, huis aanpassen);
-- de eigen temperatuurgrenzen van de bewoners (binnen de grenzen hierboven);
+- de eigen temperatuurgrenzen van de bewoners (binnen de grenzen hierboven). Het **minimum geldt voor het hele huis**:
+  staat Temperatuur regelen aan en zet iets anders een verwarmende thermostaat lager (een automatisering, de app,
+  de knop), dan zet het kastje hem binnen een minuut terug op het minimum, met een regel in het logboek. Uit of
+  koelen blijft zoals het is. Hooguit 3 keer per uur per thermostaat, zodat het nooit eindeloos tegen een
+  automatisering in werkt;
 - per account wat die mag: vragen, dingen laten doen, aanpassingen vragen, goedkeuren, terugdraaien.
 
 Markeer het account van een wandtablet als **tablet**. Een tablet kan nooit goedkeuren, terugdraaien of rechten
