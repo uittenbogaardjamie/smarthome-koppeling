@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.7
+
+- De add-on meldt zijn echte versie weer aan het portaal (bleef sinds 0.4.3 op 0.4.3 staan).
+
 ## 0.4.6
 
 - Dashboardvoorstellen mogen de nieuwe mediategel van de glas-tegel gebruiken (muziek en tv, kaart 0.5.0). Het kastje controleert dat de tegel een bestaande mediaspeler bedient.

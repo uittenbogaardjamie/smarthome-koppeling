@@ -18,6 +18,13 @@ from .instellingen import Instellingen, OptieFout
 
 REST_LEZEN = ("/api/states", "/api/config", "/api/logbook/", "/api/history/period/")
 REST_CONFIG = re.compile(r"^/api/config/(automation|scene|script)/config/[a-z0-9_]{1,64}$")
+# Helpers via de wizard van HA (alleen voor een lampgroep, voorstel._schrijf): starten alleen voor deze twee soorten,
+# vervolgstappen alleen in een wizard die deze add-on zelf startte, en een helper weghalen (voorstel.py controleert dat
+# het er een is die de add-on zelf maakte).
+REST_FLOW = "/api/config/config_entries/flow"
+REST_FLOW_STAP = re.compile(r"^/api/config/config_entries/flow/([0-9A-Za-z]{20,40})$")
+REST_ENTRY = re.compile(r"^/api/config/config_entries/entry/[0-9A-Za-z]{20,40}$")
+FLOW_SOORTEN = frozenset({"group", "switch_as_x"})
 
 WS_ALLE = frozenset({
     # lezen
@@ -48,6 +55,7 @@ class HaOnbereikbaar(HaFout):
 class Ha:
     def __init__(self, inst: Instellingen):
         self.inst = inst
+        self._flows: set[str] = set()  # wizards die deze add-on zelf startte
 
     def _tok(self) -> str:
         try:
@@ -61,6 +69,12 @@ class Ha:
             pass
         elif methode in ("GET", "POST", "DELETE") and REST_CONFIG.match(pad):
             pass
+        elif methode == "POST" and pad == REST_FLOW and isinstance(data, dict) and data.get("handler") in FLOW_SOORTEN:
+            pass
+        elif methode in ("POST", "DELETE") and REST_FLOW_STAP.match(pad) and REST_FLOW_STAP.match(pad).group(1) in self._flows:
+            pass
+        elif methode == "DELETE" and REST_ENTRY.match(pad):
+            pass
         else:
             raise HaFout(f"route niet toegestaan in de add-on: {methode} {pad}")
         url = self.inst.ha_basis + urllib.parse.quote(pad, safe="/:+-._")
@@ -72,7 +86,10 @@ class Ha:
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 body = r.read()
-                return json.loads(body) if body else None
+                uit = json.loads(body) if body else None
+                if pad == REST_FLOW and isinstance(uit, dict) and isinstance(uit.get("flow_id"), str):
+                    self._flows.add(uit["flow_id"])
+                return uit
         except urllib.error.HTTPError as e:
             if e.code == 404 and methode == "GET":
                 return None
