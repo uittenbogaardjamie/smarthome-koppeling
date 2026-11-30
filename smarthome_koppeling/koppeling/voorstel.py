@@ -522,22 +522,21 @@ def _lampgroep_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
             raise Geweigerd(f"{waar}: deze groep komt van een bridge (zoals Hue) of uit YAML; die kan hier niet veranderen")
         oud = sorted(ctx.huis.attr(groep).get("entity_id") or [])
         naam = str(ctx.huis.attr(groep).get("friendly_name") or doel)
-        kamer = (ctx.huis.entities.get(groep) or {}).get("area_id")
-        if leden == []:
-            # Sinds 0.4.16 (besluit Jamie 29-11-2026) ook een groep-helper die de bewoner zelf in HA maakte. Terugzetten
-            # maakt hem opnieuw met dezelfde naam; dat lukt alleen als light.<doel> bij die naam hoort.
-            eigen = ("lampgroep_helper", f"{doel}/g/{entry}") in ctx.gemaakt
-            if not eigen and re.sub(r"[^a-z0-9]+", "_", naam.lower()).strip("_") != doel:
-                raise Geweigerd(f"{waar}: deze groep heeft in Home Assistant een ander id dan zijn naam; opheffen zou niet "
-                                "terug te draaien zijn. Verwijder hem in Home Assistant zelf")
-        else:
+        reg = ctx.huis.entities.get(groep) or {}
+        kamer = reg.get("area_id")
+        # Opheffen (leden []) mag sinds 0.4.16 ook bij een groep-helper die de bewoner zelf in HA maakte, en sinds
+        # 0.4.21 ook als zijn id niet bij zijn naam past (hernoemd): terugzetten geeft hem hetzelfde id, dezelfde naam,
+        # hetzelfde icoon en dezelfde kamer terug (_herstel_lampgroep), zodat dashboards en automatiseringen blijven kloppen.
+        if leden != []:
             if isinstance(leden, list) and groep in leden:
                 raise Ongeldig(f"{waar}: een groep kan niet in zichzelf")
             _lampgroep_leden(ctx, leden, risico, waar, frozenset(oud))
             if sorted(leden) == oud:
                 raise Ongeldig(f"{waar}: er verandert niets aan deze groep")
         return {"soort": "lampgroep", "doel": doel, "config": copy.deepcopy(cfg), "entry": entry,
-                "basis": {"naam": naam[:60], "leden": oud, "kamer": kamer}}
+                "basis": {"naam": str(reg.get("original_name") or naam)[:60], "leden": oud, "kamer": kamer,
+                          "reg_naam": reg.get("name") if isinstance(reg.get("name"), str) else None,
+                          "icoon": reg.get("icon") if isinstance(reg.get("icon"), str) else None, "register": True}}
     if not isinstance(cfg, dict) or set(cfg) != LAMPGROEP_SLEUTELS:
         raise Ongeldig(f"{waar}: alleen naam en leden")
     naam, leden = cfg["naam"], cfg["leden"]
@@ -992,15 +991,39 @@ def _zelfde_kamer(ha: Ha, stekker: str, lamp: str) -> None:
         ha.ws([{"type": "config/entity_registry/update", "entity_id": lamp, "area_id": kamer}], streng=True)
 
 
-def _maak_groep(ha: Ha, opslag: Opslag, stap: dict, naam: str, leden: list[str]) -> str:
-    entry = _wizard(ha, "group", [{"next_step_id": "light"},
-                                  {"name": naam, "entities": leden, "hide_members": False, "all": False}])
+def _maak_groep(ha: Ha, opslag: Opslag, stap: dict, naam: str, leden: list[str], opties: dict | None = None,
+                zelfde_id: bool = False) -> str:
+    """zelfde_id (terugzetten van een opgeheven groep): geeft HA de nieuwe lamp een ander id dan light.<doel> (de groep
+    was ooit hernoemd), dan krijgt hij zijn oude id terug."""
+    vast = {"hide_members": False, "all": False, **{k: v for k, v in (opties or {}).items()
+                                                    if k in ("hide_members", "all") and isinstance(v, bool)}}
+    entry = _wizard(ha, "group", [{"next_step_id": "light"}, {"name": naam, "entities": leden, **vast}])
     opslag.zet_gemaakt("lampgroep_helper", f"{stap['doel']}/g/{entry}", True)
     stap["entry"] = entry
     eid = _lamp_van_helper(ha, entry)
-    if eid != f"light.{stap['doel']}":
+    goed = f"light.{stap['doel']}"
+    if eid != goed and zelfde_id:
+        ha.ws([{"type": "config/entity_registry/update", "entity_id": eid, "new_entity_id": goed}], streng=True)
+        eid = goed
+    if eid != goed:
         raise HaFout(f"de lampgroep kreeg een andere naam dan verwacht ({eid})")
     return eid
+
+
+def _groep_opties(ha: Ha, entry: str) -> dict:
+    """'Alle lampen' en 'leden verbergen' van een groep-helper, zoals ze nu staan (om ze bij terugzetten terug te geven)."""
+    uit = {}
+    try:
+        f = ha.rest("POST", OPTIES_FLOW, {"handler": entry})
+        for veld in (f.get("data_schema") or []) if isinstance(f, dict) else []:
+            if isinstance(veld, dict) and veld.get("name") in ("hide_members", "all"):
+                oud = (veld.get("description") or {}).get("suggested_value", veld.get("default"))
+                if isinstance(oud, bool):
+                    uit[veld["name"]] = oud
+        ha.rest("DELETE", f"{OPTIES_FLOW}/{f['flow_id']}")
+    except (HaFout, KeyError, TypeError):
+        pass
+    return uit
 
 
 def _zet_leden(ha: Ha, entry: str, leden: list[str]) -> None:
@@ -1059,6 +1082,7 @@ def _schrijf_lampgroep(ha: Ha, opslag: Opslag, stap: dict, cfg) -> None:
             _zet_leden(ha, stap["entry"], leden)
             stap["leden_na"] = sorted(leden)
         else:
+            stap["opties"] = _groep_opties(ha, stap["entry"])
             _weg_helpers(ha, opslag, doel, [("g", stap["entry"])])
         return
     leden = _als_lampen(ha, opslag, stap, cfg["leden"])
@@ -1071,9 +1095,13 @@ def _herstel_lampgroep(ha: Ha, opslag: Opslag, stap: dict) -> None:
     deze stap aan omzettingen maakte."""
     basis = stap["basis"]
     if _lees_doel(ha, stap) is None:
-        eid = _maak_groep(ha, opslag, stap, basis["naam"], basis["leden"])
-        if basis.get("kamer"):  # de groep stond in een kamer: daar hoort hij weer
-            ha.ws([{"type": "config/entity_registry/update", "entity_id": eid, "area_id": basis["kamer"]}], streng=True)
+        eid = _maak_groep(ha, opslag, stap, basis["naam"], basis["leden"], stap.get("opties"), zelfde_id=True)
+        # Alles weer zoals het was: de kamer, en (0.4.21) de eigen naam en het icoon die de bewoner hem gaf.
+        terug = {"area_id": basis["kamer"]} if basis.get("kamer") else {}
+        if basis.get("register"):
+            terug.update(name=basis.get("reg_naam"), icon=basis.get("icoon"))
+        if terug:
+            ha.ws([{"type": "config/entity_registry/update", "entity_id": eid, **terug}], streng=True)
     else:
         _zet_leden(ha, _entry_nu(ha, stap), basis["leden"])
     _weg_helpers(ha, opslag, stap["doel"], [("x", e) for e in stap.get("x_nieuw") or []])

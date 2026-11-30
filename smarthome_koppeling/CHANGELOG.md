@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.21
+
+- Een lampgroep opheffen (een lamp naar Ontkoppel slepen, of de laatste lamp eruit) kan nu ook bij een groep die je ooit een andere naam hebt gegeven. Eerder weigerde het kastje dat ("deze groep heeft in Home Assistant een ander id dan zijn naam"). Draai je het terug, dan komt de groep precies zo terug als hij was: hetzelfde id (dus je dashboards en automatiseringen blijven kloppen), dezelfde naam, hetzelfde icoon, dezelfde kamer en dezelfde lampen.
+
 ## 0.4.20
 
 - Tegels slepen in Mijn huis werkt nu ook binnen Home Assistant (Jouw slimme huis): de volgorde in een kamer bewaren, een lampgroep maken door een lamp op een andere te slepen, en een lamp uit een groep halen via het vak Ontkoppel. Dat werd binnen Home Assistant nog tegengehouden ("niet beschikbaar in Home Assistant"); in het portaal in de browser werkte het al. De regels blijven gelijk: het kastje controleert elke aanpassing en je account moet het mogen.
