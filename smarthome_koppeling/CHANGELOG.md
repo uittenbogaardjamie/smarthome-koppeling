@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.19
+
+- Veiliger: het scherm van het portaal in Jouw slimme huis draait binnen Home Assistant. Het kastje toont het nu alleen als het door ons ondertekend is (net als de dashboardkaart), en nooit een oudere uitgave dan het al had. Je merkt er verder niets van. Is het portaal nog niet bijgewerkt, of klopt er iets niet, dan zie je tijdelijk alleen Rechten, met een melding; de rechten kun je dan gewoon bekijken en wijzigen.
+- Tekst in Rechten bij "Eigen scripts op het Thuis-scherm" verduidelijkt: met zo'n knop kan de app het script alleen starten.
+
 ## 0.4.18
 
 - Een knop op het Thuis-scherm mag nu ook een script starten dat je zelf in Home Assistant hebt gemaakt (bijv. Naar bed), als een beheerder dat per script toestaat in Jouw slimme huis → Rechten, onder "Eigen scripts op het Thuis-scherm". Daar staan de scripts waar een knop om vraagt. Alleen starten, niet uitzetten of wijzigen, en het portaal kan het niet zelf aanzetten. Zet je een script weer uit, dan werkt de knop meteen niet meer.

@@ -176,6 +176,8 @@ $("#opslaan").addEventListener("click", async () => {
 });
 
 (async () => {
+  // 0.4.19: de schermcode van het portaal was niet te controleren (chat.py zet dan data-offline="2")
+  $("#ongecontroleerd").hidden = document.body.dataset.offline !== "2";
   try { toon(await vraag({ type: "rechten_lees" })); }
   catch (e) { $("#status").textContent = "Het kastje is even niet bereikbaar. Probeer het zo opnieuw."; }
 })();

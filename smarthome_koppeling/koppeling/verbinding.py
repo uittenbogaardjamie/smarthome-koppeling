@@ -14,7 +14,7 @@ import uuid
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
-from . import PROTOCOL, VERSIE, grens, kaart, minimum, thuis, voorstel
+from . import PROTOCOL, VERSIE, grens, kaart, minimum, scherm, thuis, voorstel
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
@@ -61,7 +61,8 @@ class Koppeling:
         self.vragen: dict[str, asyncio.Future] = {}  # chat (ontwerp §12): vraag-id -> antwoord van het portaal
         self.rechten = Rechten(self.opslag, inst)  # ontwerp §14: alleen hier, alleen in HA te wijzigen
         self.apps: dict[str, asyncio.Future] = {}  # webapp (ontwerp §14): verzoek-id -> antwoord van het portaal
-        self.portaal_versie: str | None = None  # uit 'welkom': de add-on bewaart statische bestanden per versie
+        self.scherm = scherm.Scherm(self.opslag)  # 0.4.19: alleen ondertekende schermcode in het menu-item
+        self._scherm_gemeld: set[tuple[str, object]] = set()
 
     # ---------------- rechten (ontwerp §14)
     async def stuur_rechten(self) -> None:
@@ -73,6 +74,29 @@ class Koppeling:
             await ws.send(json.dumps({"type": "rechten", "rechten": self.rechten.voor_portaal()}, ensure_ascii=False))
         except ConnectionClosed:
             pass
+
+    # ---------------- schermcode van het portaal (scherm.py)
+    def scherm_waarschuw(self, soort: str, nummer=None) -> None:
+        """Eén waarschuwing per soort fout en nummer (niet bij elk verzoek); nooit inhoud."""
+        sleutel = (soort, nummer if type(nummer) is int else None)
+        if sleutel in self._scherm_gemeld:
+            return
+        if len(self._scherm_gemeld) > 200:  # een portaal dat steeds andere nummers stuurt: het log niet laten vollopen
+            self._scherm_gemeld.clear()
+        self._scherm_gemeld.add(sleutel)
+        log.warning("scherm: %s (uitgave %s); het menu-item toont alleen Rechten tot er een geldige uitgave is",
+                    soort, sleutel[1] if sleutel[1] is not None else "?")
+
+    def neem_scherm(self, m) -> bool:
+        """Manifest van het portaal aanbieden (uit 'welkom' of bij een schermbestand). Fout: loggen, niets aannemen."""
+        try:
+            self.scherm.neem(m)
+            return True
+        except (grens.Ongeldig, grens.Geweigerd) as e:
+            self.scherm_waarschuw(f"manifest niet aangenomen: {e}", m.get("nummer") if isinstance(m, dict) else None)
+        except OSError as e:  # scherm.json niet te schrijven: dan ook niet aannemen (anders kan het nummer terug)
+            log.warning("scherm: hoogste nummer niet bewaard (%s)", type(e).__name__)
+        return False
 
     # ---------------- webapp: een verzoek van het scherm in HA naar het portaal (ontwerp §14)
     async def app(self, data: dict) -> dict:
@@ -99,7 +123,7 @@ class Koppeling:
             self.apps.pop(vid, None)
         status = b.get("status") if isinstance(b.get("status"), int) else 502
         return {"status": status, "soort": str(b.get("soort") or "application/octet-stream")[:100],
-                "inhoud": b.get("inhoud") if isinstance(b.get("inhoud"), str) else ""}
+                "inhoud": b.get("inhoud") if isinstance(b.get("inhoud"), str) else "", "scherm": b.get("scherm")}
 
     # ---------------- chat: vraag van een bewoner naar het portaal (ontwerp §12)
     async def vraag(self, data: dict) -> dict:
@@ -168,7 +192,8 @@ class Koppeling:
             return thuis.stand_vol(o)
         if soort == "status":
             return {"versie": VERSIE, "protocol": PROTOCOL, "grenzen": i.grenzen(), "rechten": self.rechten.voor_portaal(),
-                    "kaart": self._kaart_stand(), "thuis": thuis.stand(o), **voorstel.status(o)}
+                    "kaart": self._kaart_stand(), "thuis": thuis.stand(o), "scherm": self.scherm.stand(),
+                    **voorstel.status(o)}
         raise grens.Ongeldig(f"onbekende soort: {soort}")
 
     def _kaart_stand(self) -> dict | None:
@@ -263,14 +288,15 @@ class Koppeling:
                                       "versie": VERSIE, "ha_versie": await asyncio.to_thread(self._ha_versie),
                                       "grenzen": self.inst.grenzen(), "rechten": self.rechten.voor_portaal(),
                                       "kaart": await asyncio.to_thread(self._kaart_stand),
-                                      "thuis": thuis.stand(self.opslag)}))
+                                      "thuis": thuis.stand(self.opslag), "scherm": self.scherm.stand()}))
             antw = json.loads(await asyncio.wait_for(ws.recv(), 15))
-            self.portaal_versie = str(antw.get("portaal_versie") or "")[:40] or None
             if antw.get("type") != "welkom":
                 log.warning("portaal weigert deze koppeling (%s); een nieuwe koppelcode is nodig",
                             str(antw.get("reden") or "onbekend")[:100])
                 return "geweigerd"
             log.info("verbonden met het portaal als huis %s", k["huis"])
+            if antw.get("scherm") is not None:  # een oud portaal stuurt het niet: dan blijft wat er geldt
+                self.neem_scherm(antw["scherm"])
             self.welkom_op = time.monotonic()
             self.ws_nu = ws
             dagen = antw.get("kaart_sleutel_dagen")

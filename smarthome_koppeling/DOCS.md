@@ -30,6 +30,10 @@ Hier staat het hele portaal, zonder inlogcode. In de tab **Rechten** zet een beh
 Markeer het account van een wandtablet als **tablet**. Een tablet kan nooit goedkeuren, terugdraaien of rechten
 wijzigen. De rechten staan alleen in deze add-on; het portaal en automatiseringen kunnen ze niet wijzigen.
 
+Het scherm van het portaal in dit menu draait binnen Home Assistant. Daarom toont de add-on het alleen als het door
+ons ondertekend is (net als de dashboardkaart), en nooit een oudere uitgave dan hij al had. Kan hij het niet
+controleren, dan zie je alleen **Rechten**, met een melding.
+
 ## Het Thuis-scherm
 
 Het portaal heeft een eigen Thuis-scherm met tegels, net als je dashboard. Welke tegels daarop staan, bewaart deze
@@ -41,8 +45,8 @@ Wat niet als tegel op het scherm staat, kan het portaal zo niet laten doen. Elke
 
 Een knop die een script start dat je zelf in Home Assistant hebt gemaakt (bijv. "Naar bed"), komt er niet zomaar op:
 de add-on weet niet wat er in dat script staat. Een beheerder kan zo'n script per stuk toestaan in **Rechten**, onder
-"Eigen scripts op het Thuis-scherm". Zet daar alleen aan wat iedereen met de app mag starten. De app kan het script
-dan alleen starten, niet uitzetten of wijzigen. Zet je het weer uit, dan werkt de knop meteen niet meer.
+"Eigen scripts op het Thuis-scherm". Zet daar alleen aan wat iedereen met de app mag starten. Met zo'n knop kan de app
+het script alleen starten, niet uitzetten. Zet je het weer uit, dan werkt de knop meteen niet meer.
 
 ## Wat de koppeling nooit doet
 

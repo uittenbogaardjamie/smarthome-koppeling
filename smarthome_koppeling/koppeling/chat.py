@@ -1,8 +1,8 @@
 """Menu-item "Jouw slimme huis" in HA (ontwerp §14; was "Assistent", §12): een kleine webserver achter de ingress.
 
 - GET /, /portaal.js, /portaal.css: het portaalscherm in HA-modus, opgehaald via de bestaande wss-verbinding
-  (bericht `app`). Statische bestanden bewaart de add-on per portaalversie. Geen verbinding: de lokale Rechten-pagina
-  met een melding.
+  (bericht `app`). Alleen als de inhoud past bij het ondertekende manifest (scherm.py, 0.4.19); js en css bewaart de
+  add-on per sha. Geen verbinding of niet te controleren: de lokale Rechten-pagina met een melding.
 - GET /lokaal/rechten.html|.js|.css: het Rechten-scherm (werkt ook zonder portaal).
 - WS /ws: `api` (verzoek van het scherm naar het portaal), `rechten_lees`, `rechten_zet` (alleen HA-beheerder, nooit
   tablet), en de oude `vraag`/`status` van de chat.
@@ -78,7 +78,7 @@ class ChatServer:
         self.op_pc = op_pc
         self.poort = poort
         self.toegestaan = {"127.0.0.1", "::1"} if op_pc else {INGRESS_IP}
-        self.cache: dict[str, tuple[str, bytes]] = {}  # pad -> (portaalversie, inhoud)
+        self.cache: dict[str, tuple[str, bytes]] = {}  # pad -> (sha256 uit het manifest, inhoud)
         self._gebruikers: tuple[float, list] = (0.0, [])
 
     # ---------------- wie is het
@@ -137,23 +137,43 @@ class ChatServer:
             return await self._getunneld(pad, req.headers)
         return _antwoord(404, b"niet gevonden", "text/plain; charset=utf-8")
 
+    @staticmethod
+    def _rechten_scherm(offline: bytes) -> Response:
+        """Het lokale Rechten-scherm op "/" met een melding (1 = geen portaal, 2 = scherm niet te controleren)."""
+        return _antwoord(200, (STATISCH / "rechten.html").read_bytes().replace(
+            b'data-offline="0"', b'data-offline="' + offline + b'"').replace(b'href="rechten.css"', b'href="lokaal/rechten.css"')
+            .replace(b'src="rechten.js"', b'src="lokaal/rechten.js"'), "text/html; charset=utf-8")
+
     async def _getunneld(self, pad: str, h: Headers) -> Response:
-        soort = GETUNNELD[pad]
-        versie = self.k.portaal_versie or ""
+        """Schermcode van het portaal, alleen als hij bij het ondertekende manifest past (scherm.py, 0.4.19).
+        js/css komen uit de cache als de sha van het geldende manifest er al in staat; "/" wordt altijd opgehaald,
+        zo komt een nieuwer manifest binnen vóór de browser js en css vraagt."""
+        soort, sch = GETUNNELD[pad], self.k.scherm
+        verwacht = sch.sha_voor(pad)
         hit = self.cache.get(pad)
-        if pad != "/" and hit and versie and hit[0] == versie:
+        if pad != "/" and verwacht and hit and hit[0] == verwacht:
             return _antwoord(200, hit[1], soort)
         hid, naam = self._wie(h)
         a = await self.k.app({"methode": "GET", "pad": pad, "gebruiker_id": hid, "naam": naam})
+        if a.get("scherm") is not None:
+            self.k.neem_scherm(a["scherm"])
         if a["status"] != 200:
             if pad == "/":  # geen portaal: het Rechten-scherm met een melding, dat werkt altijd
-                return _antwoord(200, (STATISCH / "rechten.html").read_bytes().replace(
-                    b'data-offline="0"', b'data-offline="1"').replace(b'href="rechten.css"', b'href="lokaal/rechten.css"')
-                    .replace(b'src="rechten.js"', b'src="lokaal/rechten.js"'), "text/html; charset=utf-8")
+                return self._rechten_scherm(b"1")
             return _antwoord(503, b"portaal niet bereikbaar", "text/plain; charset=utf-8")
+        verwacht = sch.sha_voor(pad)
+        if not verwacht:
+            self.k.scherm_waarschuw("geen geldig ondertekend manifest van het portaal")
+        elif not sch.klopt(pad, a["inhoud"]):
+            self.k.scherm_waarschuw(f"{pad} past niet bij het manifest", sch.stand()["nummer"])
+            verwacht = None
+        if not verwacht:
+            if pad == "/":
+                return self._rechten_scherm(b"2")
+            return _antwoord(503, b"scherm niet gecontroleerd", "text/plain; charset=utf-8")
         inhoud = a["inhoud"].encode("utf-8")
-        if pad != "/" and versie:
-            self.cache[pad] = (versie, inhoud)
+        if pad != "/":
+            self.cache[pad] = (verwacht, inhoud)
         return _antwoord(200, inhoud, soort)
 
     # ---------------- websocket

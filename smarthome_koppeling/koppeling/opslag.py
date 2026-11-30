@@ -7,6 +7,7 @@ gemaakt.json        wat de add-on zelf nieuw maakte (alleen dat mag hij weer weg
 voorstellen/<id>    backup, wat geschreven is (hash) en status per voorstel
 journaal.jsonl      elke schrijfactie met de oude stand
 thuis.json          de tegels van het Thuis-scherm die het kastje aanvaardde (en welke niet, met de reden)
+scherm.json         het hoogste nummer van de schermcode dat het kastje ooit aannam (scherm.py; alleen omhoog)
 """
 from __future__ import annotations
 
@@ -137,6 +138,16 @@ class Opslag:
                 (self.map / "thuis.json").unlink(missing_ok=True)
             else:
                 self._schrijf("thuis.json", data)
+
+    # ---------------- schermcode van het portaal (scherm.py)
+    def scherm_hoogste(self) -> int:
+        s = self._lees("scherm.json", {})
+        n = s.get("hoogste") if isinstance(s, dict) else None
+        return n if type(n) is int and n > 0 else 0
+
+    def bewaar_scherm_hoogste(self, nummer: int) -> None:
+        with _slot:
+            self._schrijf("scherm.json", {"hoogste": nummer})
 
     # ---------------- journaal
     def journaal(self, soort: str, doel: str, oud, nieuw, ok: bool, wie: str = "portaal") -> None:
