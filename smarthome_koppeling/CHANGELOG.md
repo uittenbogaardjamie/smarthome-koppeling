@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.20
+
+- Tegels slepen in Mijn huis werkt nu ook binnen Home Assistant (Jouw slimme huis): de volgorde in een kamer bewaren, een lampgroep maken door een lamp op een andere te slepen, en een lamp uit een groep halen via het vak Ontkoppel. Dat werd binnen Home Assistant nog tegengehouden ("niet beschikbaar in Home Assistant"); in het portaal in de browser werkte het al. De regels blijven gelijk: het kastje controleert elke aanpassing en je account moet het mogen.
+
 ## 0.4.19
 
 - Veiliger: het scherm van het portaal in Jouw slimme huis draait binnen Home Assistant. Het kastje toont het nu alleen als het door ons ondertekend is (net als de dashboardkaart), en nooit een oudere uitgave dan het al had. Je merkt er verder niets van. Is het portaal nog niet bijgewerkt, of klopt er iets niet, dan zie je tijdelijk alleen Rechten, met een melding; de rechten kun je dan gewoon bekijken en wijzigen.
