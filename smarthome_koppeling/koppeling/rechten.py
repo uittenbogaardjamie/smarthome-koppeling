@@ -9,6 +9,8 @@ berichtsoort voor), een HA-automatisering ook niet (het scherm neemt alleen de i
     temp_min/max grenzen van de bewoner, altijd binnen de buitengrenzen uit de add-on-opties
     gebruikers   {ha_id: {naam, soort: hoofd|gezin|tablet|geen, rechten: {vragen, bedienen, voorstellen, goedkeuren,
                  terugdraaien}}}
+    thuis_scripts  ["script.x", ...]: eigen scripts van de bewoner die een knop op het Thuis-scherm mag starten
+                 (0.4.18, ontwerp §16). Gaat niet naar het portaal; alleen starten, niets anders.
 Tablet: goedkeuren en terugdraaien altijd uit (ook als iemand ze probeert aan te zetten), en een tablet kan nooit
 rechten wijzigen, ook niet als het HA-account (verkeerd) beheerder is.
 Geen toegang: alles uit, altijd. Technische accounts (MQTT, Zigbee2MQTT, Node-RED, ...) staan standaard zo, ook als
@@ -51,6 +53,15 @@ OUDE_HELPERS = {
     "bouwen": "input_boolean.assistent_mag_huis_aanpassen",
 }
 BESTAND = "rechten.json"
+SCRIPT_ID = re.compile(r"^script\.[a-z0-9_]+$")
+MAX_THUIS_SCRIPTS = 40
+
+
+def _thuis_scripts(v) -> list[str]:
+    """Opgeschoond uit het bestand: alleen geldige script-id's, uniek, gesorteerd, hooguit MAX_THUIS_SCRIPTS."""
+    if not isinstance(v, list):
+        return []
+    return sorted({s for s in v if isinstance(s, str) and SCRIPT_ID.match(s)})[:MAX_THUIS_SCRIPTS]
 
 _slot = threading.RLock()
 
@@ -114,10 +125,15 @@ class Rechten:
         for hid, naam in self.technisch.items():  # technisch en nog niet opgeslagen: standaard dicht
             gebr.setdefault(hid, {"naam": naam, "soort": "geen", "rechten": dict(STANDAARD["geen"])})
         return {"huis": huis, "temp_min": tmin, "temp_max": tmax, "buiten_min": lo, "buiten_max": hi,
-                "gebruikers": gebr, "gewijzigd_door": r.get("gewijzigd_door"), "gewijzigd_op": r.get("gewijzigd_op")}
+                "gebruikers": gebr, "thuis_scripts": _thuis_scripts(r.get("thuis_scripts")),
+                "gewijzigd_door": r.get("gewijzigd_door"), "gewijzigd_op": r.get("gewijzigd_op")}
 
     def huis_mag(self, soort: str) -> bool:
         return bool(self.stand()["huis"].get(soort))
+
+    def thuis_scripts(self) -> frozenset:
+        """Eigen scripts die een knop op het Thuis-scherm mag starten (alleen in HA te zetten)."""
+        return frozenset(_thuis_scripts((self.ruw() or {}).get("thuis_scripts")))
 
     def gebruiker(self, ha_id: str | None) -> dict:
         """Rechten van één HA-gebruiker. Onbekend = gezinslid zonder goedkeuren/terugdraaien."""
@@ -125,7 +141,8 @@ class Rechten:
         return g or {"naam": "", "soort": "gezin", "rechten": dict(STANDAARD["gezin"])}
 
     def voor_portaal(self) -> dict:
-        """Wat het portaal krijgt (in hallo, status en het bericht 'rechten'). Geen geheimen."""
+        """Wat het portaal krijgt (in hallo, status en het bericht 'rechten'). Geen geheimen. thuis_scripts niet: het
+        portaal ziet in thuis_stand welke tegels het kastje aanvaardt, meer heeft het niet nodig."""
         s = self.stand()
         return {k: s[k] for k in ("huis", "temp_min", "temp_max", "buiten_min", "buiten_max", "gebruikers",
                                   "gewijzigd_op")}
@@ -190,12 +207,20 @@ class Rechten:
                 if isinstance(g.get("naam"), str):
                     cur["naam"] = g["naam"][:60]
                 gebr[hid] = cur
-            doc = {"huis": huis, "temp_min": tmin, "temp_max": tmax, "gebruikers": gebr,
+            scripts = oud["thuis_scripts"]
+            if "thuis_scripts" in nieuw:
+                v = nieuw["thuis_scripts"]
+                if not isinstance(v, list) or not all(isinstance(s, str) and SCRIPT_ID.match(s) for s in v):
+                    raise RechtenFout("Eigen scripts: dat is geen geldige lijst met scripts.")
+                if len(set(v)) > MAX_THUIS_SCRIPTS:
+                    raise RechtenFout(f"Eigen scripts: je kunt er hooguit {MAX_THUIS_SCRIPTS} toestaan.")
+                scripts = sorted(set(v))
+            doc = {"huis": huis, "temp_min": tmin, "temp_max": tmax, "gebruikers": gebr, "thuis_scripts": scripts,
                    "gewijzigd_door": door_id, "gewijzigd_op": time.time()}
             self.opslag._schrijf(BESTAND, doc)
             if opslag_journaal:
-                opslag_journaal("rechten", "rechten.json", {k: oud[k] for k in ("huis", "temp_min", "temp_max", "gebruikers")},
-                                {k: doc[k] for k in ("huis", "temp_min", "temp_max", "gebruikers")}, True)
+                velden = ("huis", "temp_min", "temp_max", "gebruikers", "thuis_scripts")
+                opslag_journaal("rechten", "rechten.json", {k: oud[k] for k in velden}, {k: doc[k] for k in velden}, True)
         return self.stand()
 
     # ---------------- eenmalige overname

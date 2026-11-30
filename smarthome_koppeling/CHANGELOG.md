@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.18
+
+- Een knop op het Thuis-scherm mag nu ook een script starten dat je zelf in Home Assistant hebt gemaakt (bijv. Naar bed), als een beheerder dat per script toestaat in Jouw slimme huis → Rechten, onder "Eigen scripts op het Thuis-scherm". Daar staan de scripts waar een knop om vraagt. Alleen starten, niet uitzetten of wijzigen, en het portaal kan het niet zelf aanzetten. Zet je een script weer uit, dan werkt de knop meteen niet meer.
+
 ## 0.4.17
 
 - Je minimumtemperatuur geldt nu voor het hele huis, niet alleen voor de assistent. Zet een automatisering, een script (zoals Naar bed), de app of iemand aan de knop een verwarming lager dan je minimum, dan zet het kastje hem binnen een minuut terug en schrijft het dat in het logboek. Een verwarming die uit staat of koelt blijft zoals hij is. Blijft iets hem steeds weer laag zetten, dan stopt het kastje na 3 keer voor dat uur en meldt het dat. Dit werkt alleen als Temperatuur regelen aan staat in Rechten.

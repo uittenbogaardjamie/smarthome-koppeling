@@ -9,8 +9,15 @@ Twee verzoeken:
   (muziek, robot, sfeer, knop, hulpschakelaar) vraagt het recht bedienen, een bestaand en bereikbaar apparaat en loopt
   langs de harde lijst in ha.py. Geen wachttijd en geen nameting: een dashboard moet snel zijn.
 
+Eigen scripts van de bewoner (0.4.18): een knop die zo'n script start is "hoog" (een script kan een slot openen), tenzij
+een beheerder het script in HA heeft toegestaan (rechten.json `thuis_scripts`). Dan is het "midden". Weigert het kastje
+een tegel alleen om zulke scripts, dan zegt het geweigerd-item welke (`scripts`), zodat het Rechten-scherm ze kan tonen.
+Na een wijziging daar keurt het kastje de bewaarde lijst opnieuw (`herkeur`); de tik kijkt bovendien zelf of het
+script nu nog toegestaan is (intrekken werkt meteen). Lezen: `thuis_stand` (verbinding.py).
+
 Wat een gehackt portaal hiermee kan: alleen aanvaarde tegels laten doen wat ze doen. Een nieuwe lijst gaat door dezelfde
-keuring, vraagt het recht bouwen, en niets boven max_risico (en nooit "hoog") komt erdoor.
+keuring, vraagt het recht bouwen, en niets boven max_risico (en nooit "hoog") komt erdoor. Een eigen script starten kan
+alleen als een beheerder dat in huis toestond; zetten kan het portaal dat niet.
 """
 from __future__ import annotations
 
@@ -23,6 +30,7 @@ from .grens import (MAX_DOELEN, SCHRIJF_SLOT, Geweigerd, Huis, Ongeldig, control
 from .ha import Ha, HaFout, nooit_via_tegel
 from .instellingen import Instellingen
 from .opslag import Opslag
+from .rechten import Rechten
 
 MAX_TEGELS = 400
 MAX_TEGEL_TEKST = 10000  # tekens JSON per tegel; een echte tegel is een paar honderd
@@ -58,7 +66,52 @@ def _bedien_vast(inst: Instellingen, opslag: Opslag, huis: Huis, dom: str, diens
 
 
 # ---------------------------------------------------------------- keuren
-def _keur(ctx: voorstel.Context, k, n: int) -> str | None:
+class _AlleScripts:
+    """Voor de proefkeuring: doet alsof elk script toegestaan is."""
+    def __contains__(self, x) -> bool:
+        return True
+
+
+def _script_ids(k) -> list[str]:
+    """De scripts die deze tegel kan starten (zelfde hulp als bij keuren en tikken: voorstel.script_doelen)."""
+    uit = set()
+    for d, n, data in tegelacties.acties(k) if isinstance(k, dict) else []:
+        uit.update(voorstel.script_doelen(d, n, data) or [])
+    return sorted(uit)
+
+
+def _keur(ctx: voorstel.Context, k, n: int) -> tuple[str | None, list[str] | None]:
+    """(None, None) = aanvaard; anders (reden, scripts). scripts: de eigen scripts die een beheerder zou moeten toestaan
+    om deze tegel aanvaard te krijgen; None als toestaan niet genoeg is (of er geen in zitten)."""
+    reden = _keur_een(ctx, k, n)
+    if reden is None:
+        return None, None
+    nodig = [i for i in _script_ids(k) if not ctx.eigen(i) and i not in ctx.thuis_scripts]
+    if not nodig:
+        return reden, None
+    oud = ctx.thuis_scripts
+    ctx.thuis_scripts = _AlleScripts()  # proef: zonder bijwerkingen (Risico is per keuring nieuw)
+    try:
+        proef = _keur_een(ctx, k, n)
+    finally:
+        ctx.thuis_scripts = oud
+    return reden, (nodig if proef is None else None)
+
+
+def _keur_lijst(ctx: voorstel.Context, tegels: list) -> tuple[list, list]:
+    ctx.thuis_scripts = Rechten(ctx.opslag, ctx.inst).thuis_scripts()
+    aanvaard, geweigerd = [], []
+    for n, k in enumerate(tegels):
+        reden, scripts = _keur(ctx, k, n + 1)
+        if reden is None:
+            aanvaard.append(k)
+        else:
+            geweigerd.append({"n": n, "soort": k.get("soort") if isinstance(k, dict) else None, "wat": _wat(k),
+                              "reden": reden, **({"scripts": scripts} if scripts else {})})
+    return aanvaard, geweigerd
+
+
+def _keur_een(ctx: voorstel.Context, k, n: int) -> str | None:
     """None = aanvaard, anders de reden waarom niet."""
     w = f"tegel {n}"
     risico = voorstel.Risico()
@@ -132,17 +185,10 @@ def indeling(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
             opslag.journaal("thuis_indeling", "thuis", oud_kort, None, True)
             uit = {"vingerafdruk": None, "aanvaard": 0, "geweigerd": []}
         else:
-            ctx = voorstel.Context(ha, inst, opslag)
-            aanvaard, geweigerd = [], []
-            for n, k in enumerate(tegels):
-                reden = _keur(ctx, k, n + 1)
-                if reden is None:
-                    aanvaard.append(k)
-                else:
-                    geweigerd.append({"n": n, "soort": k.get("soort") if isinstance(k, dict) else None,
-                                      "wat": _wat(k), "reden": reden})
-            opslag.bewaar_thuis({"vingerafdruk": vinger, "aanvaard": aanvaard, "geweigerd": geweigerd,
-                                 "tijd": time.time()})
+            aanvaard, geweigerd = _keur_lijst(voorstel.Context(ha, inst, opslag), tegels)
+            # tegels: de hele lijst zoals ontvangen, zodat herkeur() na een rechtenwijziging opnieuw kan keuren.
+            opslag.bewaar_thuis({"vingerafdruk": vinger, "tegels": tegels, "aanvaard": aanvaard,
+                                 "geweigerd": geweigerd, "tijd": time.time()})
             opslag.journaal("thuis_indeling", "thuis", oud_kort,
                             {"vingerafdruk": vinger, "aanvaard": len(aanvaard), "geweigerd": len(geweigerd)}, True)
             uit = {"vingerafdruk": vinger, "aanvaard": len(aanvaard), "geweigerd": geweigerd}
@@ -150,12 +196,77 @@ def indeling(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     return uit
 
 
+def _vinger(t: dict) -> str | None:
+    """Zonder bewaarde lijst (thuis.json van 0.4.16/0.4.17) kan het kastje niet opnieuw keuren: None, dan stuurt het
+    portaal de lijst bij het eerstvolgende verbinden opnieuw. De al aanvaarde tegels blijven intussen werken."""
+    return t.get("vingerafdruk") if isinstance(t.get("tegels"), list) else None
+
+
 def stand(opslag: Opslag) -> dict:
     """Voor hallo en status: heeft het kastje dezelfde lijst als het portaal?"""
     t = opslag.thuis()
     if not t:
         return {"vingerafdruk": None, "aanvaard": 0, "geweigerd": 0}
-    return {"vingerafdruk": t.get("vingerafdruk"), "aanvaard": len(t["aanvaard"]), "geweigerd": len(t.get("geweigerd") or [])}
+    return {"vingerafdruk": _vinger(t), "aanvaard": len(t["aanvaard"]), "geweigerd": len(t.get("geweigerd") or [])}
+
+
+def stand_vol(opslag: Opslag) -> dict:
+    """Leesverzoek thuis_stand: het oordeel van nu, met de geweigerde tegels helemaal (ook `scripts`)."""
+    t = opslag.thuis()
+    if not t:
+        return {"vingerafdruk": None, "aanvaard": 0, "geweigerd": []}
+    return {"vingerafdruk": _vinger(t), "aanvaard": len(t["aanvaard"]), "geweigerd": t.get("geweigerd") or []}
+
+
+def herkeur(ha: Ha, inst: Instellingen, opslag: Opslag) -> dict | None:
+    """Na een wijziging op het Rechten-scherm: de bewaarde lijst opnieuw keuren met de rechten van nu. Geen recht
+    bouwen en geen eis_schrijven: er komt geen nieuwe lijst, het kastje past alleen zijn eigen oordeel aan.
+    None als er geen bewaarde lijst is."""
+    with SCHRIJF_SLOT:
+        t = opslag.thuis()
+        if not t or not isinstance(t.get("tegels"), list) or not t["tegels"]:
+            return None
+        aanvaard, geweigerd = _keur_lijst(voorstel.Context(ha, inst, opslag), t["tegels"])
+        oud_g = t.get("geweigerd") or []
+        anders = aanvaard != t["aanvaard"] or geweigerd != oud_g
+        if anders:
+            opslag.bewaar_thuis({**t, "aanvaard": aanvaard, "geweigerd": geweigerd, "tijd": time.time()})
+            opslag.journaal("thuis_herkeur", "thuis", {"aanvaard": len(t["aanvaard"]), "geweigerd": len(oud_g)},
+                            {"aanvaard": len(aanvaard), "geweigerd": len(geweigerd)}, True, wie="kastje")
+    if anders:
+        ha.logboek(f"Thuis-scherm opnieuw gekeurd na een wijziging in Rechten: {len(aanvaard)} tegels, "
+                   f"{len(geweigerd)} geweigerd")
+    return {"vingerafdruk": t.get("vingerafdruk"), "aanvaard": len(aanvaard), "geweigerd": geweigerd}
+
+
+def _naam(k) -> str:
+    """Naam van een tegel voor het Rechten-scherm."""
+    for veld in ("name", "label", "modus", "actie", "entity"):
+        if isinstance(k, dict) and isinstance(k.get(veld), str) and k[veld].strip():
+            return k[veld].strip()[:60]
+    return "tegel"
+
+
+def scripts_overzicht(opslag: Opslag, toegestaan: frozenset) -> list[dict]:
+    """Voor het Rechten-scherm: elk eigen script dat een geweigerde tegel nodig heeft, en elk al toegestaan script,
+    met de namen van de tegels die het (zouden) starten. [{"id", "tegels": [...], "aan"}] (naam vult chat.py in)."""
+    t = opslag.thuis() or {"aanvaard": []}
+    tegels = t.get("tegels") if isinstance(t.get("tegels"), list) else []
+    gebruik: dict[str, list[str]] = {}
+    nodig = set()
+    bronnen = list(t["aanvaard"])
+    for g in t.get("geweigerd") or []:
+        s = g.get("scripts") if isinstance(g, dict) else None
+        if isinstance(s, list):
+            nodig.update(x for x in s if isinstance(x, str))
+            if isinstance(g.get("n"), int) and 0 <= g["n"] < len(tegels):
+                bronnen.append(tegels[g["n"]])
+    for k in bronnen:
+        for i in _script_ids(k):
+            gebruik.setdefault(i, [])
+            if _naam(k) not in gebruik[i]:
+                gebruik[i].append(_naam(k))
+    return [{"id": i, "tegels": gebruik.get(i, [])[:5], "aan": i in toegestaan} for i in sorted(nodig | set(toegestaan))]
 
 
 # ---------------------------------------------------------------- één tik
@@ -186,6 +297,12 @@ def tegel(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     reden = nooit_via_tegel(dom, dienst, sd)
     if reden:  # tweede grens (zie ha.NOOIT_TEGEL): zou bij het keuren al geweigerd zijn
         raise Geweigerd(reden)
+    scripts = voorstel.script_doelen(dom, dienst, sd)
+    if scripts:  # tweede grens, los van de bewaarde keuring: intrekken in Rechten werkt meteen (alleen bestanden lezen)
+        gemaakt, mag = opslag.gemaakt(), Rechten(opslag, inst).thuis_scripts()
+        if not all(voorstel.eigen_script(gemaakt, i) or i in mag for i in scripts):
+            raise Geweigerd("dit script is niet (meer) toegestaan; een beheerder kan dat aanzetten in Home Assistant "
+                            "(Jouw slimme huis → Rechten)")
 
     if dom in BEDIEN_DOMEINEN:
         # Lamp, stekker, thermostaat: de controles van bedien (garagedeur, verborgen, geen ruimte, niet bereikbaar,

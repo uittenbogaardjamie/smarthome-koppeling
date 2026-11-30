@@ -162,6 +162,10 @@ class Koppeling:
             return thuis.indeling(h, i, o, data)
         if soort == "tegel":
             return thuis.tegel(h, i, o, data)
+        if soort == "thuis_stand":  # lezen: het oordeel van nu (na een rechtenwijziging in HA), 0.4.18
+            if data:
+                raise grens.Ongeldig("thuis_stand heeft geen data")
+            return thuis.stand_vol(o)
         if soort == "status":
             return {"versie": VERSIE, "protocol": PROTOCOL, "grenzen": i.grenzen(), "rechten": self.rechten.voor_portaal(),
                     "kaart": self._kaart_stand(), "thuis": thuis.stand(o), **voorstel.status(o)}

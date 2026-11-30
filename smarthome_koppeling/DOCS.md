@@ -39,6 +39,11 @@ tegel dat doet), de thermostaat binnen jouw grenzen, muziek, een
 sfeer, de robotstofzuiger, een knop of een hulpschakelaar zoals de nachtstand ("Apparaten bedienen" moet aan staan).
 Wat niet als tegel op het scherm staat, kan het portaal zo niet laten doen. Elke tik komt in het logboek ("via Thuis").
 
+Een knop die een script start dat je zelf in Home Assistant hebt gemaakt (bijv. "Naar bed"), komt er niet zomaar op:
+de add-on weet niet wat er in dat script staat. Een beheerder kan zo'n script per stuk toestaan in **Rechten**, onder
+"Eigen scripts op het Thuis-scherm". Zet daar alleen aan wat iedereen met de app mag starten. De app kan het script
+dan alleen starten, niet uitzetten of wijzigen. Zet je het weer uit, dan werkt de knop meteen niet meer.
+
 ## Wat de koppeling nooit doet
 
 Sloten, alarm, camera's, garagedeur of poort, sirenes, kranen, de verwarming uitzetten, Home Assistant herstarten,

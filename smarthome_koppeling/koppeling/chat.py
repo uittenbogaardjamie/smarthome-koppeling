@@ -27,6 +27,7 @@ from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
+from . import thuis
 from .ha import HaFout
 from .rechten import RechtenFout, ha_gebruikers_lijst
 
@@ -238,12 +239,28 @@ class ChatServer:
         if tablets_admin:
             waarschuwing = ("Let op: " + ", ".join(tablets_admin) + " is als tablet gemarkeerd maar is beheerder in "
                             "Home Assistant. Maak dat account een gewone gebruiker (Instellingen → Personen).")
+        scripts = await asyncio.to_thread(self._thuis_scripts) if mag else []
         return {"ok": True, "stand": stand, "ik": {"id": hid, "naam": naam, "beheerder": beh, "soort": ik_soort},
                 "mag_wijzigen": mag, "reden": reden, "ha_gebruikers": gebruikers, "waarschuwing": waarschuwing,
-                "verbonden": self.k.ws_nu is not None}
+                "thuis_scripts": scripts, "verbonden": self.k.ws_nu is not None}
+
+    def _thuis_scripts(self) -> list[dict]:
+        """Eigen scripts voor het Thuis-scherm (0.4.18): wat een geweigerde tegel nodig heeft en wat al toegestaan is,
+        met de naam uit HA (lukt dat niet: het id)."""
+        lijst = thuis.scripts_overzicht(self.k.opslag, self.k.rechten.thuis_scripts())
+        namen = {}
+        if lijst:
+            try:
+                (st,) = self.k.ha.ws([{"type": "get_states"}], streng=True)
+                namen = {s.get("entity_id"): (s.get("attributes") or {}).get("friendly_name")
+                         for s in st if isinstance(s, dict)} if isinstance(st, list) else {}
+            except HaFout:
+                pass
+        return [{**s, "naam": str(namen.get(s["id"]) or s["id"])[:80]} for s in lijst]
 
     async def _rechten_zet(self, b: dict, hid: str, naam: str) -> dict:
         beh = await asyncio.to_thread(self._is_beheerder, hid) if hid else False
+        voor = self.k.rechten.thuis_scripts()
         try:
             stand = await asyncio.to_thread(self.k.rechten.zet, b.get("nieuw"), hid, beh, self.k.opslag.journaal)
         except RechtenFout as e:
@@ -253,6 +270,11 @@ class ChatServer:
             return {"ok": False, "melding": "Ongeldige invoer."}
         log.info("rechten: gewijzigd door een beheerder")
         await asyncio.to_thread(self.k.ha.logboek, f"rechten gewijzigd door {naam or 'een beheerder'} (Jouw slimme huis → Rechten)")
+        if self.k.rechten.thuis_scripts() != voor:
+            try:  # het Thuis-scherm opnieuw keuren; mislukt dat, dan vangt de tik het intrekken op (thuis.tegel)
+                await asyncio.to_thread(thuis.herkeur, self.k.ha, self.k.inst, self.k.opslag)
+            except Exception as e:  # noqa: BLE001 - de wijziging zelf is gelukt
+                log.warning("rechten: Thuis-scherm opnieuw keuren mislukt (%s)", type(e).__name__)
         await self.k.stuur_rechten()
         uit = await self._rechten_lees(hid, naam)
         uit["opgeslagen"] = True

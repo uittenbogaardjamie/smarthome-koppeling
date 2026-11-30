@@ -62,6 +62,17 @@ function toon(d) {
   $("#tmin").disabled = $("#tmax").disabled = !mag;
   $("#tmin").min = $("#tmax").min = s.buiten_min; $("#tmin").max = $("#tmax").max = s.buiten_max;
   $("#buiten").textContent = `Kiezen tussen ${s.buiten_min} en ${s.buiten_max} °C (de buitengrenzen van dit kastje).`;
+  // Eigen scripts voor het Thuis-scherm (0.4.18): alleen een beheerder krijgt deze lijst; leeg = kaart weg.
+  const scripts = Array.isArray(d.thuis_scripts) ? d.thuis_scripts : [];
+  $("#scripts-kaart").hidden = !scripts.length;
+  $("#scripts").innerHTML = scripts.map((x) => {
+    const waar = x.tegels && x.tegels.length ? `knop: ${x.tegels.join(", ")}` : "staat niet meer op het Thuis-scherm";
+    return `<label class="rij schakel${x.aan ? " aan" : ""}${mag ? "" : " vast"}">
+    <div><b>${esc(x.naam || x.id)}</b><small>${esc(waar)}</small></div>
+    <span class="schakelaar"><span class="stand">${x.aan ? "Staat aan" : "Staat uit"}</span>
+      <input type="checkbox" role="switch" data-script="${esc(x.id)}" aria-label="${esc(x.naam || x.id)}" ${x.aan ? "checked" : ""} ${mag ? "" : "disabled"}>
+      <span class="baan" aria-hidden="true"></span></span></label>`;
+  }).join("");
   const bekend = new Map(Object.entries(s.gebruikers));
   const lijst = (d.ha_gebruikers && d.ha_gebruikers.length ? d.ha_gebruikers : [...bekend.keys()].map((id) => ({ id, naam: bekend.get(id).naam })));
   $("#gebruikers").innerHTML = lijst.length ? lijst.map((u) => {
@@ -88,6 +99,10 @@ function controleer() {
   const aan = {};
   document.querySelectorAll("[data-huis]").forEach((c) => {
     aan[c.dataset.huis] = c.checked;
+    c.parentElement.querySelector(".stand").textContent = c.checked ? "Staat aan" : "Staat uit";
+    c.closest(".rij").classList.toggle("aan", c.checked);
+  });
+  document.querySelectorAll("[data-script]").forEach((c) => {
     c.parentElement.querySelector(".stand").textContent = c.checked ? "Staat aan" : "Staat uit";
     c.closest(".rij").classList.toggle("aan", c.checked);
   });
@@ -124,6 +139,9 @@ document.addEventListener("input", (e) => {
 function verzamel() {
   const nieuw = { huis: {}, gebruikers: {}, temp_min: Number($("#tmin").value), temp_max: Number($("#tmax").value) };
   document.querySelectorAll("[data-huis]").forEach((c) => { nieuw.huis[c.dataset.huis] = c.checked; });
+  if (document.querySelector("[data-script]")) {  // alleen meesturen als de lijst er is; anders blijft hij zoals hij was
+    nieuw.thuis_scripts = [...document.querySelectorAll("[data-script]")].filter((c) => c.checked).map((c) => c.dataset.script);
+  }
   const namen = new Map((staat.ha_gebruikers || []).map((u) => [u.id, u.naam]));
   document.querySelectorAll("[data-soort]").forEach((s) => {
     nieuw.gebruikers[s.dataset.soort] = { soort: s.value, naam: namen.get(s.dataset.soort) || "", rechten: {} };

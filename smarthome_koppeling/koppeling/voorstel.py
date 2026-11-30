@@ -127,6 +127,37 @@ class Risico:
             self.redenen.append(r)
 
 
+SCRIPT_ID = re.compile(r"script\.[a-z0-9_]+")
+
+
+def eigen_script(gemaakt, eid: str) -> bool:
+    """Heeft de add-on dit script zelf gemaakt? gemaakt = opslag.gemaakt() (zonder HA-verkeer, ook voor de tik)."""
+    return eid.startswith("script.") and ("script", eid.split(".", 1)[1]) in gemaakt
+
+
+def script_doelen(dom, dienst, data, target=None) -> list[str] | None:
+    """De scripts die deze aanroep start, als het een gewone start is: script.turn_on {entity_id} of script.<naam>
+    zonder meer. Anders None: uitzetten, omzetten, herladen, variabelen meegeven, sjablonen, ruimtes, of geen doel.
+    Eén plek voor keuren (_dienst), de proefkeuring en de tik (thuis.py), zodat die niet uiteen kunnen lopen."""
+    if dom != "script" or not isinstance(dienst, str) or dienst in ("turn_off", "toggle", "reload"):
+        return None
+    if not isinstance(data, dict) or set(data) - {"entity_id"}:
+        return None  # variabelen: wat het script daarmee doet, weet niemand; niet via deze weg
+    if target is not None and (not isinstance(target, dict) or set(target) - {"entity_id"}):
+        return None
+    ids = []
+    for bron in (data.get("entity_id"), (target or {}).get("entity_id")):
+        for x in (bron if isinstance(bron, list) else [] if bron is None else [bron]):
+            if not isinstance(x, str) or not SCRIPT_ID.fullmatch(x):
+                return None
+            ids.append(x)
+    if dienst != "turn_on":  # script.<naam>: alles in data is daar een variabele, dus niets meesturen
+        if ids or not SCRIPT_ID.fullmatch(f"script.{dienst}"):
+            return None
+        ids.append(f"script.{dienst}")
+    return sorted(set(ids)) or None
+
+
 class Context:
     def __init__(self, ha: Ha, inst: Instellingen, opslag: Opslag):
         self.ha, self.inst, self.opslag = ha, inst, opslag
@@ -139,6 +170,9 @@ class Context:
         # Diensten en apparaten die al in een tegel op het (toegestane) dashboard staan; zie _al_in_huis.
         self.al_diensten: frozenset = frozenset()
         self.al_ids: frozenset = frozenset()
+        # Eigen scripts van de bewoner die een beheerder in HA voor het Thuis-scherm toestond (rechten.json,
+        # 0.4.18). Alleen thuis.py zet dit; voor voorstellen en dashboards blijft het leeg.
+        self.thuis_scripts: frozenset = frozenset()
 
     def bestaat(self, eid: str) -> bool:
         return eid in self.huis.states or eid in self.nieuw
@@ -149,7 +183,7 @@ class Context:
         if eid in self.nieuw:
             return True
         if dom == "script":
-            return ("script", rest) in self.gemaakt
+            return eigen_script(self.gemaakt, eid)
         cid = str(self.huis.attr(eid).get("id") or "")
         return ({"automation": "automatisering", "scene": "scene"}.get(dom), cid) in self.gemaakt
 
@@ -226,7 +260,16 @@ def _dienst(dienst, a: dict, ctx: Context, risico: Risico, waar: str) -> None:
     elif dom in ("script", "automation"):
         doel = ids + ([f"script.{naam}"] if dom == "script" and naam not in ("turn_on", "turn_off", "toggle", "reload") else [])
         if not doel or not all(ctx.eigen(i) for i in doel if i.startswith(dom + ".")):
-            risico.zet("hoog", f"{waar}: een bestaand(e) {dom} starten of aan/uit zetten die niet door het portaal gemaakt is")
+            # Thuis-scherm (0.4.18): een eigen script van de bewoner starten mag als een beheerder het in HA toestond.
+            starten = script_doelen(dom, naam, data, a.get("target")) if "entity_id" not in a else None
+            vreemd = [i for i in starten or [] if not ctx.eigen(i)]
+            if vreemd and all(i in ctx.thuis_scripts for i in vreemd):
+                for i in vreemd:
+                    if not ctx.bestaat(i):
+                        raise Ongeldig(f"{waar}: script '{i}' bestaat niet")
+                risico.zet("midden", f"{waar}: een eigen script starten (toegestaan in Rechten)")
+            else:
+                risico.zet("hoog", f"{waar}: een bestaand(e) {dom} starten of aan/uit zetten die niet door het portaal gemaakt is")
         if naam == "reload":
             risico.zet("hoog", f"{waar}: alles herladen")
     elif dom == "scene":
