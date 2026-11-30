@@ -1,4 +1,4 @@
-"""Welke aanroep mag een tegel van het Thuis-scherm doen? (add-on 0.4.16, ontwerp §16)
+"""Welke aanroep mag een tegel van het Thuis-scherm doen? (add-on 0.4.16, ontwerp §16; detailvenster 0.4.22)
 
 Dit bestand staat los: alleen de standaardbibliotheek, geen imports uit de add-on. Het portaal krijgt er een letterlijke
 kopie van (een test bewaakt dat ze gelijk blijven), dus het draait aan beide kanten precies hetzelfde.
@@ -8,20 +8,27 @@ De regels komen uit de dashboardkaart zelf (glas-tegel/glas-tegel.js, kaart 0.6.
 geen andere entiteit dan die van de tegel, getallen binnen hun bereik, waarden van het juiste type (een bool is geen
 getal). Kan de kaart een tegel niet laden (setConfig gooit een fout), dan doet die tegel hier ook niets.
 
-| soort   | wat mag (domein.dienst {velden in data})                                    | waar in de kaart (0.6.1)            |
+Sinds 0.4.22 komt er één bron bij: het detailvenster van de app (vasthouden op een tegel). Dat stuurt een paar
+aanroepen die de kaart zelf niet stuurt (kleur, wittint, bron, temperatuur op een platte tegel). Even precies en dicht.
+
+| soort   | wat mag (domein.dienst {velden in data})                                    | waar                                |
 | ------- | --------------------------------------------------------------------------- | ----------------------------------- |
-| licht   | <domein>.toggle {entity_id} als het domein light/switch/input_boolean/fan/   | _schakel (r. 971-979), SCHAKELBAAR  |
-|         | automation is, anders homeassistant.toggle {entity_id}                      | (r. 39)                             |
-|         | light.turn_on {entity_id, brightness_pct 1-100} en light.turn_off           | _helderheid (r. 981-986), alleen    |
-|         | {entity_id}: alleen bij light.* en niet eenvoudig (vegen)                   | via vegen: _kanVegen (r. 830-837)   |
-| klimaat | climate.set_temperature {entity_id, temperature: getal}; niet bij plat      | _stap (r. 1044-1061); knoppen niet  |
-|         | (geen plus/min). Grenzen van de bewoner controleert het kastje zelf.        | bij plat (_toon_klimaat r. 686)     |
-| media   | op entity of een van spelers: media_player.media_play, media_pause,         | _mediaTik (r. 919-928),             |
+| licht   | <domein>.toggle {entity_id} als het domein light/switch/input_boolean/fan/   | kaart: _schakel (r. 971-979),       |
+|         | automation is, anders homeassistant.toggle {entity_id}                      | SCHAKELBAAR (r. 39)                 |
+|         | light.turn_on {entity_id, brightness_pct 1-100} en light.turn_off           | kaart: _helderheid (r. 981-986),    |
+|         | {entity_id}: alleen bij light.* en niet eenvoudig (vegen)                   | vegen: _kanVegen (r. 830-837)       |
+|         | light.turn_on {entity_id, color_temp_kelvin: heel getal 1000-12000} of      | detailvenster van de app            |
+|         | {entity_id, rgb_color: [3 hele getallen 0-255]}: zelfde voorwaarden         | (0.4.22)                            |
+| klimaat | climate.set_temperature {entity_id, temperature: getal}. Grenzen van de     | kaart: _stap (r. 1044-1061), niet   |
+|         | bewoner controleert het kastje zelf. Ook bij plat (eigen plus/min).         | bij plat; detailvenster: ook plat   |
+| media   | op entity of een van spelers: media_player.media_play, media_pause,         | kaart: _mediaTik (r. 919-928),      |
 |         | media_play_pause, turn_on {entity_id};                                      | _media (r. 930-953)                 |
-|         | media_previous_track/media_next_track {entity_id}: niet plat, niet          | knoppen: _toon_media (r. 597-606)   |
-|         | eenvoudig; volume_up/volume_down {entity_id}: niet plat;                    |                                     |
-|         | volume_set {entity_id, volume_level 0-1}: niet (plat én eenvoudig)          | _volume (r. 955-961), vegen         |
-|         | uitklappen stuurt niets extra's (alleen een grotere hoes).                  | _toon_media (r. 612-618)            |
+|         | media_previous_track/media_next_track {entity_id}: niet eenvoudig (ook bij  | kaart: _toon_media (r. 597-606),    |
+|         | plat); volume_up/volume_down {entity_id}: niet (plat én eenvoudig);         | detailvenster (plat, 0.4.22)        |
+|         | volume_set {entity_id, volume_level 0-1}: niet (plat én eenvoudig)          | kaart: _volume (r. 955-961), vegen; |
+|         |                                                                             | detailvenster (plat, 0.4.22)        |
+|         | select_source {entity_id, source: tekst 1-100 tekens}: niet eenvoudig       | detailvenster van de app (0.4.22)   |
+|         | uitklappen stuurt niets extra's (alleen een grotere hoes).                  | kaart: _toon_media (r. 612-618)     |
 | robot   | vacuum.start, vacuum.pause, vacuum.return_to_base {entity_id}               | _robot (r. 1022-1037)               |
 | sfeer   | actie: scene|script.turn_on {entity_id: actie};                             | _sfeer (r. 988-999)                 |
 |         | input_select.select_option {entity_id: entity (standaard                    | setConfig (r. 293-302)              |
@@ -31,6 +38,10 @@ getal). Kan de kaart een tegel niet laden (setConfig gooit een fout), dan doet d
 |         | standaard "speler") = een van spelers (zonder entity). navigatie: niets.    | (r. 1002-1008), setConfig (r. 303)  |
 | overig  | sensor, net, kop, welkom, camera, agenda: niets (agenda leest alleen via    | _tik (r. 908-917), _laadAgenda      |
 |         | callApi GET; vasthouden opent het venster van HA, geen dienst)              | (r. 771-787), _meerInfo (r. 1063)   |
+
+Lezen (0.4.22, geen dienst): `hoes_spelers` en `agendas` zeggen van welke spelers het kastje de hoes en van welke
+agenda's het de afspraken mag geven (leesverzoeken thuis_plaatje en thuis_agenda): precies de spelers van een
+mediategel (entity en spelers) en de agenda's van een agendategel (agendas, anders entity), zoals de kaart ze laadt.
 
 Strenger dan de kaart: een tegel met `variables` doet hier niets (de kaart haalt daar instellingen uit; het kastje keurt
 zulke tegels ook niet), en entity_id moet een tekst zijn (de kaart stuurt nooit een lijst).
@@ -59,9 +70,11 @@ ENTITY = re.compile(r"[a-z_]+\.[a-z0-9_]+")
 DIENST = re.compile(r"[a-z_]+\.[a-z0-9_]+")
 PAD = re.compile(r"/[a-z0-9_\-/]*", re.I)
 SPELER = re.compile(r"media_player\.[a-z0-9_]+")
+AGENDA = re.compile(r"calendar\.[a-z0-9_]+")
 SPELER_VELD = re.compile(r"[a-z_]+")
 SFEER_ACTIE = re.compile(r"(scene|script)\.[a-z0-9_]+")
 CODE = re.compile(r"\[\[\[|\{\{|\{%")
+REGELS = 2  # gaat omhoog als er een aanroep bij komt; het kastje keurt een lijst van oudere regels dan opnieuw
 MAX_SPELERS_KNOP = 50  # alleen om acties() begrensd te houden; de kaart zelf kent geen maximum
 
 
@@ -110,7 +123,23 @@ def _getal(v, laag=None, hoog=None) -> bool:
     return (laag is None or v >= laag) and (hoog is None or v <= hoog)
 
 
-# Een regel: (domein, dienst, {veld: controle}). Controle: ("is", waarde) | ("een_van", (waarden…)) | ("getal", lo, hi).
+def _heel(v, laag, hoog) -> bool:
+    """Een heel getal (int in JSON, geen bool en geen 3000.0) binnen het bereik."""
+    return type(v) is int and laag <= v <= hoog
+
+
+def _rij(v, n, laag, hoog) -> bool:
+    """Een lijst van precies n hele getallen binnen het bereik (rgb_color)."""
+    return isinstance(v, list) and len(v) == n and all(_heel(x, laag, hoog) for x in v)
+
+
+def _tekst(v, kort, lang) -> bool:
+    return isinstance(v, str) and kort <= len(v) <= lang
+
+
+# Een regel: (domein, dienst, {veld: controle}). Controle: ("is", waarde) | ("een_van", (waarden…)) | ("getal", lo, hi)
+# | ("heel", lo, hi) | ("rij", n, lo, hi) | ("tekst", kort, lang). Alleen "is" en "een_van" zijn vaste waarden; de rest
+# is vrij binnen grenzen en staat niet in acties() (de keuring kijkt naar de aanroep zelf, niet naar de waarde).
 def _regel(domein: str, dienst: str, **velden) -> tuple:
     return (domein, dienst, velden)
 
@@ -193,19 +222,24 @@ def _regels(t) -> list[tuple]:
         if d == "light" and not eenvoudig:  # vegen = dimmen, alleen bij een lamp en niet in de ouderenmodus
             uit.append(_regel("light", "turn_on", entity_id=("is", e), brightness_pct=("getal", 1, 100)))
             uit.append(_regel("light", "turn_off", entity_id=("is", e)))
+            # detailvenster van de app (0.4.22): wittint of kleur, telkens precies één veld naast entity_id
+            uit.append(_regel("light", "turn_on", entity_id=("is", e), color_temp_kelvin=("heel", 1000, 12000)))
+            uit.append(_regel("light", "turn_on", entity_id=("is", e), rgb_color=("rij", 3, 0, 255)))
     elif soort == "klimaat":
-        if not plat:  # plus en min staan niet op een platte tegel
-            uit.append(_regel("climate", "set_temperature", entity_id=("is", e), temperature=("getal", None, None)))
+        # kaart: plus en min (niet op een platte tegel); detailvenster van de app (0.4.22): ook bij plat
+        uit.append(_regel("climate", "set_temperature", entity_id=("is", e), temperature=("getal", None, None)))
     elif soort == "media":
         ids = ("een_van", tuple([e] + c["spelers"]))
         diensten = ["media_play", "media_pause", "media_play_pause", "turn_on"]
-        if not plat and not eenvoudig:
+        if not eenvoudig:  # kaart: niet plat; detailvenster (0.4.22): ook plat
             diensten += ["media_previous_track", "media_next_track"]
-        if not plat:
+        if not (plat and eenvoudig):  # kaart: niet plat; detailvenster (0.4.22): ook plat, maar niet plat én eenvoudig
             diensten += ["volume_up", "volume_down"]
         uit += [_regel("media_player", n, entity_id=ids) for n in diensten]
-        if not (plat and eenvoudig):  # vegen (niet eenvoudig) of zachter/harder (niet plat)
+        if not (plat and eenvoudig):  # vegen (niet eenvoudig) of zachter/harder (niet plat), of het detailvenster
             uit.append(_regel("media_player", "volume_set", entity_id=ids, volume_level=("getal", 0, 1)))
+        if not eenvoudig:  # detailvenster van de app (0.4.22): bron kiezen
+            uit.append(_regel("media_player", "select_source", entity_id=ids, source=("tekst", 1, 100)))
     elif soort == "robot":
         uit += [_regel("vacuum", n, entity_id=("is", e)) for n in ("start", "pause", "return_to_base")]
     elif soort == "sfeer":
@@ -237,6 +271,14 @@ def _past(regel: tuple, domein: str, dienst: str, data: dict) -> bool:
             return False
         if soort == "getal" and not _getal(v, *arg):
             return False
+        if soort == "heel" and not _heel(v, *arg):
+            return False
+        if soort == "rij" and not _rij(v, *arg):
+            return False
+        if soort == "tekst" and not _tekst(v, *arg):
+            return False
+        if soort not in ("is", "een_van", "getal", "heel", "rij", "tekst"):  # onbekende controle: dicht
+            return False
     return True
 
 
@@ -255,6 +297,36 @@ def toegestaan(tegels: list[dict], domein: str, dienst: str, data: dict) -> dict
         return None
 
 
+def hoes_spelers(tegels: list[dict]) -> frozenset:
+    """De spelers (media_player.*) op de mediategels in deze lijst: entity en spelers. Rommel: leeg."""
+    uit = set()
+    for t in tegels if isinstance(tegels, list) else []:
+        try:
+            c = _instellingen(t)
+        except Exception:
+            continue
+        if c is not None and c["soort"] == "media":
+            uit.update(s for s in [c["entity"]] + c["spelers"] if SPELER.fullmatch(s))
+    return frozenset(uit)
+
+
+def agendas(tegels: list[dict]) -> frozenset:
+    """De agenda's (calendar.*) op de agendategels in deze lijst, zoals de kaart ze laadt: agendas, anders [entity];
+    1 tot 6, allemaal calendar.*. Anders laadt de kaart de tegel niet en levert hij hier niets. Rommel: leeg."""
+    uit = set()
+    for t in tegels if isinstance(tegels, list) else []:
+        try:
+            c = _instellingen(t)
+        except Exception:
+            continue
+        if c is None or c["soort"] != "agenda":
+            continue
+        ag = c.get("agendas") if _waar(c.get("agendas")) else ([c["entity"]] if _waar(c.get("entity")) else [])
+        if isinstance(ag, list) and 1 <= len(ag) <= 6 and all(isinstance(a, str) and AGENDA.fullmatch(a) for a in ag):
+            uit.update(ag)
+    return frozenset(uit)
+
+
 def vingerafdruk(tegels: list[dict]) -> str:
     """sha256 (hex) over de lijst, onafhankelijk van sleutelvolgorde (json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False))."""
     tekst = json.dumps(tegels, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -262,10 +334,11 @@ def vingerafdruk(tegels: list[dict]) -> str:
 
 
 def acties(tegel: dict) -> list[tuple[str, str, dict]]:
-    """Elke aanroep die deze tegel kan doen, voor de risicokeuring: (domein, dienst, data). Velden met een vrij getal
-    (helderheid, volume, temperatuur) staan er niet in; bij een keuze (spelers) staat elke keuze er apart in."""
+    """Elke aanroep die deze tegel kan doen, voor de risicokeuring: (domein, dienst, data). Velden met een vrije waarde
+    (helderheid, wittint, kleur, volume, temperatuur, bron) staan er niet in; bij een keuze (spelers) staat elke keuze
+    er apart in. Elke aanroep één keer (light.turn_on {entity_id} komt bijvoorbeeld uit drie regels)."""
     try:
-        uit = []
+        uit, gezien = [], set()
         for d, n, velden in _regels(tegel):
             reeks = [{}]
             for k, (soort, *arg) in velden.items():
@@ -273,7 +346,11 @@ def acties(tegel: dict) -> list[tuple[str, str, dict]]:
                     reeks = [{**x, k: arg[0]} for x in reeks]
                 elif soort == "een_van":
                     reeks = [{**x, k: v} for x in reeks for v in arg[0][:MAX_SPELERS_KNOP]]
-            uit += [(d, n, x) for x in reeks]
+            for x in reeks:
+                sleutel = json.dumps([d, n, x], sort_keys=True)  # true en 1 blijven verschillend
+                if sleutel not in gezien:
+                    gezien.add(sleutel)
+                    uit.append((d, n, x))
         return uit
     except Exception:
         return []

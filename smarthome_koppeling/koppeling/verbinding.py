@@ -190,6 +190,12 @@ class Koppeling:
             if data:
                 raise grens.Ongeldig("thuis_stand heeft geen data")
             return thuis.stand_vol(o)
+        # Lezen voor het detailvenster van de app (0.4.22): alleen wat op een aanvaarde tegel staat (thuis.py).
+        # Geen schrijfsoort; de log hieronder noemt alleen soort, duur en ok/fout, nooit afspraken of plaatjes.
+        if soort == "thuis_plaatje":
+            return thuis.plaatje(h, o, data)
+        if soort == "thuis_agenda":
+            return thuis.agenda(h, o, data)
         if soort == "status":
             return {"versie": VERSIE, "protocol": PROTOCOL, "grenzen": i.grenzen(), "rechten": self.rechten.voor_portaal(),
                     "kaart": self._kaart_stand(), "thuis": thuis.stand(o), "scherm": self.scherm.stand(),
@@ -372,6 +378,12 @@ class Koppeling:
             self.rechten.zet_technisch(ha_gebruikers_lijst(users))
         except HaFout:
             pass
+        try:  # Thuis-scherm gekeurd met oudere regels (vóór 0.4.22)? Dan nu opnieuw, vóór hallo (thuis.bij_regels)
+            await asyncio.to_thread(thuis.bij_regels, self.ha, self.inst, self.opslag)
+        except HaFout:
+            log.warning("thuis: opnieuw keuren met de nieuwe regels lukt nu niet (HA niet bereikbaar); volgt bij de eerste tik")
+        except Exception:  # noqa: BLE001 - mag de start nooit tegenhouden
+            log.exception("thuis: opnieuw keuren met de nieuwe regels mislukt")
         herstel = await asyncio.to_thread(voorstel.herstel_onderbroken, self.ha, self.inst, self.opslag)
         bewaker = asyncio.create_task(self._minimum_lus())  # draait los van de verbinding met het portaal
         self.taken.add(bewaker)

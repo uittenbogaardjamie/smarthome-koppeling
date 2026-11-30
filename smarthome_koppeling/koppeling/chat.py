@@ -43,7 +43,7 @@ LOKAAL = {
 GETUNNELD = {"/": "text/html; charset=utf-8", "/portaal.js": "text/javascript; charset=utf-8",
              "/portaal.css": "text/css; charset=utf-8"}
 API_PADEN = re.compile(r"^/api/(ik|gesprek|vraag|huis|huis/tegel|huis/groep|huis/volgorde|voorstellen|voorstel|voorstel/icoon|kastje|instellingen|gezin|"
-                       r"gewoonte|iconen|voortgang|verbruik|kledingkast(/(persoon|stuk|wijzig|weg|gedragen|beeld|paspop|voorstel|snel|pas))?)$")
+                       r"gewoonte|iconen|voortgang|verbruik|dashboard/(lijst|indeling|tegelkeus|meldingen|opslaan)|kledingkast(/(persoon|stuk|wijzig|weg|gedragen|beeld|paspop|voorstel|snel|pas))?)$")
 # Alleen deze mogen een foto meesturen (kledingkast: kledingstuk of paspop); de rest blijft klein.
 FOTO_PADEN = {"/api/kledingkast/stuk", "/api/kledingkast/paspop"}
 INGRESS_IP = "172.30.32.2"

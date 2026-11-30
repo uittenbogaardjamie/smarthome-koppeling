@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.4.22
+
+- Voorbereiding op het detailvenster in de app (lang op een tegel drukken). Voor een tegel die op je Thuis-scherm staat mag de app nu ook: een lamp een kleur of wittint geven, de temperatuur instellen op een kleine (platte) thermostaattegel, en bij muziek een bron kiezen, naar het vorige of volgende nummer gaan en zachter of harder zetten, ook op een kleine tegel. Bij de eenvoudige tegels (ouderenmodus) blijft het zoals het was. Je grenzen voor de temperatuur blijven gelden.
+- De app kan de hoes laten zien van wat er op een speler van je Thuis-scherm speelt, en de afspraken van een agenda die op je Thuis-scherm staat. Het kastje controleert zelf dat die speler of agenda op het scherm staat. Van een afspraak gaan alleen de titel en het begin mee, niet de beschrijving, plaats of wie er komt. Camerabeelden gaan nooit via het portaal.
+- Stond er op je Thuis-scherm een kleine thermostaattegel, dan keurt het kastje je tegels na deze update één keer opnieuw. Staat de add-on op "maximaal laag risico", dan zie je die tegel nog wel, maar kun je hem in de app niet bedienen (een temperatuur instellen is "midden").
+- Het scherm in Home Assistant (Jouw slimme huis) mag de dashboardbouwer van het portaal gebruiken: dashboards bekijken, tegels kiezen en een aanpassing opslaan. Opslaan loopt via de gewone weg: het kastje controleert de aanpassing en maakt een backup.
+
 ## 0.4.21
 
 - Een lampgroep opheffen (een lamp naar Ontkoppel slepen, of de laatste lamp eruit) kan nu ook bij een groep die je ooit een andere naam hebt gegeven. Eerder weigerde het kastje dat ("deze groep heeft in Home Assistant een ander id dan zijn naam"). Draai je het terug, dan komt de groep precies zo terug als hij was: hetzelfde id (dus je dashboards en automatiseringen blijven kloppen), dezelfde naam, hetzelfde icoon, dezelfde kamer en dezelfde lampen.

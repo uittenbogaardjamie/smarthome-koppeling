@@ -43,6 +43,12 @@ tegel dat doet), de thermostaat binnen jouw grenzen, muziek, een
 sfeer, de robotstofzuiger, een knop of een hulpschakelaar zoals de nachtstand ("Apparaten bedienen" moet aan staan).
 Wat niet als tegel op het scherm staat, kan het portaal zo niet laten doen. Elke tik komt in het logboek ("via Thuis").
 
+Houd je in de app een tegel vast, dan opent een groter venster. Daarin kan wat meer: een lamp een kleur of wittint
+geven, de temperatuur ook op een kleine thermostaattegel, en bij muziek een bron kiezen, vorige/volgende en
+zachter/harder. Bij de eenvoudige tegels (ouderenmodus) niet. Het venster laat ook de hoes zien van wat er speelt, en de
+afspraken van een agenda op je scherm. Dat leest de add-on alleen voor spelers en agenda's die op een goedgekeurde tegel
+staan; van een afspraak gaan alleen de titel en het begin mee. Een camerabeeld gaat nooit via het portaal.
+
 Een knop die een script start dat je zelf in Home Assistant hebt gemaakt (bijv. "Naar bed"), komt er niet zomaar op:
 de add-on weet niet wat er in dat script staat. Een beheerder kan zo'n script per stuk toestaan in **Rechten**, onder
 "Eigen scripts op het Thuis-scherm". Zet daar alleen aan wat iedereen met de app mag starten. Met zo'n knop kan de app

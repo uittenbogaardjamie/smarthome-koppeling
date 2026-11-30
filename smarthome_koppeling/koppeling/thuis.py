@@ -15,14 +15,27 @@ een tegel alleen om zulke scripts, dan zegt het geweigerd-item welke (`scripts`)
 Na een wijziging daar keurt het kastje de bewaarde lijst opnieuw (`herkeur`); de tik kijkt bovendien zelf of het
 script nu nog toegestaan is (intrekken werkt meteen). Lezen: `thuis_stand` (verbinding.py).
 
+Detailvenster van de app (0.4.22): een paar aanroepen meer per tegel (tegelacties.py) en twee leesverzoeken, met dezelfde
+regel als bedienen: alleen wat op een aanvaarde tegel staat, en het kastje controleert dat zelf.
+- `thuis_plaatje` {"entity"}: de hoes van een speler op een mediategel, alleen via /api/media_player_proxy/ van precies
+  die speler (nooit een extern adres, nooit een camera), jpeg/png/webp/gif tot MAX_PLAATJE.
+- `thuis_agenda` {"agenda", "start", "eind"}: afspraken van een agenda op een agendategel, hooguit 32 dagen en
+  MAX_AFSPRAKEN, met alleen wat de kaart toont (summary en start; geen beschrijving, plaats of deelnemers).
+Kwamen er aanroepen bij (tegelacties.REGELS), dan keurt het kastje een lijst van oudere regels opnieuw vóór de eerste tik
+(`bij_regels`), zodat een tegel die vroeger "laag" was niet stil meer mag dan max_risico toestaat.
+
 Wat een gehackt portaal hiermee kan: alleen aanvaarde tegels laten doen wat ze doen. Een nieuwe lijst gaat door dezelfde
 keuring, vraagt het recht bouwen, en niets boven max_risico (en nooit "hoog") komt erdoor. Een eigen script starten kan
 alleen als een beheerder dat in huis toestond; zetten kan het portaal dat niet.
 """
 from __future__ import annotations
 
+import base64
 import json
+import re
 import time
+import urllib.parse
+from datetime import datetime, timedelta
 
 from . import tegelacties, voorstel
 from .grens import (MAX_DOELEN, SCHRIJF_SLOT, Geweigerd, Huis, Ongeldig, controleer_bedien_doelen,
@@ -36,6 +49,25 @@ MAX_TEGELS = 400
 MAX_TEGEL_TEKST = 10000  # tekens JSON per tegel; een echte tegel is een paar honderd
 BEDIEN_DOMEINEN = ("light", "switch", "climate")  # gaan door dezelfde controles als grens.bedien
 BREED = ("area_id", "device_id", "floor_id", "label_id")
+# Lezen (0.4.22). Een plaatje gaat als base64 in één antwoord: 400 kB wordt ± 550 kB tekst, ruim binnen de grens per
+# bericht (add-on 32 MB, portaal standaard 16 MB).
+MAX_PLAATJE = 400 * 1024
+PLAATJE_SOORTEN = ("image/jpeg", "image/png", "image/webp", "image/gif")
+MAX_DAGEN = 32
+MAX_AFSPRAKEN = 100
+MAX_AFSPRAAK_TEKST = 200
+
+
+class GeenPlaatje(Geweigerd):
+    code = "geen_plaatje"
+
+
+class TeGroot(Geweigerd):
+    code = "te_groot"
+
+
+class VerkeerdeSoort(Geweigerd):
+    code = "verkeerde_soort"
 
 
 # ---------------------------------------------------------------- lamp, stekker, thermostaat (zelfde regels bij keuren en tikken)
@@ -188,7 +220,7 @@ def indeling(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
             aanvaard, geweigerd = _keur_lijst(voorstel.Context(ha, inst, opslag), tegels)
             # tegels: de hele lijst zoals ontvangen, zodat herkeur() na een rechtenwijziging opnieuw kan keuren.
             opslag.bewaar_thuis({"vingerafdruk": vinger, "tegels": tegels, "aanvaard": aanvaard,
-                                 "geweigerd": geweigerd, "tijd": time.time()})
+                                 "geweigerd": geweigerd, "tijd": time.time(), "regels": tegelacties.REGELS})
             opslag.journaal("thuis_indeling", "thuis", oud_kort,
                             {"vingerafdruk": vinger, "aanvaard": len(aanvaard), "geweigerd": len(geweigerd)}, True)
             uit = {"vingerafdruk": vinger, "aanvaard": len(aanvaard), "geweigerd": geweigerd}
@@ -218,7 +250,7 @@ def stand_vol(opslag: Opslag) -> dict:
     return {"vingerafdruk": _vinger(t), "aanvaard": len(t["aanvaard"]), "geweigerd": t.get("geweigerd") or []}
 
 
-def herkeur(ha: Ha, inst: Instellingen, opslag: Opslag) -> dict | None:
+def herkeur(ha: Ha, inst: Instellingen, opslag: Opslag, waarom: str = "na een wijziging in Rechten") -> dict | None:
     """Na een wijziging op het Rechten-scherm: de bewaarde lijst opnieuw keuren met de rechten van nu. Geen recht
     bouwen en geen eis_schrijven: er komt geen nieuwe lijst, het kastje past alleen zijn eigen oordeel aan.
     None als er geen bewaarde lijst is."""
@@ -229,14 +261,35 @@ def herkeur(ha: Ha, inst: Instellingen, opslag: Opslag) -> dict | None:
         aanvaard, geweigerd = _keur_lijst(voorstel.Context(ha, inst, opslag), t["tegels"])
         oud_g = t.get("geweigerd") or []
         anders = aanvaard != t["aanvaard"] or geweigerd != oud_g
+        if anders or t.get("regels") != tegelacties.REGELS:
+            opslag.bewaar_thuis({**t, "aanvaard": aanvaard, "geweigerd": geweigerd, "tijd": time.time(),
+                                 "regels": tegelacties.REGELS})
         if anders:
-            opslag.bewaar_thuis({**t, "aanvaard": aanvaard, "geweigerd": geweigerd, "tijd": time.time()})
             opslag.journaal("thuis_herkeur", "thuis", {"aanvaard": len(t["aanvaard"]), "geweigerd": len(oud_g)},
                             {"aanvaard": len(aanvaard), "geweigerd": len(geweigerd)}, True, wie="kastje")
     if anders:
-        ha.logboek(f"Thuis-scherm opnieuw gekeurd na een wijziging in Rechten: {len(aanvaard)} tegels, "
+        ha.logboek(f"Thuis-scherm opnieuw gekeurd {waarom}: {len(aanvaard)} tegels, "
                    f"{len(geweigerd)} geweigerd")
     return {"vingerafdruk": t.get("vingerafdruk"), "aanvaard": len(aanvaard), "geweigerd": geweigerd}
+
+
+def bij_regels(ha: Ha, inst: Instellingen, opslag: Opslag) -> dict | None:
+    """Is thuis.json gekeurd met oudere regels (tegelacties.REGELS, bijv. van vóór 0.4.22), dan nu opnieuw keuren: een
+    tegel kan er sinds die versie meer aanroepen bij hebben gekregen (een platte thermostaattegel nu ook de temperatuur),
+    en die moeten door de keuring vóór ze werken. Bij de start van de add-on en vóór elke tik; daarna kost het niets.
+    Geeft de bewaarde lijst (zoals nu) terug. HaFout gaat door: zonder HA geen nieuwe keuring en dus ook geen tik."""
+    t = opslag.thuis()
+    if not t or t.get("regels") == tegelacties.REGELS:
+        return t
+    if isinstance(t.get("tegels"), list) and t["tegels"]:
+        herkeur(ha, inst, opslag, waarom="na een update van de add-on")
+    else:  # oud thuis.json zonder de hele lijst (0.4.16/0.4.17): alleen de al aanvaarde tegels opnieuw keuren
+        with SCHRIJF_SLOT:
+            t = opslag.thuis()
+            if t and t.get("regels") != tegelacties.REGELS:
+                aanvaard, _ = _keur_lijst(voorstel.Context(ha, inst, opslag), t["aanvaard"])
+                opslag.bewaar_thuis({**t, "aanvaard": aanvaard, "tijd": time.time(), "regels": tegelacties.REGELS})
+    return opslag.thuis()
 
 
 def _naam(k) -> str:
@@ -291,7 +344,7 @@ def tegel(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     sd = {} if sd is None else sd
     if not isinstance(dom, str) or not isinstance(dienst, str) or not isinstance(sd, dict):
         raise Ongeldig("domain en service zijn tekst, service_data een object")
-    t = opslag.thuis()
+    t = bij_regels(ha, inst, opslag)
     if tegelacties.toegestaan(t["aanvaard"] if t else [], dom, dienst, sd) is None:
         raise Geweigerd("dat staat niet op het Thuis-scherm van dit huis")
     reden = nooit_via_tegel(dom, dienst, sd)
@@ -353,3 +406,116 @@ def tegel(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
         opslag.journaal("tegel", ",".join(ids) or f"{dom}.{dienst}", oud, nieuw, True)
     ha.logboek(f"{dom}.{dienst}" + (f" op {', '.join(ids)}" if ids else "") + " (via Thuis)")
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- lezen voor het detailvenster (0.4.22)
+def _aanvaard(opslag: Opslag) -> list:
+    t = opslag.thuis()
+    return t["aanvaard"] if t else []
+
+
+def _proxy_pad(url, speler: str) -> tuple[str, str] | None:
+    """(pad, query) als url een pad binnen HA is naar /api/media_player_proxy/ van precies deze speler; anders None.
+    Geen schema of host (dus geen extern adres, ook niet //host), geen .., %, backslash, @ of #, en een eenvoudige query."""
+    if not isinstance(url, str) or not url or len(url) > 500 or any(x in url for x in ("..", "%", "\\", "@", "#")):
+        return None
+    p = urllib.parse.urlsplit(url)
+    if p.scheme or p.netloc or p.fragment or p.path != f"/api/media_player_proxy/{speler}":
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_.=&-]{0,300}", p.query):
+        return None
+    return p.path, p.query
+
+
+def _past_bij_soort(soort: str, b: bytes) -> bool:
+    """Is de inhoud echt het plaatje dat het content-type zegt? (geen html of script met een plaatjeslabel)"""
+    if soort == "image/jpeg":
+        return b[:3] == b"\xff\xd8\xff"
+    if soort == "image/png":
+        return b[:8] == b"\x89PNG\r\n\x1a\n"
+    if soort == "image/gif":
+        return b[:6] in (b"GIF87a", b"GIF89a")
+    if soort == "image/webp":
+        return b[:4] == b"RIFF" and b[8:12] == b"WEBP"
+    return False
+
+
+def plaatje(ha: Ha, opslag: Opslag, data: dict) -> dict:
+    """Leesverzoek thuis_plaatje {"entity": "media_player.x"} -> {"soort": content-type, "inhoud": base64}."""
+    e = data.get("entity")
+    if set(data) != {"entity"} or not isinstance(e, str):
+        raise Ongeldig('data is {"entity": "media_player.…"}')
+    if not tegelacties.SPELER.fullmatch(e):
+        raise Geweigerd("alleen de hoes van een speler (media_player.*); nooit een camera")
+    if e not in tegelacties.hoes_spelers(_aanvaard(opslag)):
+        raise Geweigerd("die speler staat niet op het Thuis-scherm van dit huis")
+    st = ha.rest("GET", f"/api/states/{e}")
+    a = (st.get("attributes") if isinstance(st, dict) else None) or {}
+    kandidaten = [x for x in (a.get("entity_picture"), a.get("entity_picture_local")) if isinstance(x, str) and x]
+    if not kandidaten:
+        raise GeenPlaatje("er is nu geen plaatje bij deze speler")
+    # entity_picture is de proxy van HA, of (als het plaatje van buiten komt) een extern adres; dan staat de proxy in
+    # entity_picture_local. Het kastje haalt alleen de proxy op, nooit het externe adres.
+    pad = next((p for p in (_proxy_pad(x, e) for x in kandidaten) if p), None)
+    if pad is None:
+        raise Geweigerd("het plaatje staat niet in Home Assistant zelf; alleen /api/media_player_proxy/ van deze speler")
+    uit = ha.plaatje(pad[0], pad[1], MAX_PLAATJE)
+    if uit is None:
+        raise GeenPlaatje("Home Assistant heeft nu geen plaatje bij deze speler")
+    soort, inhoud = uit
+    if len(inhoud) > MAX_PLAATJE:
+        raise TeGroot(f"het plaatje is groter dan {MAX_PLAATJE // 1024} kB")
+    if not inhoud:
+        raise GeenPlaatje("Home Assistant gaf een leeg plaatje")
+    if soort not in PLAATJE_SOORTEN or not _past_bij_soort(soort, inhoud):
+        raise VerkeerdeSoort("alleen jpeg, png, webp of gif")
+    return {"soort": soort, "inhoud": base64.b64encode(inhoud).decode("ascii")}
+
+
+def _tijd(v, naam: str) -> datetime:
+    """ISO-tijd met tijdzone (zoals toISOString in de kaart: ...Z)."""
+    if not isinstance(v, str) or not 10 <= len(v) <= 40:
+        raise Ongeldig(f"{naam} is een ISO-tijd met tijdzone, bijv. 2026-11-30T23:00:00Z")
+    try:
+        t = datetime.fromisoformat(v[:-1] + "+00:00" if v.endswith(("Z", "z")) else v)
+    except ValueError:
+        raise Ongeldig(f"{naam} is geen geldige ISO-tijd") from None
+    if t.tzinfo is None or t.utcoffset() is None:
+        raise Ongeldig(f"{naam} heeft geen tijdzone")
+    return t
+
+
+def _afspraak_start(s) -> str | None:
+    """Zoals de kaart: start is een tekst, of {dateTime} of {date}."""
+    if isinstance(s, dict):
+        s = s.get("dateTime") or s.get("date")
+    return s if isinstance(s, str) and 1 <= len(s) <= 40 else None
+
+
+def agenda(ha: Ha, opslag: Opslag, data: dict) -> dict:
+    """Leesverzoek thuis_agenda {"agenda", "start", "eind"} -> {"afspraken": [{"summary", "start"}], "afgekapt"}."""
+    if set(data) != {"agenda", "start", "eind"} or not isinstance(data.get("agenda"), str):
+        raise Ongeldig('data is {"agenda": "calendar.…", "start": "<ISO-tijd>", "eind": "<ISO-tijd>"}')
+    ag = data["agenda"]
+    if not tegelacties.AGENDA.fullmatch(ag):
+        raise Geweigerd("alleen een agenda (calendar.*)")
+    if ag not in tegelacties.agendas(_aanvaard(opslag)):
+        raise Geweigerd("die agenda staat niet op het Thuis-scherm van dit huis")
+    van, tot = _tijd(data["start"], "start"), _tijd(data["eind"], "eind")
+    if tot <= van:
+        raise Ongeldig("eind moet na start liggen")
+    if tot - van > timedelta(days=MAX_DAGEN):
+        raise Ongeldig(f"hooguit {MAX_DAGEN} dagen tegelijk")
+    lijst = ha.rest("GET", f"/api/calendars/{ag}", params={"start": van.isoformat(), "end": tot.isoformat()})
+    if lijst is None:
+        raise Ongeldig(f"{ag} bestaat niet (meer) in Home Assistant")
+    if not isinstance(lijst, list):
+        raise HaFout("Home Assistant gaf geen lijst met afspraken")
+    uit = []
+    for x in lijst:
+        s = _afspraak_start(x.get("start")) if isinstance(x, dict) else None
+        if s is None:
+            continue
+        wat = x.get("summary")
+        uit.append({"summary": (wat if isinstance(wat, str) else "")[:MAX_AFSPRAAK_TEKST], "start": s})
+    return {"afspraken": uit[:MAX_AFSPRAKEN], "afgekapt": len(uit) > MAX_AFSPRAKEN}

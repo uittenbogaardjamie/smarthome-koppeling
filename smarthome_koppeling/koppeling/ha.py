@@ -30,6 +30,11 @@ FLOW_SOORTEN = frozenset({"group", "switch_as_x"})
 REST_OPTIES = "/api/config/config_entries/options/flow"
 REST_OPTIES_STAP = re.compile(r"^/api/config/config_entries/options/flow/([0-9A-Za-z]{20,40})$")
 ENTRY_ID = re.compile(r"^[0-9A-Za-z]{20,40}$")
+# Thuis-scherm lezen (0.4.22, alleen via thuis.py, ná de controle "staat op een aanvaarde tegel"): afspraken van één
+# agenda, en de hoes van één speler via de eigen proxy van HA. Nooit camera_proxy, nooit een ander adres.
+REST_AGENDA = re.compile(r"^/api/calendars/calendar\.[a-z0-9_]+$")
+PLAATJE_PAD = re.compile(r"^/api/media_player_proxy/media_player\.[a-z0-9_]+$")
+PLAATJE_QUERY = re.compile(r"^[A-Za-z0-9_.=&-]{0,300}$")
 
 WS_ALLE = frozenset({
     # lezen
@@ -89,6 +94,12 @@ def nooit_via_tegel(domein, dienst, data) -> str | None:
     return None
 
 
+class _GeenOmleiding(urllib.request.HTTPRedirectHandler):
+    """Een omleiding (3xx) wordt een HTTPError in plaats van een nieuw verzoek naar een ander adres."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class HaFout(Exception):
     code = "ha_fout"
 
@@ -111,6 +122,8 @@ class Ha:
     # ---------------- REST
     def rest(self, methode: str, pad: str, data=None, params: dict | None = None):
         if methode == "GET" and pad.startswith(REST_LEZEN) and "camera_proxy" not in pad:
+            pass
+        elif methode == "GET" and REST_AGENDA.match(pad):
             pass
         elif methode in ("GET", "POST", "DELETE") and REST_CONFIG.match(pad):
             pass
@@ -150,6 +163,27 @@ class Ha:
             except Exception:
                 pass
             raise HaFout(f"Home Assistant gaf fout {e.code}{': ' + melding if melding else ''}") from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise HaOnbereikbaar("Home Assistant is niet bereikbaar") from e
+
+    def plaatje(self, pad: str, query: str, max_bytes: int) -> tuple[str, bytes] | None:
+        """De hoes van een speler via de proxy van HA zelf (alleen voor thuis.plaatje). Geeft (content-type, bytes) met
+        hooguit max_bytes + 1 bytes (zodat de aanroeper "te groot" ziet), of None als HA geen plaatje heeft. Volgt geen
+        omleiding: het antwoord komt van HA zelf of niet."""
+        if not PLAATJE_PAD.match(pad) or not PLAATJE_QUERY.match(query) or "camera" in pad:
+            raise HaFout("route niet toegestaan in de add-on: plaatje buiten media_player_proxy")
+        url = self.inst.ha_basis + pad + (f"?{query}" if query else "")
+        req = urllib.request.Request(url, method="GET", headers={"Authorization": f"Bearer {self._tok()}"})
+        try:
+            with urllib.request.build_opener(_GeenOmleiding).open(req, timeout=20) as r:
+                soort = str(r.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                return soort, r.read(max_bytes + 1)
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                raise HaOnbereikbaar("token geweigerd door Home Assistant") from e
+            if e.code in (404, 500, 502, 503, 504):  # speler zonder hoes, of HA kon hem niet ophalen
+                return None
+            raise HaFout(f"Home Assistant gaf fout {e.code} bij het plaatje") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise HaOnbereikbaar("Home Assistant is niet bereikbaar") from e
 
