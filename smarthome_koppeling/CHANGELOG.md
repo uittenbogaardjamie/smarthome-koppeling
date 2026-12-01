@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.28
+
+- Facturen: **Logo weghalen** vraagt eerst of je het zeker weet. Eén verkeerde tik haalde je logo meteen weg.
+
 ## 0.4.27
 
 - Facturen ziet er een stuk mooier uit: een kleurband bovenaan, een gekleurde kop boven de regels, het totaal in een blok en de betaalgegevens netjes eronder.

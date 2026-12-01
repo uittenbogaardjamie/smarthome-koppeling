@@ -1164,6 +1164,9 @@ async function logoGekozen() {
 }
 
 async function logoWeg() {
+  const a = await vraag({ titel: 'Logo weghalen?', ja: 'Weghalen',
+    tekst: 'Nieuwe facturen krijgen dan geen logo meer. Oude facturen houden hun logo.' });
+  if (!a.ja) return;
   try {
     await api('DELETE', 'api/logo');
     meld('Logo weggehaald. Oude facturen houden hun logo.');
