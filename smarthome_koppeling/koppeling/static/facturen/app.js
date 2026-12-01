@@ -1,4 +1,4 @@
-// Facturen in de add-on (0.4.23). Eenvoudige eigen code, geen framework.
+// Facturen in de add-on (0.4.23, werkdagboek 0.4.24). Eenvoudige eigen code, geen framework.
 // Praat alleen met het kastje, over de websocket van de add-on (../../ws, dezelfde herkomst). De pdf is een gewone
 // GET op pdf/<id>. Alle adressen zijn relatief (geen pad dat met een schuine streep begint), zodat het achter de
 // ingress van Home Assistant werkt. Gegevens altijd met textContent op het scherm, nooit als losse html.
@@ -137,11 +137,13 @@ function vraag({ titel, tekst, ja, vink }) {
 }
 
 // ---------- navigatie ----------
-const TITELS = { nieuw: 'Nieuwe factuur', facturen: 'Facturen', klanten: 'Klanten', instellingen: 'Instellingen' };
+const TITELS = { dagboek: 'Dagboek', nieuw: 'Nieuwe factuur', facturen: 'Facturen', klanten: 'Klanten', instellingen: 'Instellingen' };
 
+// Zonder adres: het dagboek als er soorten werk zijn (wie het dagboek gebruikt, begint daar), anders Nieuwe factuur.
 function huidige() {
   const h = (location.hash || '').replace('#', '');
-  return TITELS[h] ? h : 'nieuw';
+  if (TITELS[h]) return h;
+  return staat.status && staat.status.dagboek ? 'dagboek' : 'nieuw';
 }
 
 async function toon() {
@@ -154,6 +156,7 @@ async function toon() {
   document.title = TITELS[naam] + ' – Facturen';
   window.scrollTo(0, 0);
   try {
+    if (naam === 'dagboek') await toonDagboek();
     if (naam === 'nieuw') await toonNieuw();
     if (naam === 'facturen') await toonFacturen();
     if (naam === 'klanten') await toonKlanten();
@@ -194,6 +197,7 @@ function gekozenKlant() {
 }
 
 function klantGekozen() {
+  if (staat.dagboek && String(staat.dagboek.klant_id) !== $('n-klant').value) losVanDagboek();
   const nieuw = $('n-klant').value === 'nieuw';
   $('n-nieuwe-klant').hidden = !nieuw;
   if (nieuw) {
@@ -235,6 +239,7 @@ function regelErbij(waarden) {
     t.querySelector('.r-omschrijving').value = waarden.omschrijving || '';
     t.querySelector('.r-aantal').value = waarden.aantal || '1';
     t.querySelector('.r-prijs').value = waarden.prijs || '';
+    if (waarden.tarief !== null && waarden.tarief !== undefined) t.querySelector('.r-tarief').value = String(waarden.tarief);
   }
   t.querySelector('.r-weg').addEventListener('click', () => {
     if ($('n-regels').children.length > 1) t.remove();
@@ -296,12 +301,29 @@ function toonTotalen(doos, t, regeling) {
 
 function factuurVerzoek() {
   const k = $('n-klant').value;
-  return {
+  const v = {
     klant_id: k && k !== 'nieuw' ? Number(k) : 0,
     datum: $('n-datum').value,
     regels: regelsUitScherm().filter((r) => r.omschrijving.trim() || r.prijs.trim()),
     ook_naar_klant: $('n-klantmail').checked && !$('n-klantmail').disabled,
   };
+  if (staat.dagboek && String(staat.dagboek.klant_id) === k) v.dagboek = staat.dagboek.ids;
+  return v;
+}
+
+// Factuur uit het dagboek: de dagen staan als regels klaar; na "Maak factuur" staan die dagen op deze factuur.
+function toonDagboekBand() {
+  const d = staat.dagboek;
+  $('n-uit-dagboek').hidden = !d;
+  if (!d) return;
+  const n = d.ids.length;
+  $('n-uit-dagboek-tekst').textContent = 'Uit je dagboek: ' + n + (n === 1 ? ' regel' : ' regels') + ' (' +
+    datumTekst(d.van) + (d.van === d.tot ? '' : ' t/m ' + datumTekst(d.tot)) + '). Je kunt de regels nog aanpassen. ';
+}
+
+function losVanDagboek() {
+  staat.dagboek = null;
+  toonDagboekBand();
 }
 
 function stapNieuw(stap) {
@@ -369,6 +391,10 @@ async function naarControle() {
   doos.appendChild(el('p', 'klein', v.ook_naar_klant
     ? 'Hij wordt gemaild naar jou en naar ' + (gekozenKlant() || {}).email + '.'
     : 'Hij wordt alleen naar jouw eigen mailadres gestuurd.'));
+  if (c.dagboek_aantal) {
+    doos.appendChild(el('p', 'klein', c.dagboek_aantal + (c.dagboek_aantal === 1 ? ' regel' : ' regels') +
+      ' uit je dagboek komen op deze factuur en staan daarna niet meer open.'));
+  }
   if (!staat.aanvraag) staat.aanvraag = nieuweAanvraag();
   stapNieuw('controle');
 }
@@ -384,6 +410,8 @@ async function maakFactuur() {
     v.aanvraag = staat.aanvraag;
     const uit = await api('POST', 'api/facturen', v);
     staat.aanvraag = null;
+    staat.dagboek = null;
+    toonDagboekBand();
     toonKlaar(uit.factuur, uit.mail);
   } catch (e) {
     meld(e.message, 'fout');
@@ -445,13 +473,16 @@ async function mailOpnieuw(f) {
   } catch (e) { meld(e.message, 'fout'); return null; }
 }
 
-async function startNieuw() {
+async function startNieuw(voorstel) {
   staat.aanvraag = null;
+  staat.dagboek = voorstel ? { klant_id: voorstel.klant_id, ids: voorstel.dagboek, van: voorstel.van, tot: voorstel.tot } : null;
   leeg($('n-regels'));
-  regelErbij();
+  if (voorstel) for (const r of voorstel.regels) regelErbij(r);
+  else regelErbij();
   $('n-datum').value = staat.status ? staat.status.vandaag : '';
-  $('n-klant').value = '';
+  $('n-klant').value = voorstel ? String(voorstel.klant_id) : '';
   klantGekozen();
+  toonDagboekBand();
   herbereken();
   stapNieuw('invullen');
 }
@@ -465,13 +496,265 @@ async function toonNieuw() {
   vulKlantKeuze();
   const kor = staat.inst.btw_regeling === 'kor';
   for (const v of document.querySelectorAll('#n-regels .r-tarief-veld')) v.hidden = kor;
-  if (!$('n-regels').children.length) await startNieuw();
+  if (staat.voorstel) {
+    const v = staat.voorstel;
+    staat.voorstel = null;
+    await startNieuw(v);
+  } else if (!$('n-regels').children.length) await startNieuw();
   else herbereken();
+  toonDagboekBand();
   if (staat.klaarNa) {
     const k = staat.klaarNa;
     staat.klaarNa = null;
     toonKlaar(k.f, k.mail);
   }
+}
+
+// ---------- werkdagboek (0.4.24) ----------
+// Elke dag opschrijven wat er gedaan is (soort werk + aantal); aan het eind van de week "Factuur maken" per klant.
+// Weghalen gaat met twee tikken (de knop vraagt "Zeker?"), zonder venster: dat werkt ook in de HA-app op de iPad.
+const LAATSTE_KLANT = 'facturen.dagboek.klant';
+
+function onthoud(sleutel, waarde) { try { localStorage.setItem(sleutel, waarde); } catch (e) { /* mag */ } }
+function herinner(sleutel) { try { return localStorage.getItem(sleutel); } catch (e) { return null; } }
+
+function zekerKnop(tekst, doe) {
+  const k = el('button', 'knop zacht klein-knop', tekst);
+  k.type = 'button';
+  let klok = null;
+  k.addEventListener('click', () => {
+    if (k.dataset.zeker) { clearTimeout(klok); doe(); return; }
+    k.dataset.zeker = '1';
+    k.textContent = 'Zeker?';
+    k.classList.add('gevaar');
+    klok = setTimeout(() => { delete k.dataset.zeker; k.textContent = tekst; k.classList.remove('gevaar'); }, 4000);
+  });
+  return k;
+}
+
+async function toonDagboek() {
+  staat.status = await api('GET', 'api/status');
+  staat.inst = await api('GET', 'api/instellingen');
+  $('d-niet-ingesteld').hidden = staat.status.ingesteld;
+  const [soorten, boek] = await Promise.all([api('GET', 'api/werksoorten'), api('GET', 'api/dagboek'), laadKlanten()]);
+  staat.soorten = soorten;
+  const zichtbaar = soorten.filter((w) => !w.verborgen);
+  const klanten = staat.klanten.filter((k) => !k.verborgen);
+  $('d-welkom').hidden = zichtbaar.length > 0;
+  $('d-geen-klant').hidden = zichtbaar.length === 0 || klanten.length > 0;
+  $('d-invullen').hidden = zichtbaar.length === 0 || klanten.length === 0;
+  if (!zichtbaar.length) $('d-soorten-beheer').open = true;
+  $('ws-tarief-veld').hidden = staat.inst.btw_regeling === 'kor';
+
+  // knoppen per soort werk; de vorige keuze blijft staan
+  const gekozen = staat.soortKeus && zichtbaar.some((w) => w.id === staat.soortKeus) ? staat.soortKeus : (zichtbaar[0] || {}).id;
+  staat.soortKeus = gekozen;
+  const s = $('d-soorten');
+  leeg(s);
+  for (const w of zichtbaar) {
+    const b = el('button', 'd-soort');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', w.id === gekozen ? 'true' : 'false');
+    b.appendChild(el('strong', null, w.naam));
+    b.appendChild(el('span', null, w.prijs_tekst + ' per stuk'));
+    b.addEventListener('click', () => {
+      staat.soortKeus = w.id;
+      for (const x of s.children) x.setAttribute('aria-checked', x === b ? 'true' : 'false');
+      dagBedrag();
+    });
+    s.appendChild(b);
+  }
+
+  // voor wie: alleen laten kiezen als er meer dan één klant is
+  const ks = $('d-klant');
+  const vorige = ks.value || herinner(LAATSTE_KLANT) || '';
+  leeg(ks);
+  for (const k of klanten) {
+    const o = el('option', null, k.naam + (k.plaats ? ' (' + k.plaats + ')' : ''));
+    o.value = String(k.id);
+    ks.appendChild(o);
+  }
+  if ([...ks.options].some((o) => o.value === vorige)) ks.value = vorige;
+  $('d-klant-veld').hidden = klanten.length <= 1;
+  if (!staat.datumZelf || !$('d-datum').value) $('d-datum').value = boek.vandaag;  // blijft de iPad dagen open: vandaag
+  dagBedrag();
+
+  toonOpen(boek.open);
+  toonOud(boek.gefactureerd);
+  toonSoortenLijst();
+}
+
+function dagAantal() {
+  const t = $('d-aantal').value.replace(/\s/g, '').replace(',', '.');
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+
+function dagBedrag() {
+  const w = (staat.soorten || []).find((x) => x.id === staat.soortKeus);
+  const n = dagAantal();
+  if (!w || !(n > 0)) { $('d-bedrag').textContent = ''; return; }
+  const centen = Math.round(n * Math.round(Number(w.prijs_kaal.replace(/\./g, '').replace(',', '.')) * 100));
+  $('d-bedrag').textContent = String(n).replace('.', ',') + ' × ' + w.prijs_tekst + ' = ' + euroTekst(centen) + ' (zonder btw)';
+}
+
+function euroTekst(centen) {
+  const e = Math.floor(Math.abs(centen) / 100);
+  const c = Math.abs(centen) % 100;
+  return '€ ' + (centen < 0 ? '-' : '') + String(e).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + String(c).padStart(2, '0');
+}
+
+function telAantal(stap) {
+  const n = dagAantal();
+  const nieuw = Math.max(1, Math.round(((n > 0 ? n : 0) + stap) * 1000) / 1000);
+  $('d-aantal').value = String(nieuw).replace('.', ',');
+  dagBedrag();
+}
+
+async function dagBewaren() {
+  if (staat.bezig) return;
+  const klant = $('d-klant').value;
+  if (!staat.soortKeus) { meld('Kies wat je gedaan hebt.', 'fout'); return; }
+  if (!klant) { meld('Kies voor wie.', 'fout'); return; }
+  staat.bezig = true;
+  const knop = $('d-bewaar');
+  knop.disabled = true;
+  try {
+    const r = await api('POST', 'api/dagboek', {
+      datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: staat.soortKeus,
+      aantal: $('d-aantal').value, notitie: $('d-notitie').value,
+    });
+    onthoud(LAATSTE_KLANT, klant);
+    meld('Opgeschreven: ' + r.dag_tekst + ', ' + r.aantal_tekst + ' × ' + r.omschrijving + '.');
+    $('d-aantal').value = '1';
+    $('d-notitie').value = '';
+    await toonDagboek();
+  } catch (e) {
+    meld(e.message, 'fout');
+  } finally {
+    staat.bezig = false;
+    knop.disabled = false;
+  }
+}
+
+// Wat nog niet op een factuur staat, per klant, met onderaan de knop om er een factuur van te maken.
+function toonOpen(open) {
+  const doos = $('d-open');
+  leeg(doos);
+  const perKlant = new Map();
+  for (const r of open) {
+    if (!perKlant.has(r.klant_id)) perKlant.set(r.klant_id, []);
+    perKlant.get(r.klant_id).push(r);
+  }
+  for (const [klantId, rijen] of perKlant) {
+    const kaart = el('div', 'kaart');
+    kaart.appendChild(el('h2', null, perKlant.size > 1 ? 'Nog niet gefactureerd: ' + rijen[0].klant_naam : 'Nog niet gefactureerd'));
+    const ul = el('ul', 'lijst dagen');
+    let totaal = 0;
+    for (const r of rijen) {
+      totaal += r.bedrag;
+      const li = el('li', 'dag');
+      const links = el('div', 'dag-tekst');
+      links.appendChild(el('strong', null, r.dag_tekst));
+      links.appendChild(el('span', null, r.aantal_tekst + ' × ' + r.omschrijving + (r.notitie ? ' (' + r.notitie + ')' : '')));
+      li.appendChild(links);
+      li.appendChild(el('span', 'dag-bedrag', r.bedrag_tekst));
+      li.appendChild(zekerKnop('Weg', async () => {
+        try { await api('DELETE', 'api/dagboek/' + r.id); meld('Weggehaald.'); await toonDagboek(); } catch (e) { meld(e.message, 'fout'); }
+      }));
+      ul.appendChild(li);
+    }
+    kaart.appendChild(ul);
+    const tot = el('div', 'totaalrij eind');
+    tot.appendChild(el('span', null, 'Samen (zonder btw)'));
+    tot.appendChild(el('span', 'bedrag', euroTekst(totaal)));
+    kaart.appendChild(tot);
+    const knoppen = el('div', 'knoppen');
+    const maak = el('button', 'knop groot', 'Factuur maken');
+    maak.type = 'button';
+    maak.addEventListener('click', () => factuurUitDagboek(klantId));
+    knoppen.appendChild(maak);
+    kaart.appendChild(knoppen);
+    doos.appendChild(kaart);
+  }
+}
+
+function toonOud(rijen) {
+  $('d-oud').hidden = rijen.length === 0;
+  const ul = $('d-oud-lijst');
+  leeg(ul);
+  for (const r of rijen) {
+    const li = el('li', 'dag');
+    const links = el('div', 'dag-tekst');
+    links.appendChild(el('strong', null, r.dag_tekst));
+    links.appendChild(el('span', null, r.aantal_tekst + ' × ' + r.omschrijving + ' · ' + r.klant_naam));
+    li.appendChild(links);
+    li.appendChild(el('span', 'label', r.factuur_nummer));
+    ul.appendChild(li);
+  }
+}
+
+async function factuurUitDagboek(klantId) {
+  if (!staat.status.ingesteld) { location.hash = '#instellingen'; return; }
+  try {
+    staat.voorstel = await api('POST', 'api/dagboek/voorstel', { klant_id: klantId });
+  } catch (e) { meld(e.message, 'fout'); return; }
+  if (huidige() === 'nieuw') await toon(); else location.hash = '#nieuw';
+}
+
+// ----- soorten werk
+function toonSoortenLijst() {
+  const ul = $('ws-lijst');
+  leeg(ul);
+  for (const w of staat.soorten || []) {
+    const li = el('li', 'kaart klant');
+    const k = el('button', 'klantknop');
+    k.type = 'button';
+    k.appendChild(el('strong', null, w.naam));
+    k.appendChild(el('span', 'klein', w.prijs_tekst + ' per stuk' + (w.tarief !== null && staat.inst.btw_regeling !== 'kor' ? ', btw ' + w.tarief + '%' : '')));
+    if (w.verborgen) k.appendChild(el('span', 'label', 'verborgen'));
+    k.addEventListener('click', () => bewerkSoort(w));
+    li.appendChild(k);
+    ul.appendChild(li);
+  }
+  $('ws-bewerk').hidden = true;
+  $('ws-knoppen').hidden = false;
+}
+
+function bewerkSoort(w) {
+  staat.soortBewerk = w ? w.id : 'nieuw';
+  $('ws-titel').textContent = w ? 'Soort werk wijzigen' : 'Soort werk erbij';
+  $('ws-naam').value = w ? w.naam : '';
+  $('ws-prijs').value = w ? w.prijs_kaal : '';
+  $('ws-tarief').value = w && w.tarief !== null ? String(w.tarief) : '';
+  $('ws-verborgen').checked = !!(w && w.verborgen);
+  $('ws-verborgen-label').hidden = !w;
+  $('ws-weg').hidden = !w || w.gebruikt > 0;
+  $('ws-bewerk').hidden = false;
+  $('ws-knoppen').hidden = true;
+  $('ws-naam').focus();
+}
+
+async function bewaarSoort() {
+  const t = $('ws-tarief').value;
+  const data = { naam: $('ws-naam').value, prijs: $('ws-prijs').value, tarief: t === '' ? null : Number(t),
+    verborgen: $('ws-verborgen').checked };
+  try {
+    const w = staat.soortBewerk === 'nieuw'
+      ? await api('POST', 'api/werksoorten', data)
+      : await api('PUT', 'api/werksoorten/' + staat.soortBewerk, data);
+    if (staat.soortBewerk === 'nieuw') staat.soortKeus = w.id;
+    meld('Bewaard.');
+    await toonDagboek();
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+async function verwijderSoort() {
+  try {
+    await api('DELETE', 'api/werksoorten/' + staat.soortBewerk);
+    meld('Verwijderd.');
+    await toonDagboek();
+  } catch (e) { meld(e.message, 'fout'); }
 }
 
 // ---------- facturen ----------
@@ -713,6 +996,16 @@ async function testmail() {
 // ---------- start ----------
 function koppel() {
   window.addEventListener('hashchange', toon);
+  $('d-min').addEventListener('click', () => telAantal(-1));
+  $('d-plus').addEventListener('click', () => telAantal(1));
+  $('d-aantal').addEventListener('input', dagBedrag);
+  $('d-datum').addEventListener('change', () => { staat.datumZelf = true; });
+  $('d-bewaar').addEventListener('click', dagBewaren);
+  $('ws-nieuw').addEventListener('click', () => bewerkSoort(null));
+  $('ws-bewaar').addEventListener('click', bewaarSoort);
+  $('ws-annuleer').addEventListener('click', toonSoortenLijst);
+  $('ws-weg').addEventListener('click', verwijderSoort);
+  $('n-los-dagboek').addEventListener('click', losVanDagboek);
   $('n-klant').addEventListener('change', klantGekozen);
   $('nk-bewaar').addEventListener('click', bewaarNieuweKlant);
   $('nk-annuleer').addEventListener('click', () => { $('n-klant').value = ''; klantGekozen(); });
@@ -770,6 +1063,7 @@ async function start() {
     toonSlot((st && st.zin) || 'Facturen is hier niet beschikbaar.');
     return;
   }
+  try { staat.status = await api('GET', 'api/status'); } catch (e) { /* toon() meldt het */ }
   $('laden').hidden = true;
   $('slot').hidden = true;
   $('onderdelen').hidden = false;

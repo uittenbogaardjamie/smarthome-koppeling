@@ -122,6 +122,24 @@ def _aanvraag(v, loc):
     return v
 
 
+def _ids(max_lengte: int = 1000):
+    """Lijst met ids (dagregels), elk hooguit één keer; None of ontbreken = geen."""
+    lees_id = _geheel(1)
+
+    def lees(v, loc):
+        if v is None:
+            return None
+        if not isinstance(v, list):
+            raise _Ongeldig("list_type", loc)
+        if len(v) > max_lengte:
+            raise _Ongeldig("too_long", loc)
+        uit = [lees_id(x, loc) for x in v]
+        if len(set(uit)) != len(uit):
+            raise _Ongeldig("value_error", loc, msg="dubbel")
+        return uit
+    return lees
+
+
 def _lijst(model, min_lengte: int = 0, max_lengte: int = 50):
     def lees(v, loc):
         if not isinstance(v, list):
@@ -170,7 +188,13 @@ REGEL_IN = (("omschrijving", _tekst(), ""), ("aantal", _tekst(30, kaal=True), ""
 BEREKEN_IN = (("regels", _lijst(REGEL_IN, 0, 50), []),)
 FACTUUR_IN = (("klant_id", _geheel(), VERPLICHT), ("datum", _datum, VERPLICHT),
               ("regels", _lijst(REGEL_IN, 1, 50), VERPLICHT), ("ook_naar_klant", _janee, False),
-              ("aanvraag", _aanvraag, None))
+              ("aanvraag", _aanvraag, None), ("dagboek", _ids(), None))
+WERKSOORT_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("prijs", _tekst(30, kaal=True), VERPLICHT),
+                ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("verborgen", _janee, False))
+DAGREGEL_IN = (("datum", _datum, VERPLICHT), ("klant_id", _geheel(), VERPLICHT),
+               ("werksoort_id", _geheel(), VERPLICHT), ("aantal", _tekst(30, kaal=True), VERPLICHT),
+               ("notitie", _tekst(100), ""))
+VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT),)
 STARTNUMMER_IN = (("jaar", _geheel(2000, 2099), VERPLICHT), ("volgnr", _geheel(1, 9999), VERPLICHT))
 BETAALD_IN = (("betaald", _janee, VERPLICHT),)
 MAIL_IN = (("ook_naar_klant", _janee, False),)
@@ -185,7 +209,10 @@ VELDNAMEN = {
     "mail_eigen_adres": "Mijn eigen adres", "naam": "Naam", "klant_id": "Klant",
     "datum": "Datum", "regels": "Regels", "omschrijving": "Omschrijving", "aantal": "Aantal",
     "prijs": "Prijs", "tarief": "Btw-tarief", "jaar": "Jaar", "volgnr": "Nummer",
+    "werksoort_id": "Soort werk", "notitie": "Notitie", "dagboek": "Werkdagboek",
 }
+DAGEN = ("ma", "di", "wo", "do", "vr", "za", "zo")
+MAANDEN_KORT = ("jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec")
 
 
 def _foutzin(e: _Ongeldig) -> str:
@@ -212,6 +239,8 @@ def _foutzin(e: _Ongeldig) -> str:
         return f"{naam}: dit is geen geldig e-mailadres."
     if soort == "value_error" and e.msg == "stuurtekens":
         return f"{regel}{naam} bevat tekens die niet kunnen."
+    if soort == "value_error" and e.msg == "dubbel":
+        return "Een dag uit het werkdagboek staat er twee keer in."
     return f"{regel}{naam} klopt niet."
 
 
@@ -274,6 +303,62 @@ def _factuur_naar_buiten(f: dict) -> dict:
         "mail_fout": f["mail_fout"], "betaald": f["betaald"],
         "klant_heeft_email": bool(g["klant"].get("email")),
     }
+
+
+def _dag_kort(iso: str) -> str:
+    """'2026-11-30' -> 'ma 30 nov'."""
+    d = date.fromisoformat(iso)
+    return f"{DAGEN[d.weekday()]} {d.day} {MAANDEN_KORT[d.month - 1]}"
+
+
+def _werksoort_naar_buiten(w: dict) -> dict:
+    return {"id": w["id"], "naam": w["naam"], "prijs_tekst": geld.euro(w["prijs"]),
+            "prijs_kaal": geld.bedrag_kaal(w["prijs"]), "tarief": w["tarief"],
+            "verborgen": bool(w["verborgen"]), "gebruikt": w.get("gebruikt", 0)}
+
+
+def _dagregel_naar_buiten(r: dict) -> dict:
+    b = geld.regel_bedrag(r["aantal"], r["prijs"])
+    return {"id": r["id"], "datum": r["datum"], "dag_tekst": _dag_kort(r["datum"]), "klant_id": r["klant_id"],
+            "klant_naam": r["klant_naam"], "werksoort_id": r["werksoort_id"], "omschrijving": r["omschrijving"],
+            "aantal_tekst": geld.aantal_tekst(r["aantal"]), "prijs_tekst": geld.euro(r["prijs"]),
+            "bedrag": b, "bedrag_tekst": geld.euro(b), "notitie": r["notitie"],
+            "factuur_nummer": r.get("factuur_nummer")}
+
+
+def _werksoort_lezen(w: dict) -> dict:
+    try:
+        prijs = geld.lees_bedrag(w["prijs"])
+    except geld.GeldFout as e:
+        raise Fout(str(e)) from None
+    if prijs <= 0:
+        raise Fout("De prijs moet meer dan € 0,00 zijn.")
+    return dict(w, prijs=prijs)
+
+
+def _voorstel_regels(rijen: list[dict]) -> list[dict]:
+    """Open dagregels -> regels voor een nieuwe factuur. Eén regel per dag ('ma 30 nov: Blokjes plaatsen'); zijn het er
+    meer dan 50, dan één regel per soort werk en prijs ('Blokjes plaatsen (30 nov t/m 4 dec)')."""
+    def regel(oms, aantal, prijs, tarief):
+        return {"omschrijving": oms[:200], "aantal": geld.aantal_tekst(aantal), "prijs": geld.bedrag_kaal(prijs),
+                "tarief": tarief}
+    if len(rijen) <= 50:
+        return [regel(f"{_dag_kort(r['datum'])}: {r['omschrijving']}" + (f" ({r['notitie']})" if r["notitie"] else ""),
+                      r["aantal"], r["prijs"], r["tarief"]) for r in rijen]
+    groepen: dict[tuple, dict] = {}
+    for r in rijen:
+        g = groepen.setdefault((r["omschrijving"], r["prijs"], r["tarief"]),
+                               {"aantal": 0, "van": r["datum"], "tot": r["datum"]})
+        g["aantal"] += r["aantal"]
+        g["van"], g["tot"] = min(g["van"], r["datum"]), max(g["tot"], r["datum"])
+    if len(groepen) > 50:
+        raise Fout("Er staan te veel verschillende soorten werk open voor één factuur (hooguit 50).")
+
+    def periode(van, tot):
+        a, b = date.fromisoformat(van), date.fromisoformat(tot)
+        return f"{a.day} {MAANDEN_KORT[a.month - 1]}" + ("" if a == b else f" t/m {b.day} {MAANDEN_KORT[b.month - 1]}")
+    return [regel(f"{oms} ({periode(g['van'], g['tot'])})", g["aantal"], prijs, tarief)
+            for (oms, prijs, tarief), g in groepen.items()]
 
 
 def _afzender(inst: dict) -> dict:
@@ -432,12 +517,69 @@ class Facturen:
         if n == 3 and d[0] == "facturen" and d[2] == "credit" and m == "POST":
             factuur_id = _id(d[1], "factuur_id")
             return self._creditfactuur(factuur_id, _lees(MAIL_IN, body))
+
+        # ----- werkdagboek (0.4.24)
+        if d == ["werksoorten"] and m == "GET":
+            return [_werksoort_naar_buiten(w) for w in self.opslag.werksoorten()]
+        if d == ["werksoorten"] and m == "POST":
+            wid = self.opslag.nieuwe_werksoort(_werksoort_lezen(_lees(WERKSOORT_IN, body)))
+            return _werksoort_naar_buiten(self.opslag.werksoort(wid))
+        if n == 2 and d[0] == "werksoorten" and m == "PUT":
+            wid = _id(d[1], "werksoort_id")
+            self.opslag.wijzig_werksoort(wid, _werksoort_lezen(_lees(WERKSOORT_IN, body)))
+            return _werksoort_naar_buiten(self.opslag.werksoort(wid))
+        if n == 2 and d[0] == "werksoorten" and m == "DELETE":
+            self.opslag.verwijder_werksoort(_id(d[1], "werksoort_id"))
+            return {"ok": True}
+        if d == ["dagboek"] and m == "GET":
+            return {"open": [_dagregel_naar_buiten(r) for r in self.opslag.dagregels(True)],
+                    "gefactureerd": [_dagregel_naar_buiten(r) for r in self.opslag.dagregels(False, max_=30)],
+                    "vandaag": date.today().isoformat()}
+        if d == ["dagboek"] and m == "POST":
+            return self._dagregel_erbij(_lees(DAGREGEL_IN, body))
+        if d == ["dagboek", "voorstel"] and m == "POST":
+            return self._dagboek_voorstel(_lees(VOORSTEL_IN, body))
+        if n == 2 and d[0] == "dagboek" and m == "DELETE":
+            self.opslag.verwijder_dagregel(_id(d[1], "dagregel_id"))
+            return {"ok": True}
         raise Fout(FOUT_ADRES, 404)
+
+    def _dagregel_erbij(self, r: dict) -> dict:
+        if not 2000 <= r["datum"].year <= 2099:
+            raise Fout("Die datum kan niet.")
+        if not self.opslag.klant(r["klant_id"]):
+            raise Fout("Kies een klant.")
+        w = self.opslag.werksoort(r["werksoort_id"])
+        if not w:
+            raise Fout("Kies wat je gedaan hebt.")
+        try:
+            aantal = geld.lees_aantal(r["aantal"])
+        except geld.GeldFout as e:
+            raise Fout(str(e)) from None
+        if aantal < 0:
+            raise Fout("Het aantal moet meer dan 0 zijn.")
+        did = self.opslag.nieuwe_dagregel({"datum": r["datum"].isoformat(), "klant_id": r["klant_id"],
+                                           "werksoort_id": w["id"], "omschrijving": w["naam"], "aantal": aantal,
+                                           "prijs": w["prijs"], "tarief": w["tarief"], "notitie": r["notitie"]})
+        rij = next((x for x in self.opslag.dagregels(True, r["klant_id"], max_=1000) if x["id"] == did), None)
+        return _dagregel_naar_buiten(rij)
+
+    def _dagboek_voorstel(self, v: dict) -> dict:
+        klant = self.opslag.klant(v["klant_id"])
+        if not klant:
+            raise Fout("Kies een klant.")
+        rijen = self.opslag.dagregels(True, klant["id"], max_=1000)
+        if not rijen:
+            raise Fout("Voor deze klant staat niets open in het dagboek.")
+        return {"klant_id": klant["id"], "regels": _voorstel_regels(rijen), "dagboek": [r["id"] for r in rijen],
+                "van": rijen[0]["datum"], "tot": rijen[-1]["datum"],
+                "totaal_tekst": geld.euro(sum(geld.regel_bedrag(r["aantal"], r["prijs"]) for r in rijen))}
 
     def _status(self) -> dict:
         inst = self._instellingen()
         return {"ingesteld": _is_ingesteld(inst),
                 "mail_klaar": not mail.nog_niet_ingesteld(inst),
+                "dagboek": any(not w["verborgen"] for w in self.opslag.werksoorten()),
                 "vandaag": date.today().isoformat()}
 
     def _lees_instellingen(self) -> dict:
@@ -499,6 +641,11 @@ class Facturen:
             raise Fout("Kies een klant.")
         kor = inst["btw_regeling"] == "kor"
         goed, _ = _regels_lezen(fi["regels"], kor, inst["standaard_tarief"], streng=True)
+        if fi.get("dagboek"):
+            open_ids = {r["id"] for r in self.opslag.dagregels(True, klant["id"], max_=1000)}
+            if not set(fi["dagboek"]) <= open_ids:
+                raise Fout("Een van de dagen uit het werkdagboek staat al op een factuur of hoort bij een andere "
+                           "klant. Ga terug naar het dagboek en probeer het opnieuw.", 409)
         return inst, klant, kor, goed
 
     def _controle(self, fi: dict) -> dict:
@@ -515,9 +662,13 @@ class Facturen:
                             "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"]))}
                            for r in goed],
                 "totalen": _totalen_tekst(geld.totalen(goed, kor)),
-                "verwacht_nummer": f"{nf['jaar']}-{nf['volgnr']:04d}"}
+                "verwacht_nummer": f"{nf['jaar']}-{nf['volgnr']:04d}",
+                "dagboek_aantal": len(fi.get("dagboek") or [])}
 
     def _maak_factuur(self, fi: dict) -> dict:
+        al = self.opslag.factuur_bij_aanvraag(fi["aanvraag"]) if fi["aanvraag"] else None
+        if al is not None:  # dubbel gedrukt: de dagregels staan dan al op deze factuur
+            return self._na_maken(al, fi["ook_naar_klant"])
         inst, klant, kor, goed = self._controleer(fi)
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
         gegevens = {
@@ -530,7 +681,8 @@ class Facturen:
         }
         totaal = geld.totalen(goed, kor)["totaal"]
         fid = self.opslag.maak_factuur(fi["datum"].year, fi["datum"].isoformat(), verval.isoformat(),
-                                       klant["id"], gegevens, totaal, aanvraag=fi["aanvraag"])
+                                       klant["id"], gegevens, totaal, aanvraag=fi["aanvraag"],
+                                       dagboek=fi.get("dagboek"))
         return self._na_maken(fid, fi["ook_naar_klant"])
 
     def _na_maken(self, fid: int, ook_naar_klant: bool) -> dict:

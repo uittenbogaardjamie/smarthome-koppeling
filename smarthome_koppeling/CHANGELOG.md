@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.4.24
+
+- Facturen heeft een werkdagboek. Zet eerst neer wat je doet en wat je per stuk rekent (bijvoorbeeld "Blokjes plaatsen, € 12,50"). Daarna schrijf je elke dag met een paar tikken op wat je gedaan hebt: soort werk, hoeveel, en als je wilt waar. Aan het eind van de week tik je op Factuur maken. Alle dagen staan dan als regels op een nieuwe factuur, die je nog kunt nakijken en aanpassen voordat hij vastligt.
+- Wat op een factuur staat, kan niet meer uit het dagboek weg. Maak je een creditfactuur, dan komen die dagen weer vrij, zodat je ze opnieuw kunt factureren.
+- Een nieuwe prijs geldt alleen voor wat je daarna opschrijft. Wat al in het dagboek staat, houdt de oude prijs.
+- Het dagboek staat op het kastje, net als de rest van Facturen. Er gaat niets van naar het portaal.
+
 ## 0.4.23
 
 - Nieuw: Facturen. Een klein onderdeel om facturen te maken, met klanten, een pdf per factuur, creditfacturen en mail naar je eigen adres (en als je wilt naar de klant). Alles staat op het kastje zelf, in de map van de add-on, en gaat mee in de back-up van de add-on. Er gaat niets van naar het portaal.

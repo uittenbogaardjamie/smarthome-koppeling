@@ -275,3 +275,40 @@ p#k-mail.waarschuwing { background: var(--let-op-achter); margin: 0; }
   .knoppen .knop { flex: 1 1 auto; }
   table.regels { font-size: 14px; }
 }
+
+/* werkdagboek (0.4.24): grote knoppen per soort werk, een teller met - en +, de dagen als lijst */
+.d-soorten { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.d-soort {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 72px; padding: 12px 16px;
+  border-radius: 16px; border: 1px solid var(--lijn); background: var(--cirkel); color: var(--tekst);
+  font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.d-soort strong { font-size: 18px; }
+.d-soort span { font-size: 14px; color: var(--zacht); }
+.d-soort[aria-checked="true"] { background: var(--aan); color: var(--aan-ink); border-color: transparent; }
+.d-soort[aria-checked="true"] span { color: var(--aan-ink); }
+.d-soort:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.d-rij { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.teller { display: grid; grid-template-columns: 58px 1fr 58px; gap: 8px; }
+.teller .knop { min-height: 58px; padding: 0; font-size: 26px; }
+.teller input { min-height: 58px; text-align: center; font-size: 22px; font-weight: 700; }
+.d-bedrag { min-height: 1.45em; margin: 0; color: var(--zacht); font-variant-numeric: tabular-nums; }
+.dagen .dag, #d-oud-lijst .dag {
+  display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--lijn);
+}
+.dag-tekst { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.dag-tekst strong { min-width: 84px; }
+.dag-bedrag { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 650; }
+.klein-knop { min-height: 44px; padding: 6px 14px; font-size: 15px; }
+details.kaart > summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+details.kaart > summary::-webkit-details-marker { display: none; }
+details.kaart > summary h2 { margin: 0; }
+details.kaart > summary::after { content: "+"; margin-left: auto; font-size: 24px; color: var(--zacht); }
+details.kaart[open] > summary { margin-bottom: 12px; }
+details.kaart[open] > summary::after { content: "\2212"; }
+#n-uit-dagboek { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#n-uit-dagboek span { flex: 1 1 240px; }
+@media (max-width: 560px) {
+  .d-rij { grid-template-columns: 1fr; }
+  .d-soorten { grid-template-columns: 1fr 1fr; }
+}

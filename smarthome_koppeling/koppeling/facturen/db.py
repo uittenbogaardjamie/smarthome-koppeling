@@ -60,6 +60,30 @@ BEFORE DELETE ON facturen
 BEGIN
     SELECT RAISE(ABORT, 'definitieve factuur');
 END;
+-- Werkdagboek (0.4.24): soorten werk met een vaste prijs, en per dag wat er gedaan is. Een dagregel neemt naam, prijs
+-- en tarief over op het moment van invullen (een latere prijswijziging verandert oude regels niet). factuur_id is
+-- gevuld zodra de regel op een factuur staat; bij een creditfactuur komt hij weer vrij.
+CREATE TABLE IF NOT EXISTS werksoorten (
+    id        INTEGER PRIMARY KEY,
+    naam      TEXT NOT NULL,
+    prijs     INTEGER NOT NULL,
+    tarief    INTEGER,
+    verborgen INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS dagboek (
+    id           INTEGER PRIMARY KEY,
+    datum        TEXT NOT NULL,
+    klant_id     INTEGER NOT NULL REFERENCES klanten(id),
+    werksoort_id INTEGER REFERENCES werksoorten(id),
+    omschrijving TEXT NOT NULL,
+    aantal       INTEGER NOT NULL,
+    prijs        INTEGER NOT NULL,
+    tarief       INTEGER,
+    notitie      TEXT NOT NULL DEFAULT '',
+    factuur_id   INTEGER REFERENCES facturen(id),
+    gemaakt      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS dagboek_open ON dagboek (klant_id, factuur_id, datum);
 """
 
 MAX_VOLGNR = 9999
@@ -193,6 +217,10 @@ class Opslag:
             if n:
                 raise OpslagFout("Deze klant heeft facturen en kan daarom niet weg. "
                                  "Je kunt hem wel verbergen.")
+            n = con.execute("SELECT COUNT(*) FROM dagboek WHERE klant_id = ?", (klant_id,)).fetchone()[0]
+            if n:
+                raise OpslagFout("Deze klant staat in het werkdagboek en kan daarom niet weg. "
+                                 "Je kunt hem wel verbergen.")
             cur = con.execute("DELETE FROM klanten WHERE id = ?", (klant_id,))
             if cur.rowcount == 0:
                 raise OpslagFout("Deze klant bestaat niet (meer).", 404)
@@ -200,12 +228,16 @@ class Opslag:
     # ---------- facturen ----------
     def maak_factuur(self, jaar: int, datum: str, vervaldatum: str, klant_id: int,
                      gegevens: dict, totaal: int, credit_van: int | None = None,
-                     aanvraag: str | None = None) -> int:
+                     aanvraag: str | None = None, dagboek: list[int] | None = None) -> int:
         """Kent het nummer toe en bewaart de factuur in één transactie.
 
         Doorlopend per jaar, zonder gaten, nooit dubbel. Komt dezelfde 'aanvraag'
         (bijv. twee keer op de knop gedrukt) nog eens binnen, dan krijg je de
         al gemaakte factuur terug in plaats van een tweede.
+
+        dagboek: ids van open dagregels van deze klant; die krijgen in dezelfde transactie deze factuur. Staat er één
+        al op een factuur of hoort hij bij een andere klant, dan komt er geen factuur. Bij een creditfactuur komen de
+        dagregels van de oude factuur weer vrij.
         """
         gemaakt = datetime.now().isoformat(timespec="seconds")
         with self._schrijf() as con:
@@ -233,7 +265,88 @@ class Opslag:
                 "totaal, credit_van, aanvraag, gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (jaar, volgnr, nummer, datum, vervaldatum, klant_id,
                  json.dumps(gegevens, ensure_ascii=False), totaal, credit_van, aanvraag, gemaakt))
-            return cur.lastrowid
+            fid = cur.lastrowid
+            if dagboek:
+                for did in dagboek:
+                    c = con.execute("UPDATE dagboek SET factuur_id = ? WHERE id = ? AND klant_id = ? "
+                                    "AND factuur_id IS NULL", (fid, did, klant_id))
+                    if c.rowcount != 1:
+                        raise OpslagFout("Een van de dagen uit het werkdagboek staat al op een factuur. "
+                                         "Ga terug naar het dagboek en probeer het opnieuw.")
+            if credit_van is not None:
+                con.execute("UPDATE dagboek SET factuur_id = NULL WHERE factuur_id = ?", (credit_van,))
+            return fid
+
+    # ---------- werkdagboek ----------
+    def werksoorten(self) -> list[dict]:
+        with self._lees() as con:
+            rijen = con.execute(
+                "SELECT w.*, (SELECT COUNT(*) FROM dagboek d WHERE d.werksoort_id = w.id) AS gebruikt "
+                "FROM werksoorten w ORDER BY w.verborgen, w.naam COLLATE NOCASE").fetchall()
+        return [dict(r) for r in rijen]
+
+    def werksoort(self, wid: int) -> dict | None:
+        with self._lees() as con:
+            r = con.execute("SELECT * FROM werksoorten WHERE id = ?", (wid,)).fetchone()
+        return dict(r) if r else None
+
+    def nieuwe_werksoort(self, w: dict) -> int:
+        with self._schrijf() as con:
+            if con.execute("SELECT COUNT(*) FROM werksoorten").fetchone()[0] >= 200:
+                raise OpslagFout("Er kunnen geen soorten werk meer bij.")
+            return con.execute("INSERT INTO werksoorten (naam, prijs, tarief, verborgen) VALUES (?, ?, ?, ?)",
+                               (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0)).lastrowid
+
+    def wijzig_werksoort(self, wid: int, w: dict) -> None:
+        with self._schrijf() as con:
+            c = con.execute("UPDATE werksoorten SET naam = ?, prijs = ?, tarief = ?, verborgen = ? WHERE id = ?",
+                            (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0, wid))
+            if c.rowcount == 0:
+                raise OpslagFout("Dit soort werk bestaat niet (meer).", 404)
+
+    def verwijder_werksoort(self, wid: int) -> None:
+        with self._schrijf() as con:
+            if con.execute("SELECT COUNT(*) FROM dagboek WHERE werksoort_id = ?", (wid,)).fetchone()[0]:
+                raise OpslagFout("Dit soort werk staat al in het dagboek en kan daarom niet weg. "
+                                 "Je kunt het wel verbergen.")
+            if con.execute("DELETE FROM werksoorten WHERE id = ?", (wid,)).rowcount == 0:
+                raise OpslagFout("Dit soort werk bestaat niet (meer).", 404)
+
+    _DAG_SQL = ("SELECT d.*, k.naam AS klant_naam, f.nummer AS factuur_nummer FROM dagboek d "
+                "JOIN klanten k ON k.id = d.klant_id LEFT JOIN facturen f ON f.id = d.factuur_id")
+
+    def dagregels(self, open_: bool, klant_id: int | None = None, max_: int = 500) -> list[dict]:
+        """open_=True: alles wat nog niet op een factuur staat (oudste eerst). False: de laatst gefactureerde."""
+        sql = self._DAG_SQL + (" WHERE d.factuur_id IS NULL" if open_ else " WHERE d.factuur_id IS NOT NULL")
+        args: list = []
+        if klant_id is not None:
+            sql += " AND d.klant_id = ?"
+            args.append(klant_id)
+        sql += " ORDER BY d.datum, d.id" if open_ else " ORDER BY d.datum DESC, d.id DESC"
+        sql += " LIMIT ?"
+        args.append(max_)
+        with self._lees() as con:
+            return [dict(r) for r in con.execute(sql, args).fetchall()]
+
+    def nieuwe_dagregel(self, r: dict) -> int:
+        with self._schrijf() as con:
+            if con.execute("SELECT COUNT(*) FROM dagboek WHERE factuur_id IS NULL").fetchone()[0] >= 1000:
+                raise OpslagFout("Er staan te veel dagen open. Maak eerst een factuur.")
+            return con.execute(
+                "INSERT INTO dagboek (datum, klant_id, werksoort_id, omschrijving, aantal, prijs, tarief, notitie, "
+                "gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (r["datum"], r["klant_id"], r["werksoort_id"], r["omschrijving"], r["aantal"], r["prijs"],
+                 r["tarief"], r["notitie"], datetime.now().isoformat(timespec="seconds"))).lastrowid
+
+    def verwijder_dagregel(self, did: int) -> None:
+        with self._schrijf() as con:
+            r = con.execute("SELECT factuur_id FROM dagboek WHERE id = ?", (did,)).fetchone()
+            if not r:
+                raise OpslagFout("Deze regel bestaat niet (meer).", 404)
+            if r["factuur_id"] is not None:
+                raise OpslagFout("Deze dag staat al op een factuur en kan niet meer weg. "
+                                 "Klopt er iets niet? Maak dan een creditfactuur.")
+            con.execute("DELETE FROM dagboek WHERE id = ?", (did,))
 
     @staticmethod
     def _factuur_uit_rij(r) -> dict:
@@ -250,6 +363,11 @@ class Opslag:
         with self._lees() as con:
             r = con.execute(self._FACTUUR_SQL + " WHERE f.id = ?", (factuur_id,)).fetchone()
         return self._factuur_uit_rij(r) if r else None
+
+    def factuur_bij_aanvraag(self, aanvraag: str) -> int | None:
+        with self._lees() as con:
+            r = con.execute("SELECT id FROM facturen WHERE aanvraag = ?", (aanvraag,)).fetchone()
+        return r["id"] if r else None
 
     def facturen(self) -> list[dict]:
         with self._lees() as con:
