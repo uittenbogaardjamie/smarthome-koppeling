@@ -74,7 +74,8 @@ AGENDA = re.compile(r"calendar\.[a-z0-9_]+")
 SPELER_VELD = re.compile(r"[a-z_]+")
 SFEER_ACTIE = re.compile(r"(scene|script)\.[a-z0-9_]+")
 CODE = re.compile(r"\[\[\[|\{\{|\{%")
-REGELS = 2  # gaat omhoog als er een aanroep bij komt; het kastje keurt een lijst van oudere regels dan opnieuw
+REGELS = 3  # gaat omhoog als er een aanroep bij komt of de keuring strenger wordt (3: auto dicht, 0.4.26); het kastje
+# keurt een lijst van oudere regels dan opnieuw
 MAX_SPELERS_KNOP = 50  # alleen om acties() begrensd te houden; de kaart zelf kent geen maximum
 
 

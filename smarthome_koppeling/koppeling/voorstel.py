@@ -21,6 +21,9 @@ Strenger dan bouw.py:
 - lampgroep wijzigen (0.4.13, slepen in Mijn huis): alleen een lampgroep-helper (platform group, met config-entry; geen
   Hue-groep of YAML-groep), weer 2 tot 10 lampen of stekkers. Opheffen (geen leden) alleen bij een groep die de add-on
   zelf maakte. Backup = de oude leden (en naam); terugzetten zet die terug en haalt alleen weg wat deze stap maakte.
+- auto (0.4.26, voertuig.py): alles wat een entiteit of apparaat van een gekoppelde auto bedient, is "hoog"; alleen laden
+  en voorverwarmen (switch, climate) krijgen het gewone risico, en dan alleen met het huisrecht "Auto bedienen". Een
+  lampgroep en een actie op apparaatniveau met een auto blijven altijd "hoog". Een stand van de auto tonen mag.
 """
 from __future__ import annotations
 
@@ -31,7 +34,8 @@ import re
 import time
 import unicodedata
 
-from .grens import SCHRIJF_SLOT, Geweigerd, Huis, Ongeldig, eis_schrijven, is_garage, veilig_id
+from . import voertuig
+from .grens import SCHRIJF_SLOT, Geweigerd, Huis, Ongeldig, eis_schrijven, is_garage, veilig_id, voertuig_mag
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag, hash_van
@@ -61,6 +65,7 @@ NOOIT_TEKST = {"lock": "sloten", "alarm_control_panel": "het alarm", "camera": "
                "shell_command": "opdrachten op het systeem", "rest_command": "verbindingen naar buiten",
                "button": "knoppen (kunnen van alles doen)", "number": "instellingen van apparaten",
                "select": "instellingen van apparaten"}
+# Auto's staan niet hier maar in voertuig.py: daar gaat het om het platform, niet om het domein (zie _voertuig).
 SCENE_VEILIG = {"light", "switch", "fan", "media_player"}
 KAART_SOORTEN = {"tile", "button", "entity", "entities", "glance", "light", "thermostat", "heading", "markdown",
                  "sensor", "gauge", "history-graph", "weather-forecast", "horizontal-stack", "vertical-stack",
@@ -166,6 +171,7 @@ class Context:
         if not isinstance(self.diensten, dict):
             self.diensten = {}
         self.gemaakt = opslag.gemaakt()
+        self.voertuig_mag = voertuig_mag(inst, opslag)  # huisrecht "Auto bedienen" (rechten.json), van nu
         self.nieuw: set[str] = set()  # entity_id's die een eerdere stap maakt
         # Diensten en apparaten die al in een tegel op het (toegestane) dashboard staan; zie _al_in_huis.
         self.al_diensten: frozenset = frozenset()
@@ -203,12 +209,44 @@ def _doelen(a: dict) -> tuple[list[str], bool]:
     return ids, breed
 
 
+# ---------------------------------------------------------------- auto (voertuig.py)
+def _voertuig(ctx: Context, eid, risico: Risico, waar: str, met_recht: bool = True) -> None:
+    """Op elke plek waar iets bediend wordt: hoort het doel bij een auto en mag dat niet, dan "hoog". met_recht=False
+    (alleen de lampgroep): ook met "Auto bedienen" aan altijd dicht, want daarna is laden een lamp en geldt het recht niet.
+    Wat een eerdere stap in hetzelfde voorstel maakt, is geen auto."""
+    if not isinstance(eid, str) or eid in ctx.nieuw:
+        return
+    if not met_recht:
+        if voertuig.is_voertuig(ctx.huis.platform(eid)):
+            risico.zet("hoog", f"{waar}: {eid} hoort bij een auto; een auto kan nooit in een lampgroep")
+        return
+    reden = ctx.huis.voertuig_dicht(eid, ctx.voertuig_mag)
+    if reden:
+        risico.zet("hoog", f"{waar}: {reden}")
+
+
+def _voertuig_apparaten(ctx: Context, ids, risico: Risico, waar: str) -> None:
+    """device_id als doel: welke entiteit van het apparaat het wordt, is niet te zien; een auto dus altijd "hoog"."""
+    for d in _lijst(ids):
+        if isinstance(d, str) and ctx.huis.voertuig_apparaat(d):
+            risico.zet("hoog", f"{waar}: een actie op een auto als geheel (apparaat); dat kan nooit via het portaal")
+
+
+def voertuig_tegel(ctx: Context, eid, risico: Risico, waar: str) -> None:
+    """Een nieuwe of gewijzigde tegel (dashboard of Thuis-scherm) met een auto-entiteit: een stand tonen mag, al het
+    andere is "hoog", tenzij het laden of voorverwarmen is en "Auto bedienen" aan staat."""
+    if not isinstance(eid, str) or eid in ctx.nieuw or voertuig.soort(ctx.huis.platform(eid), eid) in (None, "lezen"):
+        return
+    _voertuig(ctx, eid, risico, waar)
+
+
 def _scene_veilig(ctx: Context, eid: str, risico: Risico, waar: str) -> None:
     """Een bestaande scène aanzetten: wat zit erin? (een scène kan ook een slot openen)"""
     ents = ctx.huis.attr(eid).get("entity_id") or []
     if eid in ctx.nieuw:
         return  # wordt in dit voorstel zelf gemaakt en apart gecontroleerd
     for i in ents:
+        _voertuig(ctx, i, risico, f"{waar}: scène {eid}")
         d = str(i).split(".", 1)[0]
         if d in SCENE_VEILIG or d in HELPERS:
             continue
@@ -297,6 +335,10 @@ def _dienst(dienst, a: dict, ctx: Context, risico: Risico, waar: str) -> None:
             raise Ongeldig(f"{waar}: {dienst} past niet bij '{i}'")
         if edom in ("switch", "light") and is_garage(ctx.huis, i):
             risico.zet("hoog", f"{waar}: schakelaar van een garagedeur of poort")
+        _voertuig(ctx, i, risico, waar)  # ook bij notify/tts en homeassistant.*: de controle staat op het doel
+    t = a.get("target") if isinstance(a.get("target"), dict) else {}
+    for bron in (t.get("device_id"), data.get("device_id") if isinstance(data, dict) else None):
+        _voertuig_apparaten(ctx, bron, risico, waar)
     if dom not in ("script",) and ctx.diensten and naam not in (ctx.diensten.get(dom) or {}):
         raise Ongeldig(f"{waar}: de actie {dienst} bestaat niet in dit huis")
 
@@ -370,6 +412,7 @@ def _acties(lijst, ctx: Context, risico: Risico, waar: str, diepte: int = 0) -> 
         elif "event" in a:
             risico.zet("midden", f"{w}: stuurt een gebeurtenis (kan andere automatiseringen starten)")
         elif "device_id" in a and "domain" in a:
+            _voertuig_apparaten(ctx, a.get("device_id"), risico, w)
             if a.get("domain") in ("light", "switch", "fan"):
                 risico.zet("midden", f"{w}: actie op apparaatniveau ({a.get('domain')})")
             else:
@@ -453,6 +496,7 @@ def _config_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
                 raise Ongeldig(f"{waar}: apparaat '{i}' bestaat niet")
             if _sjabloon(st):
                 risico.zet("hoog", f"{waar}: berekende stand in een scène")
+            _voertuig(ctx, i, risico, waar)
             d = i.split(".", 1)[0]
             stand = st if isinstance(st, str) else str((st or {}).get("state", "")) if isinstance(st, dict) else ""
             if d == "climate":
@@ -495,6 +539,8 @@ def _lampgroep_leden(ctx: Context, leden, risico: Risico, waar: str, al_lid: fro
             raise Ongeldig(f"{waar}: '{i}' is een systeemonderdeel of telt al als lamp; gebruik de lamp")
         if is_garage(ctx.huis, i):
             risico.zet("hoog", f"{waar}: schakelaar van een garagedeur of poort")
+        # Een auto als lid: daarna is laden een lamp, en geldt "Auto bedienen" niet meer. Dus ook met het recht dicht.
+        _voertuig(ctx, i, risico, waar, met_recht=False)
         if d == "switch":
             risico.zet("midden", f"{waar}: {i} gaat als lamp tellen")
 
@@ -712,6 +758,9 @@ def _glas_dienst(ctx: Context, dienst: str, data: dict, risico: Risico, w: str) 
         for i in ids:
             if not _sjabloon(i) and i != "all" and not ctx.bestaat(i):
                 raise Ongeldig(f"{w}: apparaat '{i}' bestaat niet")
+            if not _sjabloon(i):
+                _voertuig(ctx, i, risico, w)  # "stond er al" maakt een autoknop niet veilig: de dienst wel, het doel niet
+        _voertuig_apparaten(ctx, data.get("device_id"), risico, w)
         return
     _dienst(dienst, {"data": data}, ctx, risico, w)
 
@@ -854,6 +903,7 @@ def _dashboard_stap(ctx: Context, s: dict, risico: Risico, n: int) -> dict:
                 continue  # die camera stond al op dit dashboard
             if d in ("lock", "alarm_control_panel", "camera") or (d == "cover" and is_garage(ctx.huis, i)):
                 risico.zet("midden", f"{w}: tegel met {NOOIT_TEKST.get(d, 'een garagedeur')} erop")
+            voertuig_tegel(ctx, i, risico, w)  # een stand van de auto tonen mag; een tegel die hem bedient niet zomaar
         for veld in KLIK_VELDEN:
             act = k.get(veld)
             if act is None:

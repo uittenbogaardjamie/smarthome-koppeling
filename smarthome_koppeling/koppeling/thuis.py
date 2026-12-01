@@ -24,6 +24,10 @@ regel als bedienen: alleen wat op een aanvaarde tegel staat, en het kastje contr
 Kwamen er aanroepen bij (tegelacties.REGELS), dan keurt het kastje een lijst van oudere regels opnieuw vóór de eerste tik
 (`bij_regels`), zodat een tegel die vroeger "laag" was niet stil meer mag dan max_risico toestaat.
 
+Auto (0.4.26, voertuig.py): een tegel die een gekoppelde auto bedient, wordt geweigerd; alleen laden en voorverwarmen
+(switch, climate) komen erdoor, en dan alleen met het huisrecht "Auto bedienen". Een stand van de auto tonen mag altijd.
+De tik kijkt het zelf opnieuw na (ook een tegel van vóór deze regel), en herkeur rekent met het recht van nu.
+
 Wat een gehackt portaal hiermee kan: alleen aanvaarde tegels laten doen wat ze doen. Een nieuwe lijst gaat door dezelfde
 keuring, vraagt het recht bouwen, en niets boven max_risico (en nooit "hoog") komt erdoor. Een eigen script starten kan
 alleen als een beheerder dat in huis toestond; zetten kan het portaal dat niet.
@@ -39,7 +43,7 @@ from datetime import datetime, timedelta
 
 from . import tegelacties, voorstel
 from .grens import (MAX_DOELEN, SCHRIJF_SLOT, Geweigerd, Huis, Ongeldig, controleer_bedien_doelen,
-                    controleer_bedien_velden, eis_recht, eis_schrijven, is_garage)
+                    controleer_bedien_velden, eis_recht, eis_schrijven, is_garage, voertuig_mag)
 from .ha import Ha, HaFout, nooit_via_tegel
 from .instellingen import Instellingen
 from .opslag import Opslag
@@ -83,9 +87,10 @@ def _bedien_doelen(sd: dict) -> tuple[list[str], dict]:
 
 
 def _bedien_vast(inst: Instellingen, opslag: Opslag, huis: Huis, dom: str, dienst: str, sd: dict,
-                 nu: bool) -> tuple[list[str], dict, dict]:
+                 nu: bool, auto: bool = False) -> tuple[list[str], dict, dict]:
     """De vaste controles van bedien (met het uiterlijk van een lamp erbij, grens.LICHT_UITERLIJK). Bij het keuren
-    (nu=False) zonder wat van het moment afhangt; de rechten controleert alleen de tik. Geeft (ids, rest, oude stand)."""
+    (nu=False) zonder wat van het moment afhangt; de rechten controleert alleen de tik, behalve "Auto bedienen" (auto):
+    dat geldt bij keuren én tikken, want zonder dat recht is een autotegel geen tegel. Geeft (ids, rest, oude stand)."""
     ids, rest = _bedien_doelen(sd)
     if dienst == "toggle":
         if dom not in ("light", "switch"):
@@ -94,7 +99,7 @@ def _bedien_vast(inst: Instellingen, opslag: Opslag, huis: Huis, dom: str, diens
             controleer_bedien_velden(inst, opslag, dom, d, rest, uiterlijk=True)
     else:
         controleer_bedien_velden(inst, opslag, dom, dienst, rest, uiterlijk=True)
-    return ids, rest, controleer_bedien_doelen(huis, dom, ids, rest, nu=nu)
+    return ids, rest, controleer_bedien_doelen(huis, dom, ids, rest, nu=nu, auto=auto)
 
 
 # ---------------------------------------------------------------- keuren
@@ -170,6 +175,7 @@ def _keur_een(ctx: voorstel.Context, k, n: int) -> str | None:
             d = i.split(".", 1)[0]
             if d in ("lock", "alarm_control_panel", "camera") or (d == "cover" and is_garage(ctx.huis, i)):
                 risico.zet("midden", f"{w}: tegel met {voorstel.NOOIT_TEKST.get(d, 'een garagedeur')} erop")
+            voorstel.voertuig_tegel(ctx, i, risico, w)  # een stand van de auto tonen mag; bedienen niet zomaar
         # Elke aanroep die de tegel kan doen: harde lijst en de volle risicobeoordeling.
         for d, n_, data in tegelacties.acties(k):
             reden = nooit_via_tegel(d, n_, data)
@@ -178,7 +184,7 @@ def _keur_een(ctx: voorstel.Context, k, n: int) -> str | None:
                 continue
             if d in BEDIEN_DOMEINEN:  # dezelfde vaste controles als bij de tik: geen tegel die altijd geweigerd wordt
                 try:
-                    _bedien_vast(ctx.inst, ctx.opslag, ctx.huis, d, n_, data, nu=False)
+                    _bedien_vast(ctx.inst, ctx.opslag, ctx.huis, d, n_, data, nu=False, auto=ctx.voertuig_mag)
                 except (Geweigerd, Ongeldig) as e:
                     raise type(e)(f"{w}: {e}") from None
             voorstel._dienst(f"{d}.{n_}", {"data": data}, ctx, risico, w)
@@ -363,7 +369,7 @@ def tegel(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
         # toggle: per apparaat naar de stand van nu aan of uit (zoals HA zelf een lijst omzet).
         with SCHRIJF_SLOT:
             huis = Huis(ha)
-            ids, rest, oud = _bedien_vast(inst, opslag, huis, dom, dienst, sd, nu=True)
+            ids, rest, oud = _bedien_vast(inst, opslag, huis, dom, dienst, sd, nu=True, auto=voertuig_mag(inst, opslag))
             eis_recht(inst, opslag, "temperatuur" if dom == "climate" else "bedienen")
             if dienst == "toggle":
                 groepen = [("turn_off", [i for i in ids if huis.aan(i)]), ("turn_on", [i for i in ids if not huis.aan(i)])]
@@ -385,11 +391,19 @@ def tegel(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     # Muziek, robot, sfeer, knop, hulpschakelaar.
     eis_recht(inst, opslag, "bedienen")
     ids = _apparaten(sd)
+    # Auto (0.4.26): een autotegel die van vóór deze regel in thuis.json staat, mag hier niet alsnog iets doen (een raam
+    # openen via cover.open_cover). Dat vraagt het entiteitenregister (het platform). Alleen spelers, of helemaal geen
+    # apparaat (script.<naam>): dan niet, want een speler is nooit een auto en het register lezen kost bij elke tik tijd.
+    # Hier nooit met het recht: laden en voorverwarmen gaan via het pad hierboven, met de controles van bedien.
+    alleen_spelers = all(i.startswith("media_player.") for i in ids)
     with SCHRIJF_SLOT:
-        huis = Huis(ha, registers=False)
+        huis = Huis(ha, registers=not alleen_spelers)
         for i in ids:
             if i not in huis.states:
                 raise Ongeldig(f"{i} bestaat niet")
+            reden = None if alleen_spelers else huis.voertuig_dicht(i, False)
+            if reden:
+                raise Geweigerd(reden)
             if huis.states[i].get("state") == "unavailable":
                 raise Geweigerd(f"{i} is niet bereikbaar")
             if i.split(".", 1)[0] in ("cover", "light", "switch") and is_garage(huis, i):

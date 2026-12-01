@@ -10,7 +10,8 @@ const HUIS = [["bedienen", "Apparaten bedienen", "Lampen en stekkers aan, uit en
   ["verplaatsen", "Apparaten verplaatsen", "Een apparaat naar een andere ruimte zetten."],
   ["hernoemen", "Apparaten hernoemen", "De naam en het icoon van een apparaat wijzigen (tegel ingedrukt houden in het portaal)."],
   ["ruimtes", "Ruimtes beheren", "Ruimtes aanmaken en weghalen."],
-  ["bouwen", "Huis aanpassen", "Voorstellen voor knoppen, automatiseringen en standen; pas na goedkeuren."]];
+  ["bouwen", "Huis aanpassen", "Voorstellen voor knoppen, automatiseringen en standen; pas na goedkeuren."],
+  ["voertuig", "Auto bedienen", "Laden en voorverwarmen van een gekoppelde auto aan- en uitzetten. Nooit het slot, de ramen of de klep."]];
 const RECHTEN = [["vragen", "vragen"], ["bedienen", "bedienen"], ["voorstellen", "aanpassingen vragen"],
   ["goedkeuren", "goedkeuren"], ["terugdraaien", "terugdraaien"]];
 const SOORT = { hoofd: "Hoofdaccount", gezin: "Gezinslid", tablet: "Tablet", geen: "Geen toegang" };

@@ -21,6 +21,9 @@ poort open, en het portaal krijgt geen wachtwoord of token van je Home Assistant
 Hier staat het hele portaal, zonder inlogcode. In de tab **Rechten** zet een beheerder van Home Assistant:
 
 - wat de assistent in huis mag (bedienen, temperatuur, verplaatsen, hernoemen, ruimtes, huis aanpassen);
+- of het portaal een gekoppelde auto mag bedienen (**Auto bedienen**, staat standaard uit). Aan: het laden en
+  voorverwarmen aan- en uitzetten, als Apparaten bedienen of Temperatuur regelen ook aan staat. Het slot, de ramen
+  en de klep van een auto kan het portaal nooit bedienen. De standen (accu, bereik) zie je altijd;
 - de eigen temperatuurgrenzen van de bewoners (binnen de grenzen hierboven). Het **minimum geldt voor het hele huis**:
   staat Temperatuur regelen aan en zet iets anders een verwarmende thermostaat lager (een automatisering, de app,
   de knop), dan zet het kastje hem binnen een minuut terug op het minimum, met een regel in het logboek. Uit of

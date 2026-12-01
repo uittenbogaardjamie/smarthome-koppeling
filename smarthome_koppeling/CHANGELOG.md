@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.4.26
+
+- Een gekoppelde auto telt niet meer als stekker of thermostaat. Het portaal kon het laden en de klimaatregeling van een auto schakelen alsof het een stekker of de verwarming was. Dat staat nu standaard dicht. De standen van de auto (accu, bereik) zie je gewoon.
+- Wil je het laden en voorverwarmen wel via het portaal bedienen, dan zet een beheerder bij Rechten **Auto bedienen** aan. Het slot, de ramen en de klep van een auto kan het portaal nooit bedienen, ook niet in een automatisering.
+- Stond er op je Thuis-scherm al een tegel voor je auto, dan keurt het kastje je tegels na deze update één keer opnieuw. Je ziet die tegel nog, maar hij werkt pas als Auto bedienen aan staat.
+- Het minimum voor de verwarming geldt niet voor de klimaatregeling van een auto: die zet het kastje nooit hoger.
+
 ## 0.4.25
 
 - Facturen kan nu ook op de website, in het portaal, en niet alleen in Home Assistant. Dat kan alleen het hoofdaccount van het huis. De beheerder van de dienst, gezinsleden en tablets kunnen het niet openen. Het portaal geeft elk verzoek door aan dit kastje. De facturen blijven hier staan; het portaal bewaart ze niet en schrijft ze niet in het logboek.

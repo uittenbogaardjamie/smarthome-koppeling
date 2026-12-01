@@ -3,6 +3,10 @@
 Even streng of strenger dan platform/app/ha.py en schrijf.py. Wat het portaal stuurt, is invoer: alles wordt hier
 opnieuw gecontroleerd tegen de stand van het huis en de lokale opties (die het portaal niet kan wijzigen).
 Voorstellen (automatiseringen, scènes, scripts, dashboards) staan in voorstel.py.
+
+Auto (0.4.26, voertuig.py): een entiteit van een gekoppelde auto herkent het kastje aan het platform in het
+entiteitenregister. Laden en voorverwarmen (switch, climate) alleen met het huisrecht "Auto bedienen" (en daarna de gewone
+regels); slot, ramen, klep en knoppen nooit. Zonder geladen registers valt dat niet te zien: dan weigert Huis (dicht).
 """
 from __future__ import annotations
 
@@ -11,6 +15,7 @@ import re
 import threading
 import time
 
+from . import voertuig
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
@@ -89,10 +94,37 @@ class Huis:
             opdr += [{"type": "config/area_registry/list"}, {"type": "config/device_registry/list"},
                      {"type": "config/entity_registry/list"}]
         uit = ha.ws(opdr, streng=True)
+        self.registers = registers  # zonder registers geen platform: een auto valt dan niet te herkennen
         self.states = {s["entity_id"]: s for s in uit[0]}
         self.areas = {a["area_id"]: a for a in (uit[1] if registers else [])}
         self.devices = {d["id"]: d for d in (uit[2] if registers else [])}
         self.entities = {e["entity_id"]: e for e in (uit[3] if registers else [])}
+
+    def platform(self, eid) -> str | None:
+        """De integratie die deze entiteit maakte (entiteitenregister). Zonder geladen registers: Geweigerd, nooit
+        None, want None betekent "geen auto" en dat zou een auto openzetten."""
+        if not self.registers:
+            raise Geweigerd("het kastje kon niet nagaan of dit bij een auto hoort (register niet gelezen)")
+        p = (self.entities.get(eid) or {}).get("platform") if isinstance(eid, str) else None
+        return p if isinstance(p, str) else None
+
+    def voertuig_dicht(self, eid, mag: bool) -> str | None:
+        """Een zin voor de bewoner als het portaal deze entiteit niet mag bedienen omdat hij bij een auto hoort, anders
+        None. mag: staat het huisrecht "Auto bedienen" aan (voertuig_mag)?"""
+        reden = voertuig.dicht(self.platform(eid), eid, mag)
+        if reden == "recht":
+            return (f"{eid} hoort bij een auto; '{voertuig.RECHT_NAAM}' staat uit in dit huis; een beheerder kan dat "
+                    "aanzetten in Home Assistant (Jouw slimme huis → Rechten)")
+        if reden:
+            return f"{eid} hoort bij een auto; het slot, de ramen en de knoppen van een auto kunnen nooit via het portaal"
+        return None
+
+    def voertuig_apparaat(self, device_id) -> bool:
+        """Heeft dit apparaat een entiteit van een auto? (een actie op apparaatniveau: niet te zien welke entiteit)"""
+        if not self.registers:
+            raise Geweigerd("het kastje kon niet nagaan of dit apparaat een auto is (register niet gelezen)")
+        return isinstance(device_id, str) and any(
+            e.get("device_id") == device_id and voertuig.is_voertuig(e.get("platform")) for e in self.entities.values())
 
     def ruimte(self, eid: str) -> str | None:
         e = self.entities.get(eid) or {}
@@ -122,12 +154,19 @@ def eis_recht(inst: Instellingen, opslag: Opslag, soort: str) -> None:
                         "(Jouw slimme huis → Rechten)")
 
 
+def voertuig_mag(inst: Instellingen, opslag: Opslag) -> bool:
+    """Staat het huisrecht "Auto bedienen" aan? (ontbreekt in rechten.json = uit)"""
+    return Rechten(opslag, inst).huis_mag(voertuig.RECHT)
+
+
 def eis_schrijven(inst: Instellingen) -> None:
     if inst.alleen_lezen:
         raise Geweigerd("deze koppeling staat op alleen lezen (optie in de add-on)")
 
 
 # ---------------------------------------------------------------- bedienen (zoals schrijf.py)
+# Een switch of climate van een auto valt hier ook onder, maar alleen met het huisrecht "Auto bedienen" (zie
+# controleer_bedien_doelen); zonder dat recht is laden of voorverwarmen geen stekker of thermostaat.
 BEDIEN_DIENSTEN = frozenset({
     ("light", "turn_on"), ("light", "turn_off"),
     ("switch", "turn_on"), ("switch", "turn_off"),
@@ -221,14 +260,19 @@ def controleer_bedien_opdracht(inst: Instellingen, opslag: Opslag, dom, dienst, 
     eis_recht(inst, opslag, "temperatuur" if dom == "climate" else "bedienen")
 
 
-def controleer_bedien_doelen(huis: Huis, dom: str, ids: list[str], sd: dict, nu: bool = True) -> dict:
+def controleer_bedien_doelen(huis: Huis, dom: str, ids: list[str], sd: dict, nu: bool = True,
+                             auto: bool = False) -> dict:
     """Elk doel tegen de stand van het huis (gedeeld door bedien en de Thuis-tegels). Geeft de oude stand terug.
-    nu=False (keuren van een Thuis-tegel): zonder wat alleen van het moment afhangt (niet bereikbaar)."""
+    nu=False (keuren van een Thuis-tegel): zonder wat alleen van het moment afhangt (niet bereikbaar).
+    auto: staat "Auto bedienen" aan (voertuig_mag)? Standaard niet: wie het vergeet mee te geven, houdt de auto dicht."""
     for i in ids:
         if i.split(".", 1)[0] != dom:
             raise Geweigerd(f"{i} is geen {dom}")
         if i not in huis.states:
             raise Ongeldig(f"{i} bestaat niet")
+        reden = huis.voertuig_dicht(i, auto)
+        if reden:
+            raise Geweigerd(reden)
         if huis.verborgen(i) or not huis.ruimte(i):
             raise Geweigerd(f"{i} is geen apparaat van de bewoner (systeemonderdeel of niet in een ruimte)")
         if dom in ("light", "switch") and is_garage(huis, i):
@@ -254,7 +298,7 @@ def bedien(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     controleer_bedien_opdracht(inst, opslag, dom, dienst, sd)
     with SCHRIJF_SLOT:
         huis = Huis(ha)
-        oud = controleer_bedien_doelen(huis, dom, ids, sd)
+        oud = controleer_bedien_doelen(huis, dom, ids, sd, auto=voertuig_mag(inst, opslag))
         try:
             ha.ws([{"type": "call_service", "domain": dom, "service": dienst, "service_data": sd,
                     "target": {"entity_id": ids}}], streng=True)

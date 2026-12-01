@@ -4,8 +4,9 @@ Bestand: /data/rechten.json. Alleen te wijzigen door een mens op het Rechten-sch
 door een HA-beheerder (of eigenaar) die niet als tablet gemarkeerd is. Het portaal kan niets zetten (er is geen
 berichtsoort voor), een HA-automatisering ook niet (het scherm neemt alleen de ingress van HA aan).
 
-    huis         {bedienen, temperatuur, verplaatsen, hernoemen, ruimtes, bouwen}: wat de assistent in dit huis mag
-                 (hernoemen: naam en icoon van een apparaat, sinds 0.3.6; ontbreekt in een oud bestand = uit)
+    huis         {bedienen, temperatuur, verplaatsen, hernoemen, ruimtes, bouwen, voertuig}: wat de assistent in dit
+                 huis mag (hernoemen: naam en icoon van een apparaat, sinds 0.3.6; voertuig "Auto bedienen": laden en
+                 voorverwarmen van een gekoppelde auto, zie voertuig.py, sinds 0.4.26; ontbreekt in een oud bestand = uit)
     temp_min/max grenzen van de bewoner, altijd binnen de buitengrenzen uit de add-on-opties
     gebruikers   {ha_id: {naam, soort: hoofd|gezin|tablet|geen, rechten: {vragen, bedienen, voorstellen, goedkeuren,
                  terugdraaien}}}
@@ -22,10 +23,10 @@ import re
 import threading
 import time
 
-HUIS_SOORTEN = ("bedienen", "temperatuur", "verplaatsen", "hernoemen", "ruimtes", "bouwen")
+HUIS_SOORTEN = ("bedienen", "temperatuur", "verplaatsen", "hernoemen", "ruimtes", "bouwen", "voertuig")
 HUIS_UITLEG = {"bedienen": "Apparaten bedienen", "temperatuur": "Temperatuur regelen",
                "verplaatsen": "Apparaten verplaatsen", "hernoemen": "Apparaten hernoemen",
-               "ruimtes": "Ruimtes beheren", "bouwen": "Huis aanpassen"}
+               "ruimtes": "Ruimtes beheren", "bouwen": "Huis aanpassen", "voertuig": "Auto bedienen"}
 GEBRUIKER_RECHTEN = ("vragen", "bedienen", "voorstellen", "goedkeuren", "terugdraaien")
 SOORTEN = ("hoofd", "gezin", "tablet", "geen")
 STANDAARD = {
@@ -235,6 +236,7 @@ class Rechten:
             if OUDE_HELPERS["bouwen"] not in states:
                 # Het recht "Huis aanpassen" stond vroeger alleen in het portaal; zonder helper: uit (veilig).
                 huis["bouwen"] = False
+            huis["voertuig"] = False  # een auto bedienen kende het oude systeem niet; altijd eerst dicht
             self.opslag._schrijf(BESTAND, {"huis": huis, "temp_min": TEMP_STANDAARD[0], "temp_max": TEMP_STANDAARD[1],
                                            "gebruikers": {}, "gewijzigd_door": "overname", "gewijzigd_op": time.time()})
             return True

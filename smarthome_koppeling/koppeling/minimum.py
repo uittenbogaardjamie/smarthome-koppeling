@@ -14,12 +14,16 @@ Afspraken:
 - Hooguit 3 keer per uur per thermostaat. Zet iets hem daarna steeds weer laag, dan stopt het kastje voor dat uur en
   meldt het dat één keer in het logboek, zodat het nooit eindeloos tegen een automatisering in vecht.
 - Alleen omhoog en alleen naar het minimum; het maximum bewaakt het kastje (nog) niet.
+- Nooit de klimaatregeling van een auto (0.4.26, voertuig.py), ook niet met "Auto bedienen" aan: het minimum gaat over
+  het huis, en voorverwarmen kost accu. Het kastje leest daarvoor het entiteitenregister, maar alleen in een ronde waarin
+  iets te laag staat (de ronde draait elke 30 s). Lukt dat lezen niet, dan doet hij in die ronde niets.
 """
 from __future__ import annotations
 
 import logging
 import time
 
+from . import voertuig
 from .grens import SCHRIJF_SLOT
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
@@ -69,6 +73,18 @@ class Bewaker:
         self.ingrepen: dict[str, list[float]] = {}  # entity_id -> tijdstippen van ingrijpen
         self.gestopt: dict[str, float] = {}     # entity_id -> tot wanneer het kastje er niet meer aankomt
 
+    def _autos(self) -> set[str] | None:
+        """De entity_id's van auto's (platform in het entiteitenregister), of None als het register niet te lezen is.
+        Eén aparte ws-aanroep met alleen het register, alleen als er iets te laag staat."""
+        try:
+            (ents,) = self.ha.ws([{"type": "config/entity_registry/list"}], streng=True)
+        except (HaFout, ValueError, TypeError) as e:
+            log.warning("minimum: entiteitenregister niet te lezen, deze ronde niets: %s", e)
+            return None
+        if not isinstance(ents, list):
+            return None
+        return {e.get("entity_id") for e in ents if isinstance(e, dict) and voertuig.is_voertuig(e.get("platform"))}
+
     def ronde(self) -> list[dict]:
         """Eén ronde. Geeft terug wat het kastje deed (voor tests en het log)."""
         if self.inst.alleen_lezen:
@@ -86,6 +102,12 @@ class Bewaker:
             x = te_laag(s, tmin)
             if x:
                 laag[s["entity_id"]] = (s, *x)
+        if laag:
+            autos = self._autos()
+            if autos is None:  # register niet te lezen: niet weten wat een auto is, dus deze ronde niets (dicht)
+                self.vorige = set()
+                return []
+            laag = {e: v for e, v in laag.items() if e not in autos}
         gedaan = []
         for eid, (s, veld, oud) in laag.items():
             if eid not in self.vorige or self.gestopt.get(eid, 0) > nu:
