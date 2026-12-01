@@ -278,9 +278,29 @@ function regelErbij(waarden) {
     else for (const i of t.querySelectorAll('input')) i.value = i.classList.contains('r-aantal') ? '1' : '';
     herbereken();
   });
+  // Volgorde: de regels staan op de factuur zoals op het scherm
+  t.querySelector('.r-op').addEventListener('click', () => {
+    if (t.previousElementSibling) t.parentNode.insertBefore(t, t.previousElementSibling);
+    herbereken();
+    t.querySelector(t.previousElementSibling ? '.r-op' : '.r-neer').focus();
+  });
+  t.querySelector('.r-neer').addEventListener('click', () => {
+    if (t.nextElementSibling) t.parentNode.insertBefore(t.nextElementSibling, t);
+    herbereken();
+    t.querySelector(t.nextElementSibling ? '.r-neer' : '.r-op').focus();
+  });
   $('n-regels').appendChild(t);
   if ($('n-regels').children.length >= 50) $('n-regel-erbij').disabled = true;
+  pijlenBijwerken();
   return t;
+}
+
+function pijlenBijwerken() {
+  const rijen = [...$('n-regels').children];
+  rijen.forEach((r, i) => {
+    r.querySelector('.r-op').disabled = i === 0;
+    r.querySelector('.r-neer').disabled = i === rijen.length - 1;
+  });
 }
 
 function regelsUitScherm() {
@@ -298,6 +318,7 @@ function herbereken() {
   clearTimeout(rekenTimer);
   rekenTimer = setTimeout(rekenNu, 250);
   $('n-regel-erbij').disabled = $('n-regels').children.length >= 50;
+  pijlenBijwerken();
 }
 
 async function rekenNu() {

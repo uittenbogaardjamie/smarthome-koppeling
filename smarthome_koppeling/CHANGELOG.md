@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.29
+
+- Facturen: bij een nieuwe factuur zet je regels met de knopjes ↑ en ↓ in de goede volgorde. Zo staan ze ook op de factuur.
+
 ## 0.4.28
 
 - Facturen: **Logo weghalen** vraagt eerst of je het zeker weet. Eén verkeerde tik haalde je logo meteen weg.

@@ -158,18 +158,19 @@ input[type="date"] { min-width: 0; -webkit-appearance: none; appearance: none; t
 .regel { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: end; }
 .regel .omschrijving { grid-column: 1 / -1; }
 .regel .r-uitkomst { min-height: 50px; display: flex; flex-direction: column; justify-content: center; margin-bottom: 14px; }
-.regel .r-weg { margin-bottom: 14px; grid-column: 2; justify-self: end; }
-.regel:has(.r-tarief-veld[hidden]) .r-weg { grid-column: auto; }
+.regel .r-knoppen { margin-bottom: 14px; grid-column: 2; justify-self: end; display: flex; gap: 8px; }
+.regel:has(.r-tarief-veld[hidden]) .r-knoppen { grid-column: auto; }
+.regel .r-op, .regel .r-neer { min-width: 48px; padding-left: 10px; padding-right: 10px; font-size: 20px; }
 .r-bedrag { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .r-fout { color: var(--fout); font-size: 15px; font-weight: 600; }
 @media (min-width: 760px) {
   .regel { grid-template-columns: 1fr 120px 150px 110px; }
   .regel .omschrijving { grid-column: 1 / 2; }
-  .regel .r-uitkomst { grid-column: 1 / 4; }
-  .regel .r-weg { grid-column: 4; justify-self: stretch; }
-  .regel:has(.r-tarief-veld[hidden]) .r-weg { grid-column: 3; }
+  .regel .r-uitkomst { grid-column: 1 / 2; }
+  .regel .r-knoppen { grid-column: 2 / 5; justify-self: end; }
+  .regel:has(.r-tarief-veld[hidden]) .r-knoppen { grid-column: 2 / 4; }
   .regel:has(.r-tarief-veld[hidden]) { grid-template-columns: 1fr 120px 150px; }
-  .regel:has(.r-tarief-veld[hidden]) .r-uitkomst { grid-column: 1 / 3; }
+  .regel:has(.r-tarief-veld[hidden]) .r-uitkomst { grid-column: 1 / 2; }
 }
 
 .totalen { margin-top: 18px; }
