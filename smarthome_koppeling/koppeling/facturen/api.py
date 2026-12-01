@@ -1,0 +1,575 @@
+"""De ingang van de module Facturen: verwerk(methode, pad, query, body) -> (status, inhoud).
+
+Vervangt de FastAPI-app van de proef (facturen/app/main.py): dezelfde paden ("api/..."), dezelfde antwoorden en
+dezelfde Nederlandse foutzinnen. De controle van de invoer die pydantic deed, staat hier met de hand en is minstens
+zo streng: onbekende velden geweigerd, lengtes, stuurtekens, e-mail, hooguit 50 regels, alleen echte getallen en
+echte ja/nee-waarden. De pdf gaat niet via verwerk maar via pdf_voor (chat.py: GET lokaal/facturen/pdf/<id>).
+
+Wie dit mag aanroepen, bepaalt chat.py (slot van het portaal + HA-beheerder die geen tablet is). Hier draait alles
+synchroon (chat.py roept het aan in asyncio.to_thread). De log noemt nooit klantnamen, bedragen of mailadressen.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import traceback
+from datetime import date, timedelta
+from pathlib import Path
+from urllib.parse import parse_qs
+
+from . import geld, mail
+from .db import Opslag, OpslagFout
+from .pdf import maak_pdf, pdf_bestandsnaam
+
+log = logging.getLogger("koppeling.facturen")
+
+KOR_ZIN = ("Factuur vrijgesteld van omzetbelasting op grond van artikel 25 Wet OB "
+           "(kleineondernemersregeling).")
+EMAIL_RE = re.compile(r"^[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[^@\s<>,;\"]+$")
+NUMMER_RE = re.compile(r"^\d{4}-\d{4}$")
+AANVRAAG_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+DATUM_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ID_RE = re.compile(r"^-?\d{1,18}$")
+MAX_GETAL = 2 ** 53  # groter is altijd een fout (en past niet in SQLite)
+FOUT_ALGEMEEN = "Er klopt iets niet aan de ingevulde gegevens."
+FOUT_ONVERWACHT = "Er ging iets mis. Probeer het nog eens."
+FOUT_ADRES = "Dit adres bestaat niet."
+
+
+class Fout(Exception):
+    def __init__(self, zin: str, status: int = 422):
+        super().__init__(zin)
+        self.zin = zin
+        self.status = status
+
+
+# ---------------------------------------------------------------- invoer (in plaats van pydantic)
+class _Ongeldig(Exception):
+    """Zelfde soorten als pydantic, zodat _foutzin dezelfde zinnen geeft als de proef."""
+
+    def __init__(self, soort: str, loc: tuple, max_length: int | None = None, msg: str = ""):
+        super().__init__(soort)
+        self.soort, self.loc, self.max_length, self.msg = soort, loc, max_length, msg
+
+
+VERPLICHT = object()
+
+
+def _tekst(max_lengte: int = 200, min_lengte: int = 0, email: bool = False, kaal: bool = False):
+    """kaal=True: alleen type en lengte (aantal/prijs: geld.py leest die zelf), zonder bijsnijden."""
+    def lees(v, loc):
+        if not isinstance(v, str):
+            raise _Ongeldig("string_type", loc)
+        if not kaal:
+            v = v.strip()
+        if len(v) > max_lengte:
+            raise _Ongeldig("string_too_long", loc, max_length=max_lengte)
+        if len(v) < min_lengte:
+            raise _Ongeldig("string_too_short", loc)
+        if not kaal and any(ord(c) < 32 or ord(c) == 127 for c in v):
+            raise _Ongeldig("value_error", loc, msg="stuurtekens")
+        if email and v and not EMAIL_RE.match(v):
+            raise _Ongeldig("value_error", loc, msg="email")
+        return v
+    return lees
+
+
+def _geheel(ge: int | None = None, le: int | None = None):
+    def lees(v, loc):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise _Ongeldig("int_type", loc)
+        if isinstance(v, float):
+            if not v.is_integer():
+                raise _Ongeldig("int_from_float", loc)
+            v = int(v)
+        if abs(v) > MAX_GETAL or (ge is not None and v < ge) or (le is not None and v > le):
+            raise _Ongeldig("int_range", loc)
+        return v
+    return lees
+
+
+def _janee(v, loc):
+    if not isinstance(v, bool):
+        raise _Ongeldig("bool_type", loc)
+    return v
+
+
+def _keuze(*waarden, of_niets: bool = False):
+    def lees(v, loc):
+        if v is None and of_niets:
+            return None
+        if isinstance(v, bool) or not any(type(v) is type(w) and v == w for w in waarden):
+            raise _Ongeldig("literal_error", loc)
+        return v
+    return lees
+
+
+def _datum(v, loc):
+    if not isinstance(v, str) or not DATUM_RE.match(v):
+        raise _Ongeldig("date_type", loc)
+    try:
+        return date.fromisoformat(v)
+    except ValueError:
+        raise _Ongeldig("date_from_datetime_parsing", loc) from None
+
+
+def _aanvraag(v, loc):
+    if v is None:
+        return None
+    if not isinstance(v, str) or not AANVRAAG_RE.match(v):
+        raise _Ongeldig("string_pattern_mismatch", loc)
+    return v
+
+
+def _lijst(model, min_lengte: int = 0, max_lengte: int = 50):
+    def lees(v, loc):
+        if not isinstance(v, list):
+            raise _Ongeldig("list_type", loc)
+        if len(v) > max_lengte:
+            raise _Ongeldig("too_long", loc)
+        if len(v) < min_lengte:
+            raise _Ongeldig("too_short", loc)
+        return [_lees(model, x, loc + (i,)) for i, x in enumerate(v)]
+    return lees
+
+
+def _lees(model: tuple, data, loc: tuple = ()) -> dict:
+    """model: (naam, lezer, standaard) per veld, in de volgorde van de proef. Eerste fout telt (net als _foutzin)."""
+    if not isinstance(data, dict):
+        raise _Ongeldig("model_type", loc)
+    uit = {}
+    for naam, lezer, standaard in model:
+        if naam not in data:
+            if standaard is VERPLICHT:
+                raise _Ongeldig("missing", loc + (naam,))
+            uit[naam] = list(standaard) if isinstance(standaard, list) else standaard
+            continue
+        uit[naam] = lezer(data[naam], loc + (naam,))
+    namen = {m[0] for m in model}
+    for k in data:
+        if k not in namen:
+            raise _Ongeldig("extra_forbidden", loc + (str(k)[:40],))
+    return uit
+
+
+INSTELLINGEN_IN = (
+    ("bedrijfsnaam", _tekst(), ""), ("adres", _tekst(), ""), ("postcode", _tekst(), ""), ("plaats", _tekst(), ""),
+    ("kvk", _tekst(), ""), ("btw_id", _tekst(), ""), ("iban", _tekst(), ""), ("tnv", _tekst(), ""),
+    ("email", _tekst(email=True), ""), ("telefoon", _tekst(), ""),
+    ("btw_regeling", _keuze("btw", "kor"), "btw"), ("standaard_tarief", _keuze(21, 9, 0), 21),
+    ("kor_zin", _tekst(300), KOR_ZIN), ("betaaltermijn", _geheel(0, 365), 14),
+    ("mail_server", _tekst(), ""), ("mail_poort", _geheel(1, 65535), 587), ("mail_gebruiker", _tekst(), ""),
+    ("mail_afzender", _tekst(email=True), ""), ("mail_eigen_adres", _tekst(email=True), ""),
+)
+STANDAARD_INSTELLINGEN = {naam: standaard for naam, _, standaard in INSTELLINGEN_IN}
+KLANT_IN = (("naam", _tekst(min_lengte=1), VERPLICHT), ("adres", _tekst(), ""), ("postcode", _tekst(), ""),
+            ("plaats", _tekst(), ""), ("email", _tekst(email=True), ""), ("verborgen", _janee, False))
+REGEL_IN = (("omschrijving", _tekst(), ""), ("aantal", _tekst(30, kaal=True), ""),
+            ("prijs", _tekst(30, kaal=True), ""), ("tarief", _keuze(21, 9, 0, of_niets=True), None))
+BEREKEN_IN = (("regels", _lijst(REGEL_IN, 0, 50), []),)
+FACTUUR_IN = (("klant_id", _geheel(), VERPLICHT), ("datum", _datum, VERPLICHT),
+              ("regels", _lijst(REGEL_IN, 1, 50), VERPLICHT), ("ook_naar_klant", _janee, False),
+              ("aanvraag", _aanvraag, None))
+STARTNUMMER_IN = (("jaar", _geheel(2000, 2099), VERPLICHT), ("volgnr", _geheel(1, 9999), VERPLICHT))
+BETAALD_IN = (("betaald", _janee, VERPLICHT),)
+MAIL_IN = (("ook_naar_klant", _janee, False),)
+
+VELDNAMEN = {
+    "bedrijfsnaam": "Bedrijfsnaam", "adres": "Adres", "postcode": "Postcode", "plaats": "Plaats",
+    "kvk": "KvK-nummer", "btw_id": "Btw-id", "iban": "IBAN", "tnv": "Ten name van",
+    "email": "E-mailadres", "telefoon": "Telefoon", "btw_regeling": "Btw-regeling",
+    "standaard_tarief": "Btw-tarief", "kor_zin": "Zin onder de factuur",
+    "betaaltermijn": "Betaaltermijn", "mail_server": "Mailserver", "mail_poort": "Poort",
+    "mail_gebruiker": "Gebruikersnaam", "mail_afzender": "Afzender",
+    "mail_eigen_adres": "Mijn eigen adres", "naam": "Naam", "klant_id": "Klant",
+    "datum": "Datum", "regels": "Regels", "omschrijving": "Omschrijving", "aantal": "Aantal",
+    "prijs": "Prijs", "tarief": "Btw-tarief", "jaar": "Jaar", "volgnr": "Nummer",
+}
+
+
+def _foutzin(e: _Ongeldig) -> str:
+    """Zelfde zinnen als _foutzin in de proef."""
+    loc = list(e.loc)
+    soort = e.soort
+    if soort == "json_invalid" or not loc:
+        return FOUT_ALGEMEEN
+    if soort == "extra_forbidden":
+        return "Er werd een onbekend veld meegestuurd."
+    regel = ""
+    if len(loc) >= 2 and loc[0] == "regels" and isinstance(loc[1], int):
+        regel = f"Regel {loc[1] + 1}: "
+    naam = VELDNAMEN.get(str(loc[-1]), "Een veld")
+    if loc == ["regels"] and soort == "too_long":
+        return "Een factuur kan hooguit 50 regels hebben."
+    if loc == ["regels"] and soort == "too_short":
+        return "Zet minstens één regel op de factuur."
+    if soort == "string_too_long":
+        return f"{regel}{naam} is te lang (hooguit {e.max_length} tekens)."
+    if soort == "string_too_short":
+        return f"{regel}Vul {naam.lower()} in."
+    if soort == "value_error" and e.msg == "email":
+        return f"{naam}: dit is geen geldig e-mailadres."
+    if soort == "value_error" and e.msg == "stuurtekens":
+        return f"{regel}{naam} bevat tekens die niet kunnen."
+    return f"{regel}{naam} klopt niet."
+
+
+# ---------------------------------------------------------------- hulpjes (uit de proef)
+def _regels_lezen(regels: list[dict], kor: bool, standaard_tarief: int, streng: bool):
+    """Geeft (goede regels, per regel {bedrag|fout})."""
+    goed, uitkomst = [], []
+    for i, r in enumerate(regels, start=1):
+        leeg = not (r["omschrijving"] or r["prijs"].strip())  # aantal staat standaard op 1
+        if leeg and not streng:
+            uitkomst.append({})
+            continue
+        try:
+            if not r["omschrijving"]:
+                raise geld.GeldFout("Vul een omschrijving in.")
+            aantal = geld.lees_aantal(r["aantal"])
+            prijs = geld.lees_bedrag(r["prijs"])
+        except geld.GeldFout as e:
+            if streng:
+                raise Fout(f"Regel {i}: {e}") from None
+            uitkomst.append({"fout": str(e)})
+            continue
+        tarief = 0 if kor else (r["tarief"] if r["tarief"] is not None else standaard_tarief)
+        regel = {"omschrijving": r["omschrijving"], "aantal": aantal, "prijs": prijs, "tarief": tarief}
+        goed.append(regel)
+        b = geld.regel_bedrag(aantal, prijs)
+        uitkomst.append({"bedrag": b, "bedrag_tekst": geld.euro(b)})
+    return goed, uitkomst
+
+
+def _totalen_tekst(t: dict) -> dict:
+    return {
+        "subtotaal": t["subtotaal"], "subtotaal_tekst": geld.euro(t["subtotaal"]),
+        "btw": [dict(b, btw_tekst=geld.euro(b["btw"]), grondslag_tekst=geld.euro(b["grondslag"]))
+                for b in t["btw"]],
+        "btw_totaal": t["btw_totaal"],
+        "totaal": t["totaal"], "totaal_tekst": geld.euro(t["totaal"]),
+    }
+
+
+def _is_ingesteld(inst: dict) -> bool:
+    return all(inst.get(k) for k in ("bedrijfsnaam", "adres", "plaats", "iban"))
+
+
+def _factuur_naar_buiten(f: dict) -> dict:
+    g = f["gegevens"]
+    kor = g["regeling"] == "kor"
+    t = geld.totalen(g["regels"], kor)
+    regels = [{"omschrijving": r["omschrijving"], "aantal_tekst": geld.aantal_tekst(r["aantal"]),
+               "prijs_tekst": geld.euro(r["prijs"]), "tarief": None if kor else r["tarief"],
+               "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"]))}
+              for r in g["regels"]]
+    return {
+        "id": f["id"], "nummer": f["nummer"], "datum": f["datum"],
+        "vervaldatum": f["vervaldatum"], "klant_id": f["klant_id"], "klant": g["klant"],
+        "regeling": g["regeling"], "regels": regels, "totalen": _totalen_tekst(t),
+        "credit_bij": g.get("credit_bij"), "credit_van": f["credit_van"],
+        "credit_nummer": f.get("credit_nummer"),
+        "gemaild": f["gemaild"], "gemaild_aan": f["gemaild_aan"], "gemaild_op": f["gemaild_op"],
+        "mail_fout": f["mail_fout"], "betaald": f["betaald"],
+        "klant_heeft_email": bool(g["klant"].get("email")),
+    }
+
+
+def _afzender(inst: dict) -> dict:
+    return {k: inst[k] for k in ("bedrijfsnaam", "adres", "postcode", "plaats", "kvk",
+                                 "btw_id", "iban", "tnv", "email", "telefoon")}
+
+
+def _id(tekst: str, veld: str) -> int:
+    """Getal uit het pad; anders dezelfde 422 als FastAPI bij een pad-parameter die geen getal is."""
+    if not ID_RE.match(tekst):
+        raise _Ongeldig("int_parsing", ("path", veld))
+    return int(tekst)
+
+
+# ---------------------------------------------------------------- de module
+class Facturen:
+    """Eén per kastje. datamap: <datamap van de add-on>/facturen. wachtwoord: functie die het mailwachtwoord geeft
+    (uit de add-on-optie; elke keer opnieuw gevraagd, nooit bewaard). verzender: alleen voor de tests."""
+
+    def __init__(self, datamap: str | Path, verzender=None, wachtwoord=None):
+        self.datamap = Path(datamap)
+        self.opslag = Opslag(self.datamap)
+        self.verzender = verzender or mail.SmtpVerzender()
+        mail.zet_wachtwoord_bron(wachtwoord)
+
+    # ----- ingang
+    def verwerk(self, methode: str, pad: str, query: str = "", body=None) -> tuple[int, object]:
+        """methode GET|POST|PUT|PATCH|DELETE, pad 'api/...', query 'jaar=2026', body dict of None.
+        Geeft (status, inhoud); inhoud is een dict of (bij de lijsten) een list, altijd JSON-baar."""
+        try:
+            return 200, self._route(str(methode or "").upper(), str(pad or ""), str(query or ""), body)
+        except Fout as e:
+            return e.status, {"fout": e.zin}
+        except OpslagFout as e:
+            return e.status, {"fout": e.zin}
+        except _Ongeldig as e:
+            return 422, {"fout": _foutzin(e)}
+        except Exception as e:  # noqa: BLE001 - nooit een stack trace of inhoud naar buiten
+            plek = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
+            log.error("facturen: onverwachte fout (%s%s)", type(e).__name__,
+                      f" in {Path(plek.filename).name}:{plek.lineno}" if plek else "")
+            return 500, {"fout": FOUT_ONVERWACHT}
+
+    def pdf_voor(self, factuur_id: int) -> tuple[bytes, str]:
+        """(inhoud, bestandsnaam). Gooit Fout (404) als de factuur niet bestaat. Is de pdf weg, dan wordt hij
+        opnieuw gemaakt uit de bewaarde gegevens."""
+        if isinstance(factuur_id, bool) or not isinstance(factuur_id, int):
+            raise Fout("Deze factuur bestaat niet.", 404)
+        f = self._haal_factuur(factuur_id)
+        return self._zorg_voor_pdf(f).read_bytes(), pdf_bestandsnaam(f["nummer"])
+
+    # ----- intern
+    def _instellingen(self) -> dict:
+        return {**STANDAARD_INSTELLINGEN, **self.opslag.instellingen()}
+
+    def _pdf_pad(self, f: dict) -> Path:
+        nummer = f["nummer"]
+        if not NUMMER_RE.match(nummer):  # komt uit de database, maar toch
+            raise Fout("Deze factuur heeft een vreemd nummer.", 500)
+        return self.datamap / nummer[:4] / f"{nummer}.pdf"
+
+    def _zorg_voor_pdf(self, f: dict, opnieuw: bool = False) -> Path:
+        pad = self._pdf_pad(f)
+        if opnieuw or not pad.exists():
+            pad.parent.mkdir(parents=True, exist_ok=True)
+            tijdelijk = pad.with_suffix(".pdf.tmp")
+            tijdelijk.write_bytes(maak_pdf(f))
+            os.replace(tijdelijk, pad)
+        return pad
+
+    def _haal_factuur(self, factuur_id: int) -> dict:
+        f = self.opslag.factuur(factuur_id)
+        if not f:
+            raise Fout("Deze factuur bestaat niet.", 404)
+        return f
+
+    def _mail_factuur(self, f: dict, ook_naar_klant: bool) -> dict:
+        inst = self._instellingen()
+        naar_klant = bool(ook_naar_klant and f["gegevens"]["klant"].get("email"))
+        try:
+            pdf = self._zorg_voor_pdf(f).read_bytes()
+            bericht, ontvangers = mail.maak_factuurmail(inst, f, pdf, naar_klant)
+            mail.verstuur(self.verzender, inst, bericht, ontvangers)
+        except mail.MailFout as e:
+            self.opslag.zet_mailstatus(f["id"], False, "", e.zin)
+            return {"gelukt": False,
+                    "melding": f"De factuur is gemaakt, maar niet gemaild: {e.zin}."}
+        aan = ", ".join(ontvangers)
+        self.opslag.zet_mailstatus(f["id"], True, aan, "")
+        wie = "naar jou en naar de klant" if naar_klant else "naar je eigen mailadres"
+        return {"gelukt": True, "melding": f"De factuur is gemaild {wie}."}
+
+    def _route(self, m: str, pad: str, query: str, body):
+        delen = pad.split("/")
+        if len(delen) < 2 or delen[0] != "api" or any(not d for d in delen[1:]) or len(pad) > 200:
+            raise Fout(FOUT_ADRES, 404)
+        d = delen[1:]
+        n = len(d)
+
+        # ----- status en instellingen
+        if d == ["status"] and m == "GET":
+            return self._status()
+        if d == ["instellingen"] and m == "GET":
+            return self._lees_instellingen()
+        if d == ["instellingen"] and m == "PUT":
+            return self._bewaar_instellingen(_lees(INSTELLINGEN_IN, body))
+        if d == ["startnummer"] and m == "GET":
+            return self._lees_startnummer(query)
+        if d == ["startnummer"] and m == "PUT":
+            s = _lees(STARTNUMMER_IN, body)
+            self.opslag.zet_startnummer(s["jaar"], s["volgnr"])
+            return self.opslag.volgend_nummer(s["jaar"])
+        if d == ["mail", "test"] and m == "POST":
+            return self._testmail()
+
+        # ----- klanten
+        if d == ["klanten"] and m == "GET":
+            return self.opslag.klanten()
+        if d == ["klanten"] and m == "POST":
+            k = _lees(KLANT_IN, body)
+            if self.opslag.aantal_klanten() >= 5000:
+                raise Fout("Er kunnen geen klanten meer bij.")
+            return self.opslag.klant(self.opslag.nieuwe_klant(k))
+        if n == 2 and d[0] == "klanten" and m == "PUT":
+            klant_id = _id(d[1], "klant_id")
+            k = _lees(KLANT_IN, body)
+            self.opslag.wijzig_klant(klant_id, k)
+            return self.opslag.klant(klant_id)
+        if n == 2 and d[0] == "klanten" and m == "DELETE":
+            self.opslag.verwijder_klant(_id(d[1], "klant_id"))
+            return {"ok": True}
+
+        # ----- facturen
+        if d == ["berekenen"] and m == "POST":
+            return self._berekenen(_lees(BEREKEN_IN, body))
+        if d == ["facturen", "controle"] and m == "POST":
+            return self._controle(_lees(FACTUUR_IN, body))
+        if d == ["facturen"] and m == "POST":
+            return self._maak_factuur(_lees(FACTUUR_IN, body))
+        if d == ["facturen"] and m == "GET":
+            return [_factuur_naar_buiten(f) for f in self.opslag.facturen()]
+        if n == 2 and d[0] == "facturen" and m == "GET":
+            return _factuur_naar_buiten(self._haal_factuur(_id(d[1], "factuur_id")))
+        if n == 2 and d[0] == "facturen" and m in ("PUT", "PATCH", "DELETE"):
+            self._haal_factuur(_id(d[1], "factuur_id"))
+            raise Fout("Een gemaakte factuur kan niet meer veranderd of weggegooid worden. "
+                       "Klopt er iets niet? Maak dan een creditfactuur.", 409)
+        if n == 3 and d[0] == "facturen" and d[2] == "betaald" and m == "PUT":
+            factuur_id = _id(d[1], "factuur_id")
+            b = _lees(BETAALD_IN, body)
+            self.opslag.zet_betaald(factuur_id, b["betaald"])
+            return _factuur_naar_buiten(self._haal_factuur(factuur_id))
+        if n == 3 and d[0] == "facturen" and d[2] == "mail" and m == "POST":
+            factuur_id = _id(d[1], "factuur_id")
+            return self._mail_opnieuw(factuur_id, _lees(MAIL_IN, body))
+        if n == 3 and d[0] == "facturen" and d[2] == "credit" and m == "POST":
+            factuur_id = _id(d[1], "factuur_id")
+            return self._creditfactuur(factuur_id, _lees(MAIL_IN, body))
+        raise Fout(FOUT_ADRES, 404)
+
+    def _status(self) -> dict:
+        inst = self._instellingen()
+        return {"ingesteld": _is_ingesteld(inst),
+                "mail_klaar": not mail.nog_niet_ingesteld(inst),
+                "vandaag": date.today().isoformat()}
+
+    def _lees_instellingen(self) -> dict:
+        inst = self._instellingen()
+        return {**inst, "kor_zin_standaard": KOR_ZIN,
+                "wachtwoord_aanwezig": bool(mail.wachtwoord()),
+                "mail_reden": mail.nog_niet_ingesteld(inst),
+                "ingesteld": _is_ingesteld(inst)}
+
+    def _bewaar_instellingen(self, waarden: dict) -> dict:
+        waarden["iban"] = re.sub(r"\s+", "", waarden["iban"]).upper()
+        if waarden["iban"] and not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{10,30}", waarden["iban"]):
+            raise Fout("IBAN: dit lijkt geen rekeningnummer. Voorbeeld: NL00BANK0123456789.")
+        if not waarden["kor_zin"]:
+            waarden["kor_zin"] = KOR_ZIN
+        self.opslag.bewaar_instellingen(waarden)
+        return self._lees_instellingen()
+
+    def _lees_startnummer(self, query: str) -> dict:
+        q = parse_qs(query, keep_blank_values=True) if query else {}
+        jaar = None
+        if q.get("jaar"):
+            tekst = q["jaar"][-1]
+            if not re.fullmatch(r"-?\d{1,9}", tekst):
+                raise _Ongeldig("int_parsing", ("query", "jaar"))
+            jaar = int(tekst)
+        jaar = jaar or date.today().year
+        if not 2000 <= jaar <= 2099:
+            raise Fout("Dat jaar kan niet.")
+        return self.opslag.volgend_nummer(jaar)
+
+    def _testmail(self) -> dict:
+        inst = self._instellingen()
+        reden = mail.nog_niet_ingesteld(inst)
+        if reden:
+            return {"gelukt": False, "melding": f"De testmail is niet verstuurd: {reden}."}
+        try:
+            bericht, ontvangers = mail.maak_testmail(inst)
+            mail.verstuur(self.verzender, inst, bericht, ontvangers)
+        except mail.MailFout as e:
+            return {"gelukt": False, "melding": f"De testmail is niet verstuurd: {e.zin}."}
+        return {"gelukt": True, "melding": f"Testmail verstuurd naar {inst['mail_eigen_adres']}."}
+
+    def _berekenen(self, b: dict) -> dict:
+        inst = self._instellingen()
+        kor = inst["btw_regeling"] == "kor"
+        goed, uitkomst = _regels_lezen(b["regels"], kor, inst["standaard_tarief"], streng=False)
+        return {"regels": uitkomst, "totalen": _totalen_tekst(geld.totalen(goed, kor)),
+                "regeling": inst["btw_regeling"]}
+
+    def _controleer(self, fi: dict):
+        inst = self._instellingen()
+        if not _is_ingesteld(inst):
+            raise Fout("Vul eerst je eigen gegevens in bij Instellingen.")
+        if not 2000 <= fi["datum"].year <= 2099:
+            raise Fout("Die datum kan niet.")
+        klant = self.opslag.klant(fi["klant_id"])
+        if not klant:
+            raise Fout("Kies een klant.")
+        kor = inst["btw_regeling"] == "kor"
+        goed, _ = _regels_lezen(fi["regels"], kor, inst["standaard_tarief"], streng=True)
+        return inst, klant, kor, goed
+
+    def _controle(self, fi: dict) -> dict:
+        inst, klant, kor, goed = self._controleer(fi)
+        verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
+        nf = self.opslag.volgend_nummer(fi["datum"].year)
+        return {"klant": {k: klant[k] for k in ("naam", "adres", "postcode", "plaats", "email")},
+                "datum": fi["datum"].isoformat(), "vervaldatum": verval.isoformat(),
+                "regeling": inst["btw_regeling"],
+                "regels": [{"omschrijving": r["omschrijving"],
+                            "aantal_tekst": geld.aantal_tekst(r["aantal"]),
+                            "prijs_tekst": geld.euro(r["prijs"]),
+                            "tarief": None if kor else r["tarief"],
+                            "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"]))}
+                           for r in goed],
+                "totalen": _totalen_tekst(geld.totalen(goed, kor)),
+                "verwacht_nummer": f"{nf['jaar']}-{nf['volgnr']:04d}"}
+
+    def _maak_factuur(self, fi: dict) -> dict:
+        inst, klant, kor, goed = self._controleer(fi)
+        verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
+        gegevens = {
+            "afzender": _afzender(inst),
+            "klant": {k: klant[k] for k in ("naam", "adres", "postcode", "plaats", "email")},
+            "regeling": inst["btw_regeling"],
+            "kor_zin": inst["kor_zin"] if kor else "",
+            "betaaltermijn": inst["betaaltermijn"],
+            "regels": goed,
+        }
+        totaal = geld.totalen(goed, kor)["totaal"]
+        fid = self.opslag.maak_factuur(fi["datum"].year, fi["datum"].isoformat(), verval.isoformat(),
+                                       klant["id"], gegevens, totaal, aanvraag=fi["aanvraag"])
+        return self._na_maken(fid, fi["ook_naar_klant"])
+
+    def _na_maken(self, fid: int, ook_naar_klant: bool) -> dict:
+        f = self._haal_factuur(fid)
+        if f["gemaild"]:  # dubbel verzoek: al klaar
+            return {"factuur": _factuur_naar_buiten(f),
+                    "mail": {"gelukt": True, "melding": "De factuur was al gemaakt en gemaild."}}
+        try:
+            self._zorg_voor_pdf(f)
+        except Exception as e:  # noqa: BLE001 - de factuur staat er; de pdf komt bij openen opnieuw
+            log.error("facturen: pdf maken mislukt (%s)", type(e).__name__)
+        uitkomst = self._mail_factuur(f, ook_naar_klant)
+        return {"factuur": _factuur_naar_buiten(self._haal_factuur(fid)), "mail": uitkomst}
+
+    def _mail_opnieuw(self, factuur_id: int, mi: dict) -> dict:
+        f = self._haal_factuur(factuur_id)
+        uitkomst = self._mail_factuur(f, mi["ook_naar_klant"])
+        if not uitkomst["gelukt"]:
+            uitkomst["melding"] = uitkomst["melding"].replace(
+                "De factuur is gemaakt, maar niet gemaild", "Niet gemaild")
+        return {"factuur": _factuur_naar_buiten(self._haal_factuur(factuur_id)), "mail": uitkomst}
+
+    def _creditfactuur(self, factuur_id: int, mi: dict) -> dict:
+        orig = self._haal_factuur(factuur_id)
+        og = orig["gegevens"]
+        if og.get("credit_bij"):
+            raise Fout("Dit is al een creditfactuur.", 409)
+        inst = self._instellingen()
+        vandaag = date.today()
+        gegevens = {
+            "afzender": _afzender(inst) if _is_ingesteld(inst) else og["afzender"],
+            "klant": og["klant"],
+            "regeling": og["regeling"],
+            "kor_zin": og.get("kor_zin", ""),
+            "betaaltermijn": og.get("betaaltermijn", 14),
+            "regels": [dict(r, prijs=-r["prijs"]) for r in og["regels"]],
+            "credit_bij": orig["nummer"],
+        }
+        totaal = geld.totalen(gegevens["regels"], og["regeling"] == "kor")["totaal"]
+        fid = self.opslag.maak_factuur(vandaag.year, vandaag.isoformat(), vandaag.isoformat(),
+                                       orig["klant_id"], gegevens, totaal, credit_van=orig["id"])
+        return self._na_maken(fid, mi["ook_naar_klant"])

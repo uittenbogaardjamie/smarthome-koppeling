@@ -22,6 +22,9 @@ STANDAARD = {
     "temp_min": 10.0,
     "temp_max": 25.0,
     "schakelaars_aan_vanuit_portaal": False,
+    # Facturen (0.4.23): wachtwoord van de mail. Alleen voor facturen/mail.py; nooit loggen, nooit naar het portaal,
+    # nooit in een antwoord of in de database. Staat niet in grenzen().
+    "facturen_mail_wachtwoord": "",
 }
 
 
@@ -48,6 +51,8 @@ class Instellingen:
     # De HA-configmap (in HA: /homeassistant via `map: homeassistant_config`). Alleen kaart.py schrijft erin, en alleen
     # in www/glas-tegel/. Op de pc optioneel (`ha_config_map`); zonder map levert het portaal geen kaart.
     ha_config: Path | None = None
+    # Facturen (0.4.23): optie facturen_mail_wachtwoord. repr=False: komt nooit in een print of log van dit object.
+    facturen_mail_wachtwoord: str = field(default="", repr=False)
 
     def token(self) -> str:
         """Elke keer opnieuw gelezen; nooit loggen of doorgeven aan het portaal."""
@@ -133,4 +138,5 @@ def laad() -> Instellingen:
         schakelaars_aan_vanuit_portaal=bool(o["schakelaars_aan_vanuit_portaal"]),
         data=data, ha_basis=basis, ha_ws=ws, op_pc=op_pc, token_bestand=token_bestand,
         ha_config=ha_config,
+        facturen_mail_wachtwoord=o["facturen_mail_wachtwoord"] if isinstance(o["facturen_mail_wachtwoord"], str) else "",
     )

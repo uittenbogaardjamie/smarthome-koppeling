@@ -1,0 +1,277 @@
+/* Facturen in de add-on: zelfde sfeer als het portaalscherm (platform/app/static/portaal.css): donker paars glas,
+   crème voor wat aan staat, Bricolage Grotesque en Figtree. In het portaalscherm (iframe) een doorzichtige
+   achtergrond (klasse in-frame, gezet door app.js); los geopend de verloopachtergrond van het portaal.
+   Grote aanraakvlakken: iPad eerst. */
+:root {
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --achtergrond: linear-gradient(125deg, #253359 0%, #704588 34%, #bf507e 68%, #ed906b 100%);
+  --glas: rgba(34, 22, 58, .38);
+  --glas-sterk: rgba(34, 22, 58, .55);
+  --lijn: rgba(255, 255, 255, .14);
+  --tekst: #fff;
+  --zacht: rgba(255, 255, 255, .72);
+  --cirkel: rgba(255, 255, 255, .14);
+  --veld: rgba(255, 255, 255, .1);
+  --aan: #fff1dc;
+  --aan-ink: #30223e;
+  --aan-ico: #d48b28;
+  --aan-cirkel: #f5d8a5;
+  --goed: #b9f0d6;
+  --goed-achter: rgba(120, 220, 170, .16);
+  --let-op: #fff1dc;
+  --let-op-achter: rgba(245, 216, 165, .16);
+  --fout: #ffd0c4;
+  --fout-achter: rgba(255, 140, 120, .18);
+  --radius: 20px;
+}
+/* Geen color-scheme: dark op de pagina zelf: dan maakt de browser het iframe ondoorzichtig (zie rechten.css).
+   Alleen de invoervelden krijgen het donkere schema (datumkiezer, pijltjes). */
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; scrollbar-color: rgba(255, 255, 255, .3) transparent; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: #3a2f5c var(--achtergrond) fixed;
+  color: var(--tekst);
+  font-family: var(--body);
+  font-size: 17px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 32px);
+  overflow-x: hidden;
+}
+html.in-frame, html.in-frame body { background: transparent; }
+a { color: var(--aan); }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.01em; }
+
+/* kop (alleen los geopend) */
+.kop { max-width: 960px; margin: 0 auto; padding: calc(16px + env(safe-area-inset-top)) 20px 4px; }
+.kop h1 { margin: 2px 0 0; font-size: 28px; font-weight: 700; }
+.terug { color: var(--zacht); text-decoration: none; font-weight: 650; font-size: 15px; }
+.terug:hover { color: var(--tekst); }
+html.in-frame .kop { display: none; }
+
+main { max-width: 960px; margin: 0 auto; padding: 10px 20px 0; }
+html.in-frame main { max-width: none; padding: 0 0 8px; }
+h2 { font-size: 21px; margin: 0 0 12px; }
+h3 { font-size: 18px; margin: 4px 0 10px; }
+.tussenkop { margin: 26px 0 12px; }
+.laden { color: var(--zacht); }
+
+/* tweede rij knoppen: de vier onderdelen (het portaal heeft zelf al een tabbalk) */
+.onderdelen { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 18px; }
+.onderdelen a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px;
+  border-radius: 99px; border: 1px solid var(--lijn); background: var(--glas);
+  color: var(--zacht); text-decoration: none; font-weight: 650; font-size: 15px;
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  -webkit-tap-highlight-color: transparent;
+}
+.onderdelen a:hover { color: var(--tekst); background: var(--glas-sterk); }
+.onderdelen a[aria-current="page"] { background: var(--aan); color: var(--aan-ink); border-color: transparent; }
+.onderdelen a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.kaart {
+  background: var(--glas);
+  border: 1px solid var(--lijn);
+  border-radius: var(--radius);
+  padding: 18px;
+  margin: 0 0 14px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.kaart.rustig p { color: var(--zacht); margin: 0; }
+.ingesprongen { border-left: 3px solid var(--aan-cirkel); padding: 4px 0 4px 14px; margin: 6px 0 16px; }
+
+/* velden */
+.veld { display: block; margin: 0 0 14px; min-width: 0; }
+.veld > span { display: block; font-size: 14px; color: var(--zacht); margin-bottom: 5px; font-weight: 650; }
+.veld.smal { max-width: 280px; }
+input, select, textarea {
+  font: inherit;
+  color: var(--tekst);
+  background: var(--veld);
+  border: 1px solid var(--lijn);
+  border-radius: 14px;
+  padding: 10px 14px;
+  min-height: 50px;
+  width: 100%;
+  max-width: 100%;
+  outline: none;
+  color-scheme: dark;
+}
+input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, .5); }
+textarea { min-height: 90px; resize: vertical; }
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--zacht) 50%), linear-gradient(135deg, var(--zacht) 50%, transparent 50%);
+  background-position: calc(100% - 22px) 50%, calc(100% - 16px) 50%;
+  background-size: 6px 6px, 6px 6px;
+  background-repeat: no-repeat;
+  padding-right: 40px;
+}
+select option, select optgroup { color: #221c2e; background: #fff; }
+input:focus, select:focus, textarea:focus { border-color: rgba(255, 255, 255, .5); background-color: rgba(255, 255, 255, .14); }
+.knop:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+input[type="date"] { min-width: 0; -webkit-appearance: none; appearance: none; text-align: left; }
+
+.raster2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.raster2 .breed { grid-column: 1 / -1; }
+.rij { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.rij .veld { margin-bottom: 0; }
+
+.vink { display: flex; align-items: center; gap: 12px; min-height: 50px; margin: 6px 0; cursor: pointer; }
+.vink input { width: 26px; height: 26px; min-height: 0; margin: 0; flex: none; accent-color: var(--aan-ico); }
+.vink.klein { font-size: 15px; }
+.vink.compact { min-height: 46px; margin: 0; padding-right: 8px; }
+.vink input:disabled + span { color: var(--zacht); }
+
+/* knoppen */
+.knoppen { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0 0; }
+.knop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 50px;
+  padding: 11px 20px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: var(--aan);
+  color: var(--aan-ink);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.knop.zacht { background: var(--cirkel); color: var(--tekst); border-color: var(--lijn); }
+.knop.zacht:hover { background: rgba(255, 255, 255, .2); }
+.knop.gevaar { background: transparent; color: var(--fout); border-color: rgba(255, 208, 196, .5); }
+.knop.groot { min-height: 58px; font-size: 19px; padding: 12px 28px; }
+.knop:disabled { opacity: .6; cursor: default; }
+.knop:active:not(:disabled) { transform: translateY(1px); }
+
+/* regels van een nieuwe factuur */
+.regel { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: end; }
+.regel .omschrijving { grid-column: 1 / -1; }
+.regel .r-uitkomst { min-height: 50px; display: flex; flex-direction: column; justify-content: center; margin-bottom: 14px; }
+.regel .r-weg { margin-bottom: 14px; grid-column: 2; justify-self: end; }
+.regel:has(.r-tarief-veld[hidden]) .r-weg { grid-column: auto; }
+.r-bedrag { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.r-fout { color: var(--fout); font-size: 15px; font-weight: 600; }
+@media (min-width: 760px) {
+  .regel { grid-template-columns: 1fr 120px 150px 110px; }
+  .regel .omschrijving { grid-column: 1 / 2; }
+  .regel .r-uitkomst { grid-column: 1 / 4; }
+  .regel .r-weg { grid-column: 4; justify-self: stretch; }
+  .regel:has(.r-tarief-veld[hidden]) .r-weg { grid-column: 3; }
+  .regel:has(.r-tarief-veld[hidden]) { grid-template-columns: 1fr 120px 150px; }
+  .regel:has(.r-tarief-veld[hidden]) .r-uitkomst { grid-column: 1 / 3; }
+}
+
+.totalen { margin-top: 18px; }
+.totaalrij { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.totaalrij .bedrag { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.totaalrij.eind { font-family: var(--display); font-size: 24px; font-weight: 700; border-top: 1px solid var(--lijn); margin-top: 6px; padding-top: 10px; }
+
+/* controlescherm */
+.controle-kop { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
+.tabelwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.regels { width: 100%; border-collapse: collapse; font-size: 16px; }
+table.regels th { text-align: left; color: var(--zacht); font-weight: 650; border-bottom: 1px solid var(--lijn); padding: 6px; }
+table.regels td { border-bottom: 1px solid var(--lijn); padding: 8px 6px; vertical-align: top; }
+table.regels .getal { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.regels td.oms { word-break: break-word; }
+
+.klaar h2 { font-size: 25px; }
+
+/* lijsten */
+.lijst { list-style: none; margin: 0; padding: 0; }
+.factuur .f-boven { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.f-nummer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 20px; }
+.f-totaal { font-family: var(--display); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.f-midden { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 4px; }
+.f-klant { font-weight: 650; }
+.factuur .knoppen { margin-top: 10px; }
+.factuur .knop { min-height: 46px; padding: 8px 16px; font-size: 15px; }
+
+.klantknop {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; min-height: 50px; background: none; border: 0; padding: 0;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.klant { padding: 14px 18px; }
+.klant:hover { background: var(--glas-sterk); }
+
+.label {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--cirkel);
+  color: var(--zacht);
+}
+.label.goed { background: var(--goed-achter); color: var(--goed); }
+.label.waarschuwing { background: var(--let-op-achter); color: var(--let-op); }
+
+.klein { font-size: 14px; color: var(--zacht); }
+.uitleg { color: var(--zacht); margin: 0 0 14px; }
+.uitleg.nadruk { color: var(--aan); background: var(--let-op-achter); border: 1px solid rgba(245, 216, 165, .35); padding: 14px 16px; border-radius: 14px; }
+.goed { color: var(--goed); }
+.waarschuwing { color: var(--let-op); }
+p.waarschuwing { background: var(--let-op-achter); border: 1px solid rgba(245, 216, 165, .35); padding: 10px 14px; border-radius: 12px; margin: -6px 0 14px; }
+p.goed, p#k-mail.waarschuwing { padding: 10px 14px; border-radius: 12px; }
+p.goed { background: var(--goed-achter); }
+p#k-mail.waarschuwing { background: var(--let-op-achter); margin: 0; }
+
+.vast-onder { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 8px); }
+.vast-onder .knop { box-shadow: 0 8px 25px rgba(24, 17, 48, .35); }
+
+/* melding */
+.melding {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom) + 16px);
+  width: min(560px, calc(100% - 32px));
+  background: var(--glas-sterk);
+  border: 1px solid var(--aan-cirkel);
+  color: var(--tekst);
+  font-weight: 600;
+  padding: 14px 18px;
+  border-radius: 16px;
+  z-index: 20;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 25px rgba(24, 17, 48, .35);
+}
+.melding.fout { background: #5a2a3c; color: var(--fout); border-color: rgba(255, 208, 196, .5); }
+
+/* vraagvenster */
+.vraag {
+  border: 1px solid var(--lijn);
+  border-radius: var(--radius);
+  padding: 22px;
+  width: min(520px, calc(100% - 32px));
+  background: #3a2f5c;
+  color: var(--tekst);
+  box-shadow: 0 12px 40px rgba(24, 17, 48, .5);
+}
+.vraag::backdrop { background: rgba(20, 14, 36, .55); }
+
+/* smal scherm (telefoon) */
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .kop h1 { font-size: 24px; }
+  main, .kop { padding-left: 16px; padding-right: 16px; }
+  html.in-frame main { padding-left: 0; padding-right: 0; }
+  .raster2 { grid-template-columns: 1fr; }
+  .kaart { padding: 14px; border-radius: 16px; }
+  .onderdelen a { padding: 8px 12px; font-size: 14px; }
+  .knoppen .knop { flex: 1 1 auto; }
+  table.regels { font-size: 14px; }
+}

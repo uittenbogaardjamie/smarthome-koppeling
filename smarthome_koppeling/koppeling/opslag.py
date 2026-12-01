@@ -8,6 +8,8 @@ voorstellen/<id>    backup, wat geschreven is (hash) en status per voorstel
 journaal.jsonl      elke schrijfactie met de oude stand
 thuis.json          de tegels van het Thuis-scherm die het kastje aanvaardde (en welke niet, met de reden)
 scherm.json         het hoogste nummer van de schermcode dat het kastje ooit aannam (scherm.py; alleen omhoog)
+facturen_slot.json  of de module Facturen open is: de laatste stand die het portaal gaf (begin: dicht)
+facturen/           de gegevens van Facturen zelf (database en pdf's per jaar; facturen/api.py). Gaan nooit naar het portaal.
 """
 from __future__ import annotations
 
@@ -148,6 +150,15 @@ class Opslag:
     def bewaar_scherm_hoogste(self, nummer: int) -> None:
         with _slot:
             self._schrijf("scherm.json", {"hoogste": nummer})
+
+    # ---------------- Facturen (0.4.23): slot, alleen het portaal zet het (welkom of het antwoord op GET /)
+    def facturen_open(self) -> bool:
+        s = self._lees("facturen_slot.json", {})
+        return isinstance(s, dict) and s.get("open") is True
+
+    def bewaar_facturen_open(self, open_: bool) -> None:
+        with _slot:
+            self._schrijf("facturen_slot.json", {"open": open_ is True, "tijd": time.time()})
 
     # ---------------- journaal
     def journaal(self, soort: str, doel: str, oud, nieuw, ok: bool, wie: str = "portaal") -> None:

@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Facturen</title>
+<meta name="theme-color" content="#3a2f5c">
+<link rel="icon" href="icoon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icoon-180.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;650;700&display=swap">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="kop" id="kop">
+  <a class="terug" href="../../" id="terug">&larr; Jouw slimme huis</a>
+  <h1>Facturen</h1>
+</header>
+
+<main id="inhoud">
+  <p class="laden" id="laden">Even laden…</p>
+
+  <!-- ============ SLOT DICHT OF NIET TOEGESTAAN ============ -->
+  <section id="slot" class="kaart rustig" hidden>
+    <h2>Facturen</h2>
+    <p id="slot-zin"></p>
+  </section>
+
+  <nav class="onderdelen" id="onderdelen" aria-label="Onderdelen van Facturen" hidden>
+    <a href="#nieuw" data-naar="nieuw">Nieuwe factuur</a>
+    <a href="#facturen" data-naar="facturen">Facturen</a>
+    <a href="#klanten" data-naar="klanten">Klanten</a>
+    <a href="#instellingen" data-naar="instellingen">Instellingen</a>
+  </nav>
+
+  <!-- ============ NIEUWE FACTUUR ============ -->
+  <section id="v-nieuw" class="weergave" hidden>
+    <div id="n-invullen">
+      <p class="uitleg" id="n-niet-ingesteld" hidden>Vul eerst je eigen gegevens in bij <a href="#instellingen">Instellingen</a>.</p>
+
+      <div class="kaart">
+        <label class="veld">
+          <span>Klant</span>
+          <select id="n-klant"></select>
+        </label>
+        <div id="n-nieuwe-klant" class="ingesprongen" hidden>
+          <h3>Nieuwe klant</h3>
+          <div class="raster2">
+            <label class="veld breed"><span>Naam</span><input id="nk-naam" maxlength="200" autocomplete="off"></label>
+            <label class="veld breed"><span>Adres</span><input id="nk-adres" maxlength="200" autocomplete="off"></label>
+            <label class="veld"><span>Postcode</span><input id="nk-postcode" maxlength="200" autocomplete="off" autocapitalize="characters"></label>
+            <label class="veld"><span>Plaats</span><input id="nk-plaats" maxlength="200" autocomplete="off"></label>
+            <label class="veld breed"><span>E-mail (mag leeg)</span><input id="nk-email" type="email" maxlength="200" autocomplete="off" autocapitalize="none"></label>
+          </div>
+          <div class="knoppen">
+            <button type="button" class="knop" id="nk-bewaar">Klant bewaren</button>
+            <button type="button" class="knop zacht" id="nk-annuleer">Annuleren</button>
+          </div>
+        </div>
+        <label class="veld smal">
+          <span>Datum</span>
+          <input id="n-datum" type="date">
+        </label>
+      </div>
+
+      <h2 class="tussenkop">Wat heb je gedaan of geleverd?</h2>
+      <div id="n-regels"></div>
+      <button type="button" class="knop zacht" id="n-regel-erbij">+ Regel erbij</button>
+
+      <div class="kaart totalen" id="n-totalen" aria-live="polite"></div>
+
+      <label class="vink" id="n-klantmail-label">
+        <input type="checkbox" id="n-klantmail">
+        <span id="n-klantmail-tekst">Ook naar de klant mailen</span>
+      </label>
+
+      <div class="knoppen">
+        <button type="button" class="knop groot" id="n-verder">Verder: controleren</button>
+      </div>
+    </div>
+
+    <div id="n-controle" hidden>
+      <h2 class="tussenkop">Klopt dit?</h2>
+      <div class="kaart" id="c-inhoud"></div>
+      <p class="uitleg">Na "Maak factuur" ligt de factuur vast en krijgt hij zijn nummer. Je kunt hem daarna niet meer veranderen.</p>
+      <div class="knoppen">
+        <button type="button" class="knop groot" id="c-maak">Maak factuur</button>
+        <button type="button" class="knop zacht" id="c-terug">Terug, aanpassen</button>
+      </div>
+    </div>
+
+    <div id="n-klaar" hidden>
+      <div class="kaart klaar">
+        <h2 id="k-titel"></h2>
+        <p id="k-mail"></p>
+        <div class="knoppen">
+          <a class="knop" id="k-pdf" target="_blank" rel="noopener">Pdf bekijken</a>
+          <button type="button" class="knop" id="k-deel" hidden>Delen</button>
+          <button type="button" class="knop" id="k-mail-opnieuw" hidden>Mail opnieuw</button>
+          <button type="button" class="knop zacht" id="k-nog-een">Nog een factuur</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ FACTUREN ============ -->
+  <section id="v-facturen" class="weergave" hidden>
+    <p class="uitleg" id="f-leeg" hidden>Er zijn nog geen facturen.</p>
+    <ul class="lijst" id="f-lijst"></ul>
+  </section>
+
+  <!-- ============ KLANTEN ============ -->
+  <section id="v-klanten" class="weergave" hidden>
+    <div id="kl-overzicht">
+      <div class="knoppen">
+        <button type="button" class="knop" id="kl-nieuw">+ Nieuwe klant</button>
+        <label class="vink klein"><input type="checkbox" id="kl-toon-verborgen"><span>Toon verborgen klanten</span></label>
+      </div>
+      <p class="uitleg" id="kl-leeg" hidden>Er zijn nog geen klanten.</p>
+      <ul class="lijst" id="kl-lijst"></ul>
+    </div>
+    <div id="kl-bewerk" class="kaart" hidden>
+      <h2 id="kl-titel">Klant</h2>
+      <div class="raster2">
+        <label class="veld breed"><span>Naam</span><input id="kl-naam" maxlength="200" autocomplete="off"></label>
+        <label class="veld breed"><span>Adres</span><input id="kl-adres" maxlength="200" autocomplete="off"></label>
+        <label class="veld"><span>Postcode</span><input id="kl-postcode" maxlength="200" autocomplete="off" autocapitalize="characters"></label>
+        <label class="veld"><span>Plaats</span><input id="kl-plaats" maxlength="200" autocomplete="off"></label>
+        <label class="veld breed"><span>E-mail (mag leeg)</span><input id="kl-email" type="email" maxlength="200" autocomplete="off" autocapitalize="none"></label>
+      </div>
+      <label class="vink"><input type="checkbox" id="kl-verborgen"><span>Verbergen (niet meer in de keuzelijst)</span></label>
+      <div class="knoppen">
+        <button type="button" class="knop" id="kl-bewaar">Bewaren</button>
+        <button type="button" class="knop zacht" id="kl-annuleer">Annuleren</button>
+        <button type="button" class="knop gevaar" id="kl-weg" hidden>Klant verwijderen</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ INSTELLINGEN ============ -->
+  <section id="v-instellingen" class="weergave" hidden>
+    <p class="uitleg nadruk" id="i-welkom" hidden>Welkom! Vul eerst je eigen gegevens in. Die komen op elke factuur.</p>
+
+    <div class="kaart">
+      <h2>Je bedrijf</h2>
+      <div class="raster2">
+        <label class="veld breed"><span>Bedrijfsnaam</span><input id="i-bedrijfsnaam" maxlength="200" autocomplete="organization"></label>
+        <label class="veld breed"><span>Adres</span><input id="i-adres" maxlength="200" autocomplete="street-address"></label>
+        <label class="veld"><span>Postcode</span><input id="i-postcode" maxlength="200" autocomplete="postal-code" autocapitalize="characters"></label>
+        <label class="veld"><span>Plaats</span><input id="i-plaats" maxlength="200" autocomplete="address-level2"></label>
+        <label class="veld"><span>E-mail</span><input id="i-email" type="email" maxlength="200" autocomplete="email" autocapitalize="none"></label>
+        <label class="veld"><span>Telefoon</span><input id="i-telefoon" type="tel" maxlength="200" autocomplete="tel"></label>
+        <label class="veld"><span>KvK-nummer</span><input id="i-kvk" maxlength="200" inputmode="numeric" autocomplete="off"></label>
+        <label class="veld"><span>Btw-id</span><input id="i-btw_id" maxlength="200" autocomplete="off" autocapitalize="characters"></label>
+      </div>
+    </div>
+
+    <div class="kaart">
+      <h2>Betalen</h2>
+      <div class="raster2">
+        <label class="veld breed"><span>IBAN</span><input id="i-iban" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+        <p class="waarschuwing breed" id="i-iban-let-op" hidden>Let op: dit IBAN lijkt niet te kloppen. Kijk het nog even na.</p>
+        <label class="veld breed"><span>Ten name van</span><input id="i-tnv" maxlength="200" autocomplete="name"></label>
+        <label class="veld"><span>Betalen binnen (dagen)</span><input id="i-betaaltermijn" type="number" inputmode="numeric" min="0" max="365"></label>
+      </div>
+    </div>
+
+    <div class="kaart">
+      <h2>Btw</h2>
+      <label class="vink"><input type="radio" name="regeling" id="i-btw" value="btw"><span>Ik reken btw</span></label>
+      <label class="vink"><input type="radio" name="regeling" id="i-kor" value="kor"><span>Kleineondernemersregeling (geen btw op de factuur)</span></label>
+      <label class="veld smal" id="i-tarief-veld"><span>Gewoon tarief</span>
+        <select id="i-standaard_tarief"><option value="21">21%</option><option value="9">9%</option><option value="0">0%</option></select>
+      </label>
+      <label class="veld" id="i-kor-veld"><span>Zin onder de factuur</span>
+        <textarea id="i-kor_zin" maxlength="300" rows="3"></textarea>
+      </label>
+    </div>
+
+    <div class="kaart">
+      <h2>Factuurnummer</h2>
+      <p id="i-nummer-tekst"></p>
+      <div id="i-nummer-aanpassen" hidden>
+        <p class="uitleg">Heb je dit jaar al facturen op papier gemaakt? Vul dan het eerstvolgende nummer in.</p>
+        <div class="rij">
+          <label class="veld smal"><span>Eerstvolgende nummer</span><input id="i-volgnr" type="number" inputmode="numeric" min="1" max="9999"></label>
+          <button type="button" class="knop zacht" id="i-volgnr-bewaar">Nummer bewaren</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="kaart">
+      <h2>Mail</h2>
+      <p class="uitleg">Elke factuur gaat als pdf naar je eigen mailadres. Zo heb je alles bij elkaar in je mail.</p>
+      <div class="raster2">
+        <label class="veld breed"><span>Mijn eigen adres</span><input id="i-mail_eigen_adres" type="email" maxlength="200" autocomplete="email" autocapitalize="none"></label>
+        <label class="veld"><span>Afzender</span><input id="i-mail_afzender" type="email" maxlength="200" autocomplete="off" autocapitalize="none"></label>
+        <label class="veld"><span>Gebruikersnaam</span><input id="i-mail_gebruiker" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label class="veld"><span>Mailserver</span><input id="i-mail_server" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"></label>
+        <label class="veld"><span>Poort</span><input id="i-mail_poort" type="number" inputmode="numeric" min="1" max="65535"></label>
+      </div>
+      <p class="uitleg" id="i-wachtwoord"></p>
+      <div class="knoppen">
+        <button type="button" class="knop zacht" id="i-testmail">Stuur een testmail</button>
+      </div>
+    </div>
+
+    <div class="knoppen vast-onder">
+      <button type="button" class="knop groot" id="i-bewaar">Instellingen bewaren</button>
+    </div>
+  </section>
+</main>
+
+<div id="melding" class="melding" role="status" aria-live="polite" hidden></div>
+
+<dialog id="vraag" class="vraag">
+  <h2 id="vraag-titel"></h2>
+  <p id="vraag-tekst"></p>
+  <label class="vink" id="vraag-vink-label" hidden><input type="checkbox" id="vraag-vink"><span id="vraag-vink-tekst"></span></label>
+  <div class="knoppen">
+    <button type="button" class="knop" id="vraag-ja"></button>
+    <button type="button" class="knop zacht" id="vraag-nee">Annuleren</button>
+  </div>
+</dialog>
+
+<template id="t-regel">
+  <div class="kaart regel">
+    <label class="veld omschrijving"><span>Omschrijving</span><input class="r-omschrijving" maxlength="200" autocomplete="off"></label>
+    <label class="veld"><span>Aantal</span><input class="r-aantal" inputmode="decimal" maxlength="30" autocomplete="off" value="1"></label>
+    <label class="veld"><span>Prijs per stuk</span><input class="r-prijs" inputmode="decimal" maxlength="30" autocomplete="off" placeholder="0,00"></label>
+    <label class="veld r-tarief-veld"><span>Btw</span>
+      <select class="r-tarief"><option value="21">21%</option><option value="9">9%</option><option value="0">0%</option></select>
+    </label>
+    <div class="r-uitkomst"><span class="r-bedrag"></span><span class="r-fout"></span></div>
+    <button type="button" class="knop zacht r-weg" aria-label="Regel weghalen">Weg</button>
+  </div>
+</template>
+</body>
+</html>

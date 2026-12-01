@@ -10,6 +10,10 @@
   ingress-koppen X-Remote-User-Id / -Name / -Display-Name (HA zet die na het inloggen; een automatisering komt er niet).
 - WS alleen met een Origin van dezelfde host (geen andere website die via de sessie van de bewoner iets omzet).
 - Logt alleen soort, ok/fout en duur; nooit vragen, antwoorden of rechten-inhoud.
+- Facturen (0.4.23): GET /lokaal/facturen/… (de statische bestanden, altijd), GET /lokaal/facturen/pdf/<id> en het
+  ws-bericht `facturen`. Alleen als het slot open is (het portaal zegt het, facturen_slot.json) én de vrager een
+  HA-beheerder is die geen tablet is (zelfde controle als rechten_zet). De module (koppeling/facturen/) wordt lui
+  geladen; lukt dat niet, dan is alleen Facturen "niet beschikbaar". De gegevens blijven op het kastje.
 """
 from __future__ import annotations
 
@@ -56,6 +60,28 @@ MAX_FOTO_BODY = 8 * 1024 * 1024  # foto's worden in de browser al verkleind (160
 MAX_WS = MAX_FOTO_BODY + 64 * 1024
 HA_ID = re.compile(r"^[0-9a-f]{32}$")
 GEBRUIKERS_CACHE_SEC = 60
+# Facturen (0.4.23). Statische bestanden: alleen deze (er staat niets geheims in). De pdf alleen met slot open + recht.
+FACTUREN_MAP = STATISCH / "facturen"
+FACTUREN_VOOR = "/lokaal/facturen/"
+FACTUREN_LOKAAL = {"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
+                   "app.css": "text/css; charset=utf-8", "icoon.svg": "image/svg+xml", "icoon-180.png": "image/png",
+                   "icoon-192.png": "image/png", "icoon-512.png": "image/png",
+                   "manifest.webmanifest": "application/manifest+json"}
+FACTUREN_PDF = re.compile(r"^/lokaal/facturen/pdf/(\d{1,12})$")
+FACTUREN_METHODEN = ("GET", "POST", "PUT", "DELETE")
+MAX_FACTUREN = 100 * 1024  # per ws-bericht van dit type
+FACTUREN_TEGELIJK = 3  # per scherm; mail versturen kan ~20 s duren, de andere berichten wachten daar niet op
+FACTUREN_OPNIEUW_SEC = 60  # na een mislukte lading pas zo lang later opnieuw proberen
+ZIN_FACTUREN_SLOT = "Facturen staat niet aan voor dit huis."
+ZIN_FACTUREN_STUK = "Facturen is nu niet beschikbaar. De rest van Jouw slimme huis werkt gewoon."
+ZIN_FACTUREN_ONBEKEND = "Onbekende gebruiker: log in Home Assistant in met je eigen account."
+ZIN_FACTUREN_TABLET = "Dit account is een tablet. Facturen kan alleen met een eigen account van een beheerder."
+ZIN_FACTUREN_GEEN = "Dit account heeft geen toegang. Facturen kan alleen met een eigen account van een beheerder."
+ZIN_FACTUREN_BEHEERDER = "Alleen een beheerder van Home Assistant kan Facturen gebruiken."
+# Op de lokale noodpagina (Rechten op "/", als het portaal weg is): een link naar Facturen, alleen als het mag.
+FACTUREN_LINK = (b'<section class="kaart facturen-kaart"><h2>Facturen</h2><p class="sub">Facturen maken en bekijken kan '
+                 b'ook nu het portaal even weg is. De gegevens staan op dit kastje.</p>'
+                 b'<p><a class="knop" href="lokaal/facturen/index.html">Facturen</a></p></section>')
 
 
 def portaal_adres(portaal_url: str) -> str:
@@ -65,11 +91,15 @@ def portaal_adres(portaal_url: str) -> str:
     return f"{schema}://{p.netloc}"
 
 
-def _antwoord(status: int, inhoud: bytes, soort: str) -> Response:
+def _antwoord(status: int, inhoud: bytes, soort: str, extra: list[tuple[str, str]] | None = None) -> Response:
     h = Headers([("Content-Type", soort), ("Content-Length", str(len(inhoud))),
                  ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
-                 ("Content-Security-Policy", CSP), ("Referrer-Policy", "no-referrer")])
+                 ("Content-Security-Policy", CSP), ("Referrer-Policy", "no-referrer")] + (extra or []))
     return Response(status, HTTPStatus(status).phrase, h, inhoud)
+
+
+def _tekst(status: int, zin: str) -> Response:
+    return _antwoord(status, zin.encode("utf-8"), "text/plain; charset=utf-8")
 
 
 class ChatServer:
@@ -80,6 +110,9 @@ class ChatServer:
         self.toegestaan = {"127.0.0.1", "::1"} if op_pc else {INGRESS_IP}
         self.cache: dict[str, tuple[str, bytes]] = {}  # pad -> (sha256 uit het manifest, inhoud)
         self._gebruikers: tuple[float, list] = (0.0, [])
+        self._facturen = None  # de module (facturen.api.Facturen), lui geladen
+        self._facturen_niet_voor = 0.0  # na een mislukte lading: niet eerder opnieuw proberen
+        self._facturen_laden = asyncio.Lock()
 
     # ---------------- wie is het
     @staticmethod
@@ -133,16 +166,29 @@ class ChatServer:
         if pad in LOKAAL:
             naam, soort = LOKAAL[pad]
             return _antwoord(200, (STATISCH / naam).read_bytes(), soort)
+        if pad.startswith(FACTUREN_VOOR):
+            return await self._facturen_http(pad, req.headers)
         if pad in GETUNNELD:
             return await self._getunneld(pad, req.headers)
         return _antwoord(404, b"niet gevonden", "text/plain; charset=utf-8")
 
     @staticmethod
-    def _rechten_scherm(offline: bytes) -> Response:
-        """Het lokale Rechten-scherm op "/" met een melding (1 = geen portaal, 2 = scherm niet te controleren)."""
-        return _antwoord(200, (STATISCH / "rechten.html").read_bytes().replace(
+    def _rechten_scherm(offline: bytes, facturen: bool = False) -> Response:
+        """Het lokale Rechten-scherm op "/" met een melding (1 = geen portaal, 2 = scherm niet te controleren).
+        facturen=True: met een link naar Facturen (slot open en de vrager mag; zie _facturen_toegang)."""
+        html = (STATISCH / "rechten.html").read_bytes().replace(
             b'data-offline="0"', b'data-offline="' + offline + b'"').replace(b'href="rechten.css"', b'href="lokaal/rechten.css"')
-            .replace(b'src="rechten.js"', b'src="lokaal/rechten.js"'), "text/html; charset=utf-8")
+        html = html.replace(b'src="rechten.js"', b'src="lokaal/rechten.js"')
+        if facturen:
+            html = html.replace(b"<!--facturen-->", FACTUREN_LINK, 1)
+        return _antwoord(200, html, "text/html; charset=utf-8")
+
+    async def _noodpagina(self, offline: bytes, hid: str) -> Response:
+        try:
+            stand, mag, _ = await self._facturen_toegang(hid)
+        except Exception:  # noqa: BLE001 - de noodpagina moet er altijd komen
+            stand, mag = False, False
+        return self._rechten_scherm(offline, facturen=stand and mag)
 
     async def _getunneld(self, pad: str, h: Headers) -> Response:
         """Schermcode van het portaal, alleen als hij bij het ondertekende manifest past (scherm.py, 0.4.19).
@@ -157,9 +203,11 @@ class ChatServer:
         a = await self.k.app({"methode": "GET", "pad": pad, "gebruiker_id": hid, "naam": naam})
         if a.get("scherm") is not None:
             self.k.neem_scherm(a["scherm"])
+        if pad == "/" and a.get("facturen") is not None:  # slot van Facturen (0.4.23); ontbreekt het: niets veranderen
+            self.k.neem_facturen(a["facturen"])
         if a["status"] != 200:
             if pad == "/":  # geen portaal: het Rechten-scherm met een melding, dat werkt altijd
-                return self._rechten_scherm(b"1")
+                return await self._noodpagina(b"1", hid)
             return _antwoord(503, b"portaal niet bereikbaar", "text/plain; charset=utf-8")
         verwacht = sch.sha_voor(pad)
         if not verwacht:
@@ -169,7 +217,7 @@ class ChatServer:
             verwacht = None
         if not verwacht:
             if pad == "/":
-                return self._rechten_scherm(b"2")
+                return await self._noodpagina(b"2", hid)
             return _antwoord(503, b"scherm niet gecontroleerd", "text/plain; charset=utf-8")
         inhoud = a["inhoud"].encode("utf-8")
         if pad != "/":
@@ -193,6 +241,21 @@ class ChatServer:
                 uit = await self._api(b, hid, naam)
             try:
                 await ws.send(json.dumps({"type": "api_antwoord", "nr": nr, **uit}, ensure_ascii=False))
+            except ConnectionClosed:
+                pass
+
+        facturen_tegelijk = asyncio.Semaphore(FACTUREN_TEGELIJK)
+
+        async def facturen_taak(b: dict, nr) -> None:
+            async with facturen_tegelijk:
+                try:
+                    status, inhoud = await self._facturen_ws(b, hid)
+                except Exception as e:  # noqa: BLE001 - Facturen mag de koppeling nooit breken
+                    log.warning("facturen: fout in de afhandeling (%s)", type(e).__name__)
+                    status, inhoud = 500, {"fout": "Er ging iets mis. Probeer het nog eens."}
+            try:
+                await ws.send(json.dumps({"type": "facturen_antwoord", "nr": nr, "status": status, "inhoud": inhoud},
+                                         ensure_ascii=False))
             except ConnectionClosed:
                 pass
 
@@ -223,6 +286,17 @@ class ChatServer:
                                              ensure_ascii=False))
                 elif t == "vraag":
                     await self._vraag(ws, b, hid, naam)
+                elif t == "facturen":  # 0.4.23: eigen taak, zodat een mail van ~20 s de rest niet ophoudt
+                    groot = len(ruw if isinstance(ruw, bytes) else ruw.encode("utf-8")) > MAX_FACTUREN
+                    if groot or len(taken) >= 16:
+                        await ws.send(json.dumps({"type": "facturen_antwoord", "nr": nr, "status": 413 if groot else 429,
+                                                  "inhoud": {"fout": "Dit is te veel in één keer. Maak de factuur kleiner."
+                                                             if groot else "Even geduld: er lopen al veel verzoeken."}},
+                                                 ensure_ascii=False))
+                        continue
+                    taak = asyncio.create_task(facturen_taak(b, nr))
+                    taken.add(taak)
+                    taak.add_done_callback(taken.discard)
         except ConnectionClosed:
             pass
         finally:
@@ -316,6 +390,113 @@ class ChatServer:
         log.info("chat: vraag %s in %s ms", "ok" if uit.get("ok") else f"fout ({uit.get('code')})",
                  int((time.monotonic() - start) * 1000))
         await ws.send(json.dumps({"type": "antwoord", "nr": nr, **uit}, ensure_ascii=False))
+
+    # ---------------- Facturen (0.4.23)
+    async def _facturen_toegang(self, hid: str) -> tuple[bool, bool, str]:
+        """(slot open, vrager mag, zin). Mag: HA-beheerder die geen tablet (of 'geen toegang') is, precies de
+        controle van rechten_zet (rechten.mag_wijzigen). De zin is leeg als het open is en mag."""
+        if not self.k.facturen_open():
+            return False, False, ZIN_FACTUREN_SLOT
+        beh = await asyncio.to_thread(self._is_beheerder, hid) if hid else False
+        mag, _ = self.k.rechten.mag_wijzigen(hid, beh)
+        if mag:
+            return True, True, ""
+        soort = self.k.rechten.gebruiker(hid)["soort"] if HA_ID.match(hid or "") else None
+        zin = (ZIN_FACTUREN_ONBEKEND if soort is None else ZIN_FACTUREN_TABLET if soort == "tablet"
+               else ZIN_FACTUREN_GEEN if soort == "geen" else ZIN_FACTUREN_BEHEERDER)
+        return True, False, zin
+
+    def _laad_facturen(self):
+        """In een werkthread: importeren en de database openen. Elke fout hier betekent alleen: Facturen weg."""
+        import importlib
+        mod = importlib.import_module(".facturen.api", __package__)
+        return mod.Facturen(Path(self.k.inst.data) / "facturen",
+                            wachtwoord=lambda: getattr(self.k.inst, "facturen_mail_wachtwoord", "") or "")
+
+    async def _facturen_module(self):
+        """De module, of None als hij (nu) niet te laden is. Na een mislukking pas na 60 s opnieuw proberen."""
+        if self._facturen is not None:
+            return self._facturen
+        if time.monotonic() < self._facturen_niet_voor:
+            return None
+        async with self._facturen_laden:
+            if self._facturen is None and time.monotonic() >= self._facturen_niet_voor:
+                try:
+                    self._facturen = await asyncio.to_thread(self._laad_facturen)
+                    log.info("facturen: module geladen")
+                except Exception as e:  # noqa: BLE001 - ook ImportError/SyntaxError: de rest moet blijven werken
+                    self._facturen_niet_voor = time.monotonic() + FACTUREN_OPNIEUW_SEC
+                    log.warning("facturen: niet beschikbaar (%s)", type(e).__name__)
+        return self._facturen
+
+    async def _facturen_stand(self, hid: str) -> dict:
+        stand, mag, zin = await self._facturen_toegang(hid)
+        uit = {"stand": "open" if stand else "slot", "mag": mag, "zin": zin}
+        if stand and mag and await self._facturen_module() is None:
+            uit.update(mag=False, zin=ZIN_FACTUREN_STUK, beschikbaar=False)
+        return uit
+
+    async def _facturen_ws(self, b: dict, hid: str) -> tuple[int, object]:
+        """Eén ws-bericht {type: facturen, methode, pad, query, body} -> (status, inhoud). Logt soort, status, duur."""
+        methode, pad, query, body = b.get("methode"), b.get("pad"), b.get("query"), b.get("body")
+        if methode not in FACTUREN_METHODEN or not isinstance(pad, str) or not pad.startswith("api/") or len(pad) > 200:
+            return 404, {"fout": "Dit adres bestaat niet."}
+        if query is None:
+            query = ""
+        if not isinstance(query, str) or len(query) > 400 or (body is not None and not isinstance(body, dict)):
+            return 422, {"fout": "Er klopt iets niet aan de ingevulde gegevens."}
+        soort = re.sub(r"\d+", "n", pad)[:60]  # ids weg uit de log
+        if methode == "GET" and pad == "api/stand":
+            return 200, await self._facturen_stand(hid)
+        stand, mag, zin = await self._facturen_toegang(hid)
+        if not (stand and mag):
+            log.info("facturen: %s %s geweigerd (%s)", methode, soort, "slot" if not stand else "geen recht")
+            return 403, {"fout": zin}
+        mod = await self._facturen_module()
+        if mod is None:
+            return 503, {"fout": ZIN_FACTUREN_STUK}
+        start = time.monotonic()
+        status, inhoud = await asyncio.to_thread(mod.verwerk, methode, pad, query, body)
+        log.info("facturen: %s %s -> %s in %s ms", methode, soort, status, int((time.monotonic() - start) * 1000))
+        return status, inhoud
+
+    async def _facturen_http(self, pad: str, h: Headers) -> Response:
+        """GET /lokaal/facturen/<bestand> (altijd) en /lokaal/facturen/pdf/<id> (slot open + recht)."""
+        naam = pad[len(FACTUREN_VOOR):] or "index.html"
+        if naam in FACTUREN_LOKAAL:
+            try:
+                return _antwoord(200, (FACTUREN_MAP / naam).read_bytes(), FACTUREN_LOKAAL[naam])
+            except OSError:
+                return _tekst(404, "niet gevonden")
+        m = FACTUREN_PDF.match(pad)
+        if not m:
+            return _tekst(404, "niet gevonden")
+        hid, _ = self._wie(h)
+        try:
+            stand, mag, zin = await self._facturen_toegang(hid)
+            if not (stand and mag):
+                log.info("facturen: pdf geweigerd (%s)", "slot" if not stand else "geen recht")
+                return _tekst(403, zin)
+            mod = await self._facturen_module()
+            if mod is None:
+                return _tekst(503, ZIN_FACTUREN_STUK)
+            start = time.monotonic()
+            try:
+                inhoud, bestandsnaam = await asyncio.to_thread(mod.pdf_voor, int(m.group(1)))
+            except Exception as e:  # noqa: BLE001
+                status, zin = getattr(e, "status", None), getattr(e, "zin", None)
+                if type(status) is int and 400 <= status < 600 and isinstance(zin, str):  # api.Fout: nette zin
+                    log.info("facturen: pdf -> %s", status)
+                    return _tekst(status, zin)
+                log.warning("facturen: pdf mislukt (%s)", type(e).__name__)
+                return _tekst(500, "Er ging iets mis. Probeer het nog eens.")
+            log.info("facturen: pdf -> 200 in %s ms", int((time.monotonic() - start) * 1000))
+            bestandsnaam = re.sub(r"[^0-9A-Za-z._-]", "", bestandsnaam)[:40] or "factuur.pdf"
+            return _antwoord(200, inhoud, "application/pdf",
+                             [("Content-Disposition", f'inline; filename="{bestandsnaam}"')])
+        except Exception as e:  # noqa: BLE001 - Facturen mag de koppeling nooit breken
+            log.warning("facturen: pdf-verzoek mislukt (%s)", type(e).__name__)
+            return _tekst(503, ZIN_FACTUREN_STUK)
 
     async def draai(self) -> None:
         host = "127.0.0.1" if self.op_pc else "0.0.0.0"

@@ -1,0 +1,15 @@
+{
+  "name": "Facturen",
+  "short_name": "Facturen",
+  "lang": "nl",
+  "start_url": "index.html",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#3a2f5c",
+  "theme_color": "#3a2f5c",
+  "icons": [
+    { "src": "icoon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icoon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icoon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

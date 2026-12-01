@@ -98,6 +98,27 @@ class Koppeling:
             log.warning("scherm: hoogste nummer niet bewaard (%s)", type(e).__name__)
         return False
 
+    # ---------------- Facturen (0.4.23): slot open of dicht; alleen het portaal zet het, het kastje onthoudt het
+    def facturen_open(self) -> bool:
+        try:
+            return self.opslag.facturen_open()
+        except Exception:  # noqa: BLE001 - nooit de koppeling breken; niet te lezen = dicht
+            return False
+
+    def neem_facturen(self, waarde) -> None:
+        """Stand van het portaal (uit 'welkom' of het antwoord op GET /). Alleen true/false telt; ontbreekt het veld of
+        is het iets anders, dan verandert er niets. Bewaard in facturen_slot.json, dus ook na een herstart en als het
+        portaal even weg is."""
+        if type(waarde) is not bool:
+            return
+        try:
+            if self.opslag.facturen_open() == waarde:
+                return
+            self.opslag.bewaar_facturen_open(waarde)
+            log.info("facturen: %s (stand van het portaal)", "open" if waarde else "dicht")
+        except Exception as e:  # noqa: BLE001 - nooit de koppeling breken
+            log.warning("facturen: stand niet bewaard (%s)", type(e).__name__)
+
     # ---------------- webapp: een verzoek van het scherm in HA naar het portaal (ontwerp §14)
     async def app(self, data: dict) -> dict:
         ws = self.ws_nu
@@ -123,7 +144,8 @@ class Koppeling:
             self.apps.pop(vid, None)
         status = b.get("status") if isinstance(b.get("status"), int) else 502
         return {"status": status, "soort": str(b.get("soort") or "application/octet-stream")[:100],
-                "inhoud": b.get("inhoud") if isinstance(b.get("inhoud"), str) else "", "scherm": b.get("scherm")}
+                "inhoud": b.get("inhoud") if isinstance(b.get("inhoud"), str) else "", "scherm": b.get("scherm"),
+                "facturen": b.get("facturen")}
 
     # ---------------- chat: vraag van een bewoner naar het portaal (ontwerp §12)
     async def vraag(self, data: dict) -> dict:
@@ -303,6 +325,8 @@ class Koppeling:
             log.info("verbonden met het portaal als huis %s", k["huis"])
             if antw.get("scherm") is not None:  # een oud portaal stuurt het niet: dan blijft wat er geldt
                 self.neem_scherm(antw["scherm"])
+            if "facturen" in antw:  # ontbreekt het (oud portaal): de bewaarde stand blijft
+                self.neem_facturen(antw["facturen"])
             self.welkom_op = time.monotonic()
             self.ws_nu = ws
             dagen = antw.get("kaart_sleutel_dagen")

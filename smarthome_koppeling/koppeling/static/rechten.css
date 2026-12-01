@@ -54,6 +54,8 @@ select option { color: var(--aan-ink); background: #fff; }
 .melding.sterk { background: rgba(255,140,120,.18); color: var(--fout); border-color: rgba(255,208,196,.4); font-weight: 650;
   margin: 8px 0 4px; }
 .slot { color: var(--zacht); font-size: 13px; }
+/* Facturen (0.4.23): link op de noodpagina (chat.py zet hem erin als het mag) */
+.facturen-kaart a.knop { display: inline-block; text-decoration: none; margin-top: 8px; }
 
 /* Hoofdschakelaars: grote schakelaar, de hele rij is aanklikbaar ("aan" = crème, zoals een tegel die aan staat). */
 .rij.schakel { cursor: pointer; transition: background .2s, color .2s; }

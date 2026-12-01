@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.4.23
+
+- Nieuw: Facturen. Een klein onderdeel om facturen te maken, met klanten, een pdf per factuur, creditfacturen en mail naar je eigen adres (en als je wilt naar de klant). Alles staat op het kastje zelf, in de map van de add-on, en gaat mee in de back-up van de add-on. Er gaat niets van naar het portaal.
+- Facturen staat alleen open als het portaal dat voor dit huis aanzet; het kastje onthoudt dat, ook als het portaal even weg is. Gebruiken kan alleen een beheerder van Home Assistant met een eigen account (geen tablet).
+- Is het portaal niet bereikbaar, dan staat er op het Rechten-scherm een knop Facturen, zodat je toch kunt factureren.
+- Nieuwe optie `facturen_mail_wachtwoord` voor het wachtwoord van de mail. Het staat alleen in de instellingen van de add-on, nooit in het scherm, de database of het logboek.
+- Gaat er in Facturen iets mis, dan is alleen Facturen even niet beschikbaar; de rest van de add-on werkt gewoon door.
+
 ## 0.4.22
 
 - Voorbereiding op het detailvenster in de app (lang op een tegel drukken). Voor een tegel die op je Thuis-scherm staat mag de app nu ook: een lamp een kleur of wittint geven, de temperatuur instellen op een kleine (platte) thermostaattegel, en bij muziek een bron kiezen, naar het vorige of volgende nummer gaan en zachter of harder zetten, ook op een kleine tegel. Bij de eenvoudige tegels (ouderenmodus) blijft het zoals het was. Je grenzen voor de temperatuur blijven gelden.

@@ -1,0 +1,780 @@
+// Facturen in de add-on (0.4.23). Eenvoudige eigen code, geen framework.
+// Praat alleen met het kastje, over de websocket van de add-on (../../ws, dezelfde herkomst). De pdf is een gewone
+// GET op pdf/<id>. Alle adressen zijn relatief (geen pad dat met een schuine streep begint), zodat het achter de
+// ingress van Home Assistant werkt. Gegevens altijd met textContent op het scherm, nooit als losse html.
+'use strict';
+
+// In het portaalscherm (iframe in een pagina van deze add-on): doorzichtige achtergrond. Los geopend (noodpagina, of
+// direct in Home Assistant): eigen achtergrond en een kop met een weg terug.
+(function () {
+  let inFrame = false;
+  try {
+    const basis = location.href.split('lokaal/facturen/')[0];
+    inFrame = window.parent !== window.self && window.parent.location.href.startsWith(basis);
+  } catch (e) { inFrame = false; }
+  if (inFrame) document.documentElement.classList.add('in-frame');
+})();
+
+const $ = (id) => document.getElementById(id);
+const staat = {
+  status: null,
+  inst: null,
+  klanten: [],
+  klantBewerk: null,      // id of 'nieuw'
+  laatste: null,          // laatst gemaakte factuur
+  aanvraag: null,         // voorkomt dubbele factuur bij dubbel drukken
+  klaarNa: null,          // na een creditfactuur: toon het klaar-scherm
+  bezig: false,
+};
+
+// ---------- verbinding met het kastje ----------
+const GEEN_VERBINDING = 'Geen verbinding met het kastje. Probeer het zo nog eens.';
+const WACHT_MS = 90000;  // mailen kan even duren
+const sok = { ws: null, open: null, nr: 0, wacht: new Map() };
+
+function verbind() {
+  if (sok.ws && sok.ws.readyState === WebSocket.OPEN) return Promise.resolve(sok.ws);
+  if (sok.open) return sok.open;
+  sok.open = new Promise((ok, mis) => {
+    const url = new URL('../../ws', location.href);
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let ws;
+    try { ws = new WebSocket(url.href); } catch (e) { sok.open = null; mis(new Error(GEEN_VERBINDING)); return; }
+    let geopend = false;
+    ws.onopen = () => { geopend = true; sok.ws = ws; sok.open = null; ok(ws); };
+    ws.onclose = () => {
+      if (sok.ws === ws) sok.ws = null;
+      sok.open = null;
+      for (const w of sok.wacht.values()) w.mis(new Error(GEEN_VERBINDING));
+      sok.wacht.clear();
+      if (!geopend) mis(new Error(GEEN_VERBINDING));
+    };
+    ws.onerror = () => {};
+    ws.onmessage = (e) => {
+      let b;
+      try { b = JSON.parse(e.data); } catch (er) { return; }
+      if (!b || b.type !== 'facturen_antwoord') return;  // welkom e.d. negeren
+      const w = sok.wacht.get(b.nr);
+      if (w) { sok.wacht.delete(b.nr); w.ok(b); }
+    };
+  });
+  return sok.open;
+}
+
+// Eén verzoek aan de module: api('GET', 'api/klanten'), api('POST', 'api/klanten', {...}).
+async function api(methode, pad, body) {
+  const ws = await verbind();
+  const nr = ++sok.nr;
+  const [p, q] = pad.split('?');
+  const b = await new Promise((ok, mis) => {
+    const klok = setTimeout(() => { sok.wacht.delete(nr); mis(new Error('Het kastje gaf geen antwoord op tijd. Probeer het nog eens.')); }, WACHT_MS);
+    sok.wacht.set(nr, {
+      ok: (x) => { clearTimeout(klok); ok(x); },
+      mis: (x) => { clearTimeout(klok); mis(x); },
+    });
+    const bericht = { type: 'facturen', nr, methode, pad: p, query: q || '' };
+    if (methode !== 'GET') bericht.body = body || {};
+    try { ws.send(JSON.stringify(bericht)); } catch (e) { sok.wacht.delete(nr); clearTimeout(klok); mis(new Error(GEEN_VERBINDING)); }
+  });
+  if (b.status >= 200 && b.status < 300) return b.inhoud;
+  throw new Error((b.inhoud && b.inhoud.fout) || 'Er ging iets mis. Probeer het nog eens.');
+}
+
+// ---------- hulpjes ----------
+function el(tag, klasse, tekst) {
+  const e = document.createElement(tag);
+  if (klasse) e.className = klasse;
+  if (tekst !== undefined && tekst !== null) e.textContent = String(tekst);
+  return e;
+}
+
+function leeg(e) { while (e.firstChild) e.removeChild(e.firstChild); }
+
+let meldingTimer = null;
+function meld(tekst, soort) {
+  const m = $('melding');
+  m.textContent = tekst;
+  m.className = 'melding' + (soort ? ' ' + soort : '');
+  m.hidden = false;
+  clearTimeout(meldingTimer);
+  meldingTimer = setTimeout(() => { m.hidden = true; }, soort === 'fout' ? 9000 : 5000);
+}
+
+const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus',
+  'september', 'oktober', 'november', 'december'];
+function datumTekst(iso) {
+  if (!iso) return '';
+  const [j, m, d] = iso.split('-').map(Number);
+  return d + ' ' + MAANDEN[m - 1] + ' ' + j;
+}
+
+function nieuweAanvraag() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+}
+
+// Een eenvoudige vraag in een venstertje. Geeft {ja, vink} terug.
+function vraag({ titel, tekst, ja, vink }) {
+  return new Promise((klaar) => {
+    const d = $('vraag');
+    $('vraag-titel').textContent = titel;
+    $('vraag-tekst').textContent = tekst || '';
+    $('vraag-ja').textContent = ja || 'Ja';
+    $('vraag-vink-label').hidden = !vink;
+    $('vraag-vink').checked = false;
+    if (vink) $('vraag-vink-tekst').textContent = vink;
+    const sluit = (antwoord) => {
+      $('vraag-ja').onclick = null;
+      $('vraag-nee').onclick = null;
+      d.close();
+      klaar({ ja: antwoord, vink: $('vraag-vink').checked });
+    };
+    $('vraag-ja').onclick = () => sluit(true);
+    $('vraag-nee').onclick = () => sluit(false);
+    d.oncancel = (e) => { e.preventDefault(); sluit(false); };
+    if (d.showModal) d.showModal(); else klaar({ ja: window.confirm(titel), vink: false });
+  });
+}
+
+// ---------- navigatie ----------
+const TITELS = { nieuw: 'Nieuwe factuur', facturen: 'Facturen', klanten: 'Klanten', instellingen: 'Instellingen' };
+
+function huidige() {
+  const h = (location.hash || '').replace('#', '');
+  return TITELS[h] ? h : 'nieuw';
+}
+
+async function toon() {
+  const naam = huidige();
+  for (const s of document.querySelectorAll('.weergave')) s.hidden = s.id !== 'v-' + naam;
+  for (const a of document.querySelectorAll('.onderdelen a')) {
+    if (a.dataset.naar === naam) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  document.title = TITELS[naam] + ' – Facturen';
+  window.scrollTo(0, 0);
+  try {
+    if (naam === 'nieuw') await toonNieuw();
+    if (naam === 'facturen') await toonFacturen();
+    if (naam === 'klanten') await toonKlanten();
+    if (naam === 'instellingen') await toonInstellingen();
+  } catch (e) {
+    meld(e.message, 'fout');
+  }
+}
+
+// ---------- nieuwe factuur ----------
+async function laadKlanten() {
+  staat.klanten = await api('GET', 'api/klanten');
+}
+
+function vulKlantKeuze(kiesId) {
+  const s = $('n-klant');
+  const vorige = kiesId !== undefined ? String(kiesId) : s.value;
+  leeg(s);
+  const o0 = el('option', null, 'Kies een klant');
+  o0.value = '';
+  s.appendChild(o0);
+  for (const k of staat.klanten) {
+    if (k.verborgen && String(k.id) !== vorige) continue;
+    const o = el('option', null, k.naam + (k.plaats ? ' (' + k.plaats + ')' : ''));
+    o.value = String(k.id);
+    s.appendChild(o);
+  }
+  const on = el('option', null, '+ Nieuwe klant');
+  on.value = 'nieuw';
+  s.appendChild(on);
+  s.value = [...s.options].some((o) => o.value === vorige) ? vorige : '';
+  klantGekozen();
+}
+
+function gekozenKlant() {
+  const id = $('n-klant').value;
+  return staat.klanten.find((k) => String(k.id) === id) || null;
+}
+
+function klantGekozen() {
+  const nieuw = $('n-klant').value === 'nieuw';
+  $('n-nieuwe-klant').hidden = !nieuw;
+  if (nieuw) {
+    for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email']) $('nk-' + v).value = '';
+    $('nk-naam').focus();
+  }
+  const k = gekozenKlant();
+  const vink = $('n-klantmail');
+  const mailKlaar = staat.status && staat.status.mail_klaar;
+  if (k && k.email && mailKlaar) {
+    vink.disabled = false;
+    $('n-klantmail-tekst').textContent = 'Ook naar de klant mailen (' + k.email + ')';
+  } else {
+    vink.checked = false;
+    vink.disabled = true;
+    $('n-klantmail-tekst').textContent = !mailKlaar
+      ? 'Mailen staat nog niet aan (zie Instellingen)'
+      : (k ? 'Deze klant heeft geen e-mailadres' : 'Ook naar de klant mailen');
+  }
+}
+
+async function bewaarNieuweKlant() {
+  const data = {};
+  for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email']) data[v] = $('nk-' + v).value;
+  try {
+    const k = await api('POST', 'api/klanten', data);
+    await laadKlanten();
+    vulKlantKeuze(k.id);
+    meld('Klant bewaard.');
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+function regelErbij(waarden) {
+  const t = $('t-regel').content.firstElementChild.cloneNode(true);
+  const kor = staat.inst && staat.inst.btw_regeling === 'kor';
+  t.querySelector('.r-tarief-veld').hidden = kor;
+  t.querySelector('.r-tarief').value = String(staat.inst ? staat.inst.standaard_tarief : 21);
+  if (waarden) {
+    t.querySelector('.r-omschrijving').value = waarden.omschrijving || '';
+    t.querySelector('.r-aantal').value = waarden.aantal || '1';
+    t.querySelector('.r-prijs').value = waarden.prijs || '';
+  }
+  t.querySelector('.r-weg').addEventListener('click', () => {
+    if ($('n-regels').children.length > 1) t.remove();
+    else for (const i of t.querySelectorAll('input')) i.value = i.classList.contains('r-aantal') ? '1' : '';
+    herbereken();
+  });
+  $('n-regels').appendChild(t);
+  if ($('n-regels').children.length >= 50) $('n-regel-erbij').disabled = true;
+  return t;
+}
+
+function regelsUitScherm() {
+  const kor = staat.inst && staat.inst.btw_regeling === 'kor';
+  return [...$('n-regels').children].map((r) => ({
+    omschrijving: r.querySelector('.r-omschrijving').value,
+    aantal: r.querySelector('.r-aantal').value,
+    prijs: r.querySelector('.r-prijs').value,
+    tarief: kor ? null : Number(r.querySelector('.r-tarief').value),
+  }));
+}
+
+let rekenTimer = null;
+function herbereken() {
+  clearTimeout(rekenTimer);
+  rekenTimer = setTimeout(rekenNu, 250);
+  $('n-regel-erbij').disabled = $('n-regels').children.length >= 50;
+}
+
+async function rekenNu() {
+  let uit;
+  try {
+    uit = await api('POST', 'api/berekenen', { regels: regelsUitScherm() });
+  } catch (e) { return; }
+  const rijen = [...$('n-regels').children];
+  uit.regels.forEach((u, i) => {
+    const r = rijen[i];
+    if (!r) return;
+    r.querySelector('.r-bedrag').textContent = u.bedrag_tekst || '';
+    r.querySelector('.r-fout').textContent = u.fout || '';
+  });
+  toonTotalen($('n-totalen'), uit.totalen, uit.regeling);
+}
+
+function toonTotalen(doos, t, regeling) {
+  leeg(doos);
+  const rij = (label, bedrag, klasse) => {
+    const r = el('div', 'totaalrij' + (klasse ? ' ' + klasse : ''));
+    r.appendChild(el('span', null, label));
+    r.appendChild(el('span', 'bedrag', bedrag));
+    doos.appendChild(r);
+  };
+  if (regeling !== 'kor') {
+    rij('Subtotaal', t.subtotaal_tekst);
+    for (const b of t.btw) rij('Btw ' + b.tarief + '% over ' + b.grondslag_tekst, b.btw_tekst);
+  }
+  rij('Totaal', t.totaal_tekst, 'eind');
+  if (regeling === 'kor') doos.appendChild(el('p', 'klein', 'Zonder btw (kleineondernemersregeling).'));
+}
+
+function factuurVerzoek() {
+  const k = $('n-klant').value;
+  return {
+    klant_id: k && k !== 'nieuw' ? Number(k) : 0,
+    datum: $('n-datum').value,
+    regels: regelsUitScherm().filter((r) => r.omschrijving.trim() || r.prijs.trim()),
+    ook_naar_klant: $('n-klantmail').checked && !$('n-klantmail').disabled,
+  };
+}
+
+function stapNieuw(stap) {
+  $('n-invullen').hidden = stap !== 'invullen';
+  $('n-controle').hidden = stap !== 'controle';
+  $('n-klaar').hidden = stap !== 'klaar';
+  window.scrollTo(0, 0);
+}
+
+function regelTabel(regels, regeling) {
+  const kor = regeling === 'kor';
+  const tabel = el('table', 'regels');
+  const kop = el('tr');
+  for (const k of ['Omschrijving', 'Aantal', 'Prijs'].concat(kor ? [] : ['Btw']).concat(['Bedrag'])) {
+    kop.appendChild(el('th', k === 'Omschrijving' ? '' : 'getal', k));
+  }
+  const thead = el('thead');
+  thead.appendChild(kop);
+  tabel.appendChild(thead);
+  const tbody = el('tbody');
+  for (const r of regels) {
+    const tr = el('tr');
+    tr.appendChild(el('td', 'oms', r.omschrijving));
+    tr.appendChild(el('td', 'getal', r.aantal_tekst));
+    tr.appendChild(el('td', 'getal', r.prijs_tekst));
+    if (!kor) tr.appendChild(el('td', 'getal', r.tarief + '%'));
+    tr.appendChild(el('td', 'getal', r.bedrag_tekst));
+    tbody.appendChild(tr);
+  }
+  tabel.appendChild(tbody);
+  const wrap = el('div', 'tabelwrap');
+  wrap.appendChild(tabel);
+  return wrap;
+}
+
+async function naarControle() {
+  const v = factuurVerzoek();
+  if ($('n-klant').value === 'nieuw') { meld('Bewaar eerst de nieuwe klant.', 'fout'); return; }
+  if (!v.klant_id) { meld('Kies eerst een klant.', 'fout'); return; }
+  if (!v.regels.length) { meld('Zet minstens één regel op de factuur.', 'fout'); return; }
+  let c;
+  try {
+    c = await api('POST', 'api/facturen/controle', v);
+  } catch (e) { meld(e.message, 'fout'); return; }
+  const doos = $('c-inhoud');
+  leeg(doos);
+  const blok = el('div', 'controle-kop');
+  const links = el('div');
+  links.appendChild(el('div', 'klein', 'Aan'));
+  links.appendChild(el('strong', null, c.klant.naam));
+  for (const r of [c.klant.adres, (c.klant.postcode + '  ' + c.klant.plaats).trim()]) {
+    if (r) links.appendChild(el('div', null, r));
+  }
+  const rechts = el('div');
+  rechts.appendChild(el('div', null, 'Factuurdatum: ' + datumTekst(c.datum)));
+  rechts.appendChild(el('div', null, 'Betalen voor: ' + datumTekst(c.vervaldatum)));
+  rechts.appendChild(el('div', 'klein', 'Wordt waarschijnlijk nummer ' + c.verwacht_nummer));
+  blok.appendChild(links);
+  blok.appendChild(rechts);
+  doos.appendChild(blok);
+  doos.appendChild(regelTabel(c.regels, c.regeling));
+  const tot = el('div', 'totalen');
+  toonTotalen(tot, c.totalen, c.regeling);
+  doos.appendChild(tot);
+  doos.appendChild(el('p', 'klein', v.ook_naar_klant
+    ? 'Hij wordt gemaild naar jou en naar ' + (gekozenKlant() || {}).email + '.'
+    : 'Hij wordt alleen naar jouw eigen mailadres gestuurd.'));
+  if (!staat.aanvraag) staat.aanvraag = nieuweAanvraag();
+  stapNieuw('controle');
+}
+
+async function maakFactuur() {
+  if (staat.bezig) return;
+  staat.bezig = true;
+  const knop = $('c-maak');
+  knop.disabled = true;
+  knop.textContent = 'Even geduld…';
+  try {
+    const v = factuurVerzoek();
+    v.aanvraag = staat.aanvraag;
+    const uit = await api('POST', 'api/facturen', v);
+    staat.aanvraag = null;
+    toonKlaar(uit.factuur, uit.mail);
+  } catch (e) {
+    meld(e.message, 'fout');
+  } finally {
+    staat.bezig = false;
+    knop.disabled = false;
+    knop.textContent = 'Maak factuur';
+  }
+}
+
+function pdfAdres(f) { return `pdf/${f.id}`; }
+
+function toonKlaar(f, mailUit) {
+  staat.laatste = f;
+  $('k-titel').textContent = (f.credit_bij ? 'Creditfactuur ' : 'Factuur ') + f.nummer + ' is gemaakt.';
+  $('k-mail').textContent = mailUit.melding;
+  $('k-mail').className = mailUit.gelukt ? 'goed' : 'waarschuwing';
+  $('k-pdf').href = pdfAdres(f);
+  $('k-mail-opnieuw').hidden = mailUit.gelukt;
+  $('k-deel').hidden = !kanDelen();
+  stapNieuw('klaar');
+}
+
+function kanDelen() {
+  if (!navigator.share || !navigator.canShare || typeof File === 'undefined') return false;
+  try {
+    return navigator.canShare({ files: [new File([''], 'x.pdf', { type: 'application/pdf' })] });
+  } catch (e) { return false; }
+}
+
+async function deel(f) {
+  try {
+    const antwoord = await fetch(pdfAdres(f));
+    if (!antwoord.ok) throw new Error();
+    const blob = await antwoord.blob();
+    const bestand = new File([blob], f.nummer + '.pdf', { type: 'application/pdf' });
+    await navigator.share({ files: [bestand], title: 'Factuur ' + f.nummer });
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    window.open(pdfAdres(f), '_blank', 'noopener');
+  }
+}
+
+async function mailOpnieuw(f) {
+  let ookKlant = false;
+  if (f.klant_heeft_email) {
+    const a = await vraag({
+      titel: 'Factuur ' + f.nummer + ' opnieuw mailen?',
+      tekst: 'Hij gaat in elk geval naar je eigen mailadres.',
+      ja: 'Mailen', vink: 'Ook naar de klant (' + f.klant.email + ')',
+    });
+    if (!a.ja) return null;
+    ookKlant = a.vink;
+  }
+  try {
+    const uit = await api('POST', `api/facturen/${f.id}/mail`, { ook_naar_klant: ookKlant });
+    meld(uit.mail.melding, uit.mail.gelukt ? '' : 'fout');
+    return uit;
+  } catch (e) { meld(e.message, 'fout'); return null; }
+}
+
+async function startNieuw() {
+  staat.aanvraag = null;
+  leeg($('n-regels'));
+  regelErbij();
+  $('n-datum').value = staat.status ? staat.status.vandaag : '';
+  $('n-klant').value = '';
+  klantGekozen();
+  herbereken();
+  stapNieuw('invullen');
+}
+
+async function toonNieuw() {
+  staat.status = await api('GET', 'api/status');
+  staat.inst = await api('GET', 'api/instellingen');
+  if (!staat.status.ingesteld) { location.hash = '#instellingen'; return; }
+  $('n-niet-ingesteld').hidden = true;
+  await laadKlanten();
+  vulKlantKeuze();
+  const kor = staat.inst.btw_regeling === 'kor';
+  for (const v of document.querySelectorAll('#n-regels .r-tarief-veld')) v.hidden = kor;
+  if (!$('n-regels').children.length) await startNieuw();
+  else herbereken();
+  if (staat.klaarNa) {
+    const k = staat.klaarNa;
+    staat.klaarNa = null;
+    toonKlaar(k.f, k.mail);
+  }
+}
+
+// ---------- facturen ----------
+async function toonFacturen() {
+  const lijst = await api('GET', 'api/facturen');
+  const ul = $('f-lijst');
+  leeg(ul);
+  $('f-leeg').hidden = lijst.length > 0;
+  for (const f of lijst) ul.appendChild(factuurItem(f));
+}
+
+function factuurItem(f) {
+  const li = el('li', 'kaart factuur');
+  const boven = el('div', 'f-boven');
+  const nr = el('div', 'f-nummer');
+  nr.appendChild(el('strong', null, f.nummer));
+  if (f.credit_bij) nr.appendChild(el('span', 'label', 'credit bij ' + f.credit_bij));
+  if (f.credit_nummer) nr.appendChild(el('span', 'label', 'gecrediteerd: ' + f.credit_nummer));
+  boven.appendChild(nr);
+  boven.appendChild(el('div', 'f-totaal', f.totalen.totaal_tekst));
+  li.appendChild(boven);
+
+  const midden = el('div', 'f-midden');
+  midden.appendChild(el('span', 'f-klant', f.klant.naam));
+  midden.appendChild(el('span', 'klein', datumTekst(f.datum)));
+  const mailLabel = f.gemaild
+    ? el('span', 'label goed', 'gemaild')
+    : el('span', 'label waarschuwing', 'niet gemaild');
+  if (f.mail_fout) mailLabel.title = f.mail_fout;
+  midden.appendChild(mailLabel);
+  li.appendChild(midden);
+
+  const onder = el('div', 'knoppen');
+  const betaald = el('label', 'vink compact');
+  const vink = el('input');
+  vink.type = 'checkbox';
+  vink.checked = f.betaald;
+  vink.addEventListener('change', async () => {
+    try {
+      await api('PUT', `api/facturen/${f.id}/betaald`, { betaald: vink.checked });
+    } catch (e) { vink.checked = !vink.checked; meld(e.message, 'fout'); }
+  });
+  betaald.appendChild(vink);
+  betaald.appendChild(el('span', null, 'Betaald'));
+  onder.appendChild(betaald);
+
+  const pdf = el('a', 'knop zacht', 'Pdf');
+  pdf.href = pdfAdres(f);
+  pdf.target = '_blank';
+  pdf.rel = 'noopener';
+  onder.appendChild(pdf);
+  if (kanDelen()) {
+    const d = el('button', 'knop zacht', 'Delen');
+    d.type = 'button';
+    d.addEventListener('click', () => deel(f));
+    onder.appendChild(d);
+  }
+  const m = el('button', 'knop zacht', 'Mail opnieuw');
+  m.type = 'button';
+  m.addEventListener('click', async () => { if (await mailOpnieuw(f)) toonFacturen(); });
+  onder.appendChild(m);
+  if (!f.credit_bij && !f.credit_nummer) {
+    const c = el('button', 'knop zacht', 'Creditfactuur maken');
+    c.type = 'button';
+    c.addEventListener('click', () => maakCredit(f));
+    onder.appendChild(c);
+  }
+  li.appendChild(onder);
+  return li;
+}
+
+async function maakCredit(f) {
+  const a = await vraag({
+    titel: 'Creditfactuur maken voor ' + f.nummer + '?',
+    tekst: 'Er komt een nieuwe factuur met een eigen nummer en dezelfde regels, maar met min-bedragen (' +
+      f.totalen.totaal_tekst + ' terug). Daarmee streep je factuur ' + f.nummer + ' weg. Dit kan niet ongedaan.',
+    ja: 'Creditfactuur maken',
+    vink: f.klant_heeft_email ? 'Ook naar de klant mailen (' + f.klant.email + ')' : null,
+  });
+  if (!a.ja) return;
+  try {
+    const uit = await api('POST', `api/facturen/${f.id}/credit`, { ook_naar_klant: a.vink });
+    staat.klaarNa = { f: uit.factuur, mail: uit.mail };
+    if (huidige() === 'nieuw') await toon(); else location.hash = '#nieuw';
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+// ---------- klanten ----------
+async function toonKlanten() {
+  await laadKlanten();
+  $('kl-overzicht').hidden = false;
+  $('kl-bewerk').hidden = true;
+  const toonVerborgen = $('kl-toon-verborgen').checked;
+  const ul = $('kl-lijst');
+  leeg(ul);
+  const zichtbaar = staat.klanten.filter((k) => toonVerborgen || !k.verborgen);
+  $('kl-leeg').hidden = zichtbaar.length > 0;
+  for (const k of zichtbaar) {
+    const li = el('li', 'kaart klant');
+    const knop = el('button', 'klantknop');
+    knop.type = 'button';
+    knop.appendChild(el('strong', null, k.naam));
+    const adres = [k.adres, (k.postcode + ' ' + k.plaats).trim()].filter(Boolean).join(', ');
+    if (adres) knop.appendChild(el('span', 'klein', adres));
+    if (k.email) knop.appendChild(el('span', 'klein', k.email));
+    if (k.verborgen) knop.appendChild(el('span', 'label', 'verborgen'));
+    knop.addEventListener('click', () => bewerkKlant(k));
+    li.appendChild(knop);
+    ul.appendChild(li);
+  }
+}
+
+function bewerkKlant(k) {
+  staat.klantBewerk = k ? k.id : 'nieuw';
+  $('kl-titel').textContent = k ? 'Klant wijzigen' : 'Nieuwe klant';
+  for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email']) $('kl-' + v).value = k ? k[v] : '';
+  $('kl-verborgen').checked = !!(k && k.verborgen);
+  $('kl-weg').hidden = !k || k.facturen > 0;
+  $('kl-overzicht').hidden = true;
+  $('kl-bewerk').hidden = false;
+  window.scrollTo(0, 0);
+  if (k && k.facturen > 0) {
+    meld('Let op: oude facturen veranderen niet mee. Alleen nieuwe facturen krijgen de nieuwe gegevens.');
+  }
+}
+
+async function bewaarKlant() {
+  const data = { verborgen: $('kl-verborgen').checked };
+  for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email']) data[v] = $('kl-' + v).value;
+  try {
+    if (staat.klantBewerk === 'nieuw') await api('POST', 'api/klanten', data);
+    else await api('PUT', 'api/klanten/' + staat.klantBewerk, data);
+    meld('Klant bewaard.');
+    await toonKlanten();
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+async function verwijderKlant() {
+  const a = await vraag({ titel: 'Klant verwijderen?', tekst: 'Deze klant heeft nog geen facturen en gaat helemaal weg.', ja: 'Verwijderen' });
+  if (!a.ja) return;
+  try {
+    await api('DELETE', 'api/klanten/' + staat.klantBewerk);
+    meld('Klant verwijderd.');
+    await toonKlanten();
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+// ---------- instellingen ----------
+const INST_VELDEN = ['bedrijfsnaam', 'adres', 'postcode', 'plaats', 'email', 'telefoon', 'kvk', 'btw_id',
+  'iban', 'tnv', 'betaaltermijn', 'standaard_tarief', 'kor_zin', 'mail_eigen_adres', 'mail_afzender',
+  'mail_gebruiker', 'mail_server', 'mail_poort'];
+
+function ibanKlopt(iban) {
+  const s = iban.replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s)) return false;
+  const omgezet = (s.slice(4) + s.slice(0, 4)).split('').map((c) => {
+    const n = c.charCodeAt(0);
+    return n >= 65 ? String(n - 55) : c;
+  }).join('');
+  let rest = 0;
+  for (let i = 0; i < omgezet.length; i += 7) rest = Number(String(rest) + omgezet.slice(i, i + 7)) % 97;
+  return rest === 1;
+}
+
+function regelingGekozen() {
+  const kor = $('i-kor').checked;
+  $('i-tarief-veld').hidden = kor;
+  $('i-kor-veld').hidden = !kor;
+}
+
+async function toonInstellingen() {
+  const inst = await api('GET', 'api/instellingen');
+  staat.inst = inst;
+  $('i-welkom').hidden = inst.ingesteld;
+  for (const v of INST_VELDEN) $('i-' + v).value = inst[v] === null || inst[v] === undefined ? '' : String(inst[v]);
+  $('i-btw').checked = inst.btw_regeling === 'btw';
+  $('i-kor').checked = inst.btw_regeling === 'kor';
+  regelingGekozen();
+  $('i-iban-let-op').hidden = !inst.iban || ibanKlopt(inst.iban);
+  // Het wachtwoord zelf staat nooit in deze app: alleen uitleg waar het hoort.
+  $('i-wachtwoord').textContent = inst.wachtwoord_aanwezig
+    ? 'Het wachtwoord van de mail is ingevuld in de add-on. Het staat niet in deze app.'
+    : 'Het wachtwoord van de mail staat niet in deze app. Een beheerder vult het in bij Instellingen → Add-ons → ' +
+      'Smarthome-koppeling → Configuratie (facturen_mail_wachtwoord) en start de add-on daarna opnieuw.' +
+      (inst.mail_gebruiker ? ' Het ontbreekt nu nog, dus mailen lukt nog niet.' : '');
+  await toonNummer();
+}
+
+async function toonNummer() {
+  const n = await api('GET', 'api/startnummer');
+  const nummer = n.jaar + '-' + String(n.volgnr).padStart(4, '0');
+  $('i-nummer-tekst').textContent = 'De volgende factuur krijgt nummer ' + nummer + '.';
+  $('i-nummer-aanpassen').hidden = !n.aan_te_passen;
+  $('i-volgnr').value = String(n.volgnr);
+  staat.nummerJaar = n.jaar;
+}
+
+async function bewaarNummer() {
+  try {
+    await api('PUT', 'api/startnummer', { jaar: staat.nummerJaar, volgnr: Number($('i-volgnr').value) });
+    meld('Nummer bewaard.');
+    await toonNummer();
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+async function bewaarInstellingen() {
+  const data = {};
+  for (const v of INST_VELDEN) data[v] = $('i-' + v).value;
+  data.betaaltermijn = Number(data.betaaltermijn || 0);
+  data.standaard_tarief = Number(data.standaard_tarief);
+  data.mail_poort = Number(data.mail_poort || 587);
+  data.btw_regeling = $('i-kor').checked ? 'kor' : 'btw';
+  try {
+    const vorig = staat.inst || {};
+    const was = vorig.ingesteld;
+    const inst = await api('PUT', 'api/instellingen', data);
+    staat.inst = inst;
+    $('i-iban-let-op').hidden = !inst.iban || ibanKlopt(inst.iban);
+    if (vorig.btw_regeling !== inst.btw_regeling || vorig.standaard_tarief !== inst.standaard_tarief) {
+      leeg($('n-regels'));  // andere btw-instelling: begin de nieuwe factuur opnieuw
+    }
+    if (!was && inst.ingesteld) {
+      meld('Bewaard. Je kunt nu een factuur maken.');
+      location.hash = '#nieuw';
+    } else {
+      meld(inst.ingesteld ? 'Instellingen bewaard.' : 'Bewaard. Vul ook bedrijfsnaam, adres, plaats en IBAN in.');
+      await toonInstellingen();
+    }
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+async function testmail() {
+  try {
+    const uit = await api('POST', 'api/mail/test');
+    meld(uit.melding, uit.gelukt ? '' : 'fout');
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+// ---------- start ----------
+function koppel() {
+  window.addEventListener('hashchange', toon);
+  $('n-klant').addEventListener('change', klantGekozen);
+  $('nk-bewaar').addEventListener('click', bewaarNieuweKlant);
+  $('nk-annuleer').addEventListener('click', () => { $('n-klant').value = ''; klantGekozen(); });
+  $('n-regel-erbij').addEventListener('click', () => {
+    const r = regelErbij();
+    r.querySelector('.r-omschrijving').focus();
+    herbereken();
+  });
+  $('n-regels').addEventListener('input', herbereken);
+  $('n-regels').addEventListener('change', herbereken);
+  $('n-verder').addEventListener('click', naarControle);
+  $('c-terug').addEventListener('click', () => stapNieuw('invullen'));
+  $('c-maak').addEventListener('click', maakFactuur);
+  $('k-nog-een').addEventListener('click', startNieuw);
+  $('k-deel').addEventListener('click', () => staat.laatste && deel(staat.laatste));
+  $('k-mail-opnieuw').addEventListener('click', async () => {
+    if (!staat.laatste) return;
+    const uit = await mailOpnieuw(staat.laatste);
+    if (uit) toonKlaar(uit.factuur, uit.mail);
+  });
+  $('kl-nieuw').addEventListener('click', () => bewerkKlant(null));
+  $('kl-toon-verborgen').addEventListener('change', toonKlanten);
+  $('kl-bewaar').addEventListener('click', bewaarKlant);
+  $('kl-annuleer').addEventListener('click', toonKlanten);
+  $('kl-weg').addEventListener('click', verwijderKlant);
+  $('i-btw').addEventListener('change', regelingGekozen);
+  $('i-kor').addEventListener('change', regelingGekozen);
+  $('i-iban').addEventListener('blur', () => {
+    const v = $('i-iban').value;
+    $('i-iban-let-op').hidden = !v || ibanKlopt(v);
+  });
+  $('i-volgnr-bewaar').addEventListener('click', bewaarNummer);
+  $('i-bewaar').addEventListener('click', bewaarInstellingen);
+  $('i-testmail').addEventListener('click', testmail);
+}
+
+function toonSlot(zin) {
+  $('laden').hidden = true;
+  $('onderdelen').hidden = true;
+  for (const s of document.querySelectorAll('.weergave')) s.hidden = true;
+  $('slot-zin').textContent = zin;
+  $('slot').hidden = false;
+}
+
+// Eerst vragen of Facturen hier open is en of jij het mag. Zo niet: één rustige kaart, verder niets.
+async function start() {
+  let st;
+  try {
+    st = await api('GET', 'api/stand');
+  } catch (e) {
+    toonSlot(e.message || GEEN_VERBINDING);
+    return;
+  }
+  if (!st || st.stand !== 'open' || !st.mag) {
+    toonSlot((st && st.zin) || 'Facturen is hier niet beschikbaar.');
+    return;
+  }
+  $('laden').hidden = true;
+  $('slot').hidden = true;
+  $('onderdelen').hidden = false;
+  koppel();
+  toon();
+}
+
+document.addEventListener('DOMContentLoaded', start);

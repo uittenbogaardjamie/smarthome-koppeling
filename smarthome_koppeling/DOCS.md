@@ -14,6 +14,7 @@ poort open, en het portaal krijgt geen wachtwoord of token van je Home Assistant
 | `max_risico` | `laag`: alleen lampen, stekkers, scènes en tegels. `midden`: ook rolluiken (geen garagedeur), thermostaat binnen de grenzen, meldingen naar de telefoon. |
 | `temp_min` / `temp_max` | Buitenste grenzen voor de thermostaat (10–25 °C). Uitzetten kan nooit. |
 | `schakelaars_aan_vanuit_portaal` | Doet sinds 0.3.0 niets meer (zie Rechten). |
+| `facturen_mail_wachtwoord` | Wachtwoord van de mail waarmee **Facturen** verstuurt (bij Gmail of Outlook een apart app-wachtwoord). Mag leeg. Na wijzigen de add-on opnieuw starten. |
 
 ## Jouw slimme huis (menu in de zijbalk)
 
@@ -53,6 +54,23 @@ Een knop die een script start dat je zelf in Home Assistant hebt gemaakt (bijv. 
 de add-on weet niet wat er in dat script staat. Een beheerder kan zo'n script per stuk toestaan in **Rechten**, onder
 "Eigen scripts op het Thuis-scherm". Zet daar alleen aan wat iedereen met de app mag starten. Met zo'n knop kan de app
 het script alleen starten, niet uitzetten. Zet je het weer uit, dan werkt de knop meteen niet meer.
+
+## Facturen
+
+Facturen is een klein onderdeel om facturen te maken: klanten, een factuur met regels en btw (of de
+kleineondernemersregeling), een pdf, creditfacturen en mail naar je eigen adres en als je wilt naar de klant. Je vindt
+het als kopje in **Jouw slimme huis**. Een gemaakte factuur ligt vast; corrigeren gaat met een creditfactuur.
+
+- **De gegevens blijven op het kastje.** Ze staan in de map van de add-on (`/data/facturen/`: de database en de pdf's
+  per jaar) en gaan nooit naar het portaal. Ze zitten in de back-up van Home Assistant zodra die deze add-on meeneemt.
+- **Slot.** Facturen staat alleen open als het portaal het voor dit huis aanzet. Het kastje onthoudt de laatste stand,
+  dus het werkt ook als het portaal even weg is. Zonder die stand staat het dicht.
+- **Wie mag.** Alleen een beheerder van Home Assistant met een eigen account. Een tablet of een account met "geen
+  toegang" kan Facturen niet openen, ook niet als het in Home Assistant beheerder is.
+- **Zonder portaal.** Is het portaal niet bereikbaar, dan staat op het Rechten-scherm een knop **Facturen**.
+- **Mailwachtwoord.** Vul het in bij de optie `facturen_mail_wachtwoord` (Instellingen → Add-ons → Smarthome-koppeling →
+  Configuratie). Het staat alleen daar: niet in het scherm, niet in de database en niet in het logboek. De mailserver,
+  poort, gebruikersnaam en adressen vul je in Facturen zelf in, bij Instellingen.
 
 ## Wat de koppeling nooit doet
 
