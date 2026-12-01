@@ -10,6 +10,9 @@ synchroon (chat.py roept het aan in asyncio.to_thread). De log noemt nooit klant
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
 import logging
 import os
 import re
@@ -20,7 +23,7 @@ from urllib.parse import parse_qs
 
 from . import geld, mail
 from .db import Opslag, OpslagFout
-from .pdf import maak_pdf, pdf_bestandsnaam
+from .pdf import STANDAARD_STIJL, STIJLEN, jpeg_maten, maak_pdf, pdf_bestandsnaam, zonder_btw
 
 log = logging.getLogger("koppeling.facturen")
 
@@ -35,6 +38,8 @@ MAX_GETAL = 2 ** 53  # groter is altijd een fout (en past niet in SQLite)
 FOUT_ALGEMEEN = "Er klopt iets niet aan de ingevulde gegevens."
 FOUT_ONVERWACHT = "Er ging iets mis. Probeer het nog eens."
 FOUT_ADRES = "Dit adres bestaat niet."
+LOGO_MAX = 68_000  # bytes; als base64 past het dan in één bericht van 100 KB (HA en website)
+LOGO_RE = re.compile(r"^[0-9a-f]{20}$")
 
 
 class Fout(Exception):
@@ -182,14 +187,16 @@ INSTELLINGEN_IN = (
     ("bedrijfsnaam", _tekst(), ""), ("adres", _tekst(), ""), ("postcode", _tekst(), ""), ("plaats", _tekst(), ""),
     ("kvk", _tekst(), ""), ("btw_id", _tekst(), ""), ("iban", _tekst(), ""), ("tnv", _tekst(), ""),
     ("email", _tekst(email=True), ""), ("telefoon", _tekst(), ""),
-    ("btw_regeling", _keuze("btw", "kor"), "btw"), ("standaard_tarief", _keuze(21, 9, 0), 21),
+    ("btw_regeling", _keuze("btw", "kor", "verlegd"), "btw"), ("standaard_tarief", _keuze(21, 9, 0), 21),
     ("kor_zin", _tekst(300), KOR_ZIN), ("betaaltermijn", _geheel(0, 365), 14),
     ("mail_server", _tekst(), ""), ("mail_poort", _geheel(1, 65535), 587), ("mail_gebruiker", _tekst(), ""),
     ("mail_afzender", _tekst(email=True), ""), ("mail_eigen_adres", _tekst(email=True), ""),
+    ("stijl", _keuze(*STIJLEN), STANDAARD_STIJL),
 )
 STANDAARD_INSTELLINGEN = {naam: standaard for naam, _, standaard in INSTELLINGEN_IN}
 KLANT_IN = (("naam", _tekst(min_lengte=1), VERPLICHT), ("adres", _tekst(), ""), ("postcode", _tekst(), ""),
-            ("plaats", _tekst(), ""), ("email", _tekst(email=True), ""), ("verborgen", _janee, False))
+            ("plaats", _tekst(), ""), ("email", _tekst(email=True), ""), ("btw_id", _tekst(30), ""),
+            ("verborgen", _janee, False))
 REGEL_IN = (("omschrijving", _tekst(), ""), ("aantal", _tekst(30, kaal=True), ""),
             ("prijs", _tekst(30, kaal=True), ""), ("tarief", _keuze(21, 9, 0, of_niets=True), None))
 BEREKEN_IN = (("regels", _lijst(REGEL_IN, 0, 50), []),)
@@ -207,6 +214,8 @@ PROJECT_WIJZIG_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("klaar", _
 STARTNUMMER_IN = (("jaar", _geheel(2000, 2099), VERPLICHT), ("volgnr", _geheel(1, 9999), VERPLICHT))
 BETAALD_IN = (("betaald", _janee, VERPLICHT),)
 MAIL_IN = (("ook_naar_klant", _janee, False),)
+LOGO_IN = (("data", _tekst(4 * LOGO_MAX, min_lengte=1, kaal=True), VERPLICHT),)  # te groot: nette zin bij het lezen
+KLANTVELDEN = ("naam", "adres", "postcode", "plaats", "email", "btw_id")
 
 VELDNAMEN = {
     "bedrijfsnaam": "Bedrijfsnaam", "adres": "Adres", "postcode": "Postcode", "plaats": "Plaats",
@@ -219,7 +228,7 @@ VELDNAMEN = {
     "datum": "Datum", "regels": "Regels", "omschrijving": "Omschrijving", "aantal": "Aantal",
     "prijs": "Prijs", "tarief": "Btw-tarief", "jaar": "Jaar", "volgnr": "Nummer",
     "werksoort_id": "Soort werk", "notitie": "Notitie", "dagboek": "Werkdagboek",
-    "project_id": "Project", "klaar": "Klaar",
+    "project_id": "Project", "klaar": "Klaar", "stijl": "Stijl", "data": "Logo",
 }
 DAGEN = ("ma", "di", "wo", "do", "vr", "za", "zo")
 MAANDEN_KORT = ("jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec")
@@ -256,6 +265,7 @@ def _foutzin(e: _Ongeldig) -> str:
 
 # ---------------------------------------------------------------- hulpjes (uit de proef)
 def _regels_lezen(regels: list[dict], kor: bool, standaard_tarief: int, streng: bool):
+    """kor: geen btw op de factuur (kleineondernemersregeling of btw verlegd)."""
     """Geeft (goede regels, per regel {bedrag|fout})."""
     goed, uitkomst = [], []
     for i, r in enumerate(regels, start=1):
@@ -297,7 +307,7 @@ def _is_ingesteld(inst: dict) -> bool:
 
 def _factuur_naar_buiten(f: dict) -> dict:
     g = f["gegevens"]
-    kor = g["regeling"] == "kor"
+    kor = zonder_btw(g["regeling"])
     t = geld.totalen(g["regels"], kor)
     regels = [{"omschrijving": r["omschrijving"], "aantal_tekst": geld.aantal_tekst(r["aantal"]),
                "prijs_tekst": geld.euro(r["prijs"]), "tarief": None if kor else r["tarief"],
@@ -447,9 +457,39 @@ class Facturen:
         if opnieuw or not pad.exists():
             pad.parent.mkdir(parents=True, exist_ok=True)
             tijdelijk = pad.with_suffix(".pdf.tmp")
-            tijdelijk.write_bytes(maak_pdf(f))
+            tijdelijk.write_bytes(maak_pdf(f, self._logo_bytes(f["gegevens"].get("logo"))))
             os.replace(tijdelijk, pad)
         return pad
+
+    def _logo_bytes(self, naam) -> bytes | None:
+        """Het logo bij deze naam (hash), of None. Een factuur onthoudt zijn eigen logo, ook na een nieuw logo."""
+        if not isinstance(naam, str) or not LOGO_RE.match(naam):
+            return None
+        pad = self.datamap / "logo" / f"{naam}.jpg"
+        try:
+            return pad.read_bytes()
+        except OSError:
+            return None
+
+    def _bewaar_logo(self, tekst: str) -> dict:
+        try:
+            data = base64.b64decode(tekst, validate=True)
+        except (binascii.Error, ValueError):
+            raise Fout("Dit logo kon niet gelezen worden.") from None
+        if len(data) > LOGO_MAX:
+            raise Fout("Dit logo is te groot. Kies een kleiner plaatje.")
+        if not jpeg_maten(data):
+            raise Fout("Dit logo kon niet gelezen worden. Kies een foto of plaatje (jpg of png).")
+        naam = hashlib.sha256(data).hexdigest()[:20]
+        map_ = self.datamap / "logo"
+        map_.mkdir(parents=True, exist_ok=True)
+        pad = map_ / f"{naam}.jpg"
+        if not pad.exists():
+            tijdelijk = pad.with_suffix(".tmp")
+            tijdelijk.write_bytes(data)
+            os.replace(tijdelijk, pad)
+        self.opslag.bewaar_instellingen({"logo": naam})
+        return {"logo": naam}
 
     def _haal_factuur(self, factuur_id: int) -> dict:
         f = self.opslag.factuur(factuur_id)
@@ -495,6 +535,14 @@ class Facturen:
             return self.opslag.volgend_nummer(s["jaar"])
         if d == ["mail", "test"] and m == "POST":
             return self._testmail()
+        if d == ["logo"] and m == "GET":
+            data = self._logo_bytes(self._instellingen().get("logo"))
+            return {"logo": base64.b64encode(data).decode("ascii") if data else None}
+        if d == ["logo"] and m == "PUT":
+            return self._bewaar_logo(_lees(LOGO_IN, body)["data"])
+        if d == ["logo"] and m == "DELETE":
+            self.opslag.bewaar_instellingen({"logo": ""})  # het bestand blijft: oude facturen gebruiken het nog
+            return {"logo": None}
 
         # ----- klanten
         if d == ["klanten"] and m == "GET":
@@ -634,7 +682,9 @@ class Facturen:
 
     def _lees_instellingen(self) -> dict:
         inst = self._instellingen()
-        return {**inst, "kor_zin_standaard": KOR_ZIN,
+        return {**inst, "kor_zin_standaard": KOR_ZIN, "logo": inst.get("logo") or "",
+                "stijlen": [{"id": k, "naam": v["naam"], "hoofd": "#%02X%02X%02X" % v["hoofd"],
+                             "accent": "#%02X%02X%02X" % v["accent"]} for k, v in STIJLEN.items()],
                 "wachtwoord_aanwezig": bool(mail.wachtwoord()),
                 "mail_reden": mail.nog_niet_ingesteld(inst),
                 "ingesteld": _is_ingesteld(inst)}
@@ -675,7 +725,7 @@ class Facturen:
 
     def _berekenen(self, b: dict) -> dict:
         inst = self._instellingen()
-        kor = inst["btw_regeling"] == "kor"
+        kor = zonder_btw(inst["btw_regeling"])
         goed, uitkomst = _regels_lezen(b["regels"], kor, inst["standaard_tarief"], streng=False)
         return {"regels": uitkomst, "totalen": _totalen_tekst(geld.totalen(goed, kor)),
                 "regeling": inst["btw_regeling"]}
@@ -689,7 +739,9 @@ class Facturen:
         klant = self.opslag.klant(fi["klant_id"])
         if not klant:
             raise Fout("Kies een klant.")
-        kor = inst["btw_regeling"] == "kor"
+        kor = zonder_btw(inst["btw_regeling"])
+        if inst["btw_regeling"] == "verlegd" and not klant.get("btw_id"):
+            raise Fout("Bij btw verlegd moet het btw-id van de klant op de factuur. Vul het in bij Klanten.")
         goed, _ = _regels_lezen(fi["regels"], kor, inst["standaard_tarief"], streng=True)
         if fi.get("dagboek"):
             open_ids = {r["id"] for r in self.opslag.dagregels(True, klant["id"], max_=1000)}
@@ -702,7 +754,7 @@ class Facturen:
         inst, klant, kor, goed = self._controleer(fi)
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
         nf = self.opslag.volgend_nummer(fi["datum"].year)
-        return {"klant": {k: klant[k] for k in ("naam", "adres", "postcode", "plaats", "email")},
+        return {"klant": {k: klant.get(k, "") for k in KLANTVELDEN},
                 "datum": fi["datum"].isoformat(), "vervaldatum": verval.isoformat(),
                 "regeling": inst["btw_regeling"],
                 "regels": [{"omschrijving": r["omschrijving"],
@@ -723,9 +775,13 @@ class Facturen:
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
         gegevens = {
             "afzender": _afzender(inst),
-            "klant": {k: klant[k] for k in ("naam", "adres", "postcode", "plaats", "email")},
+            "klant": {k: klant.get(k, "") for k in KLANTVELDEN},
             "regeling": inst["btw_regeling"],
-            "kor_zin": inst["kor_zin"] if kor else "",
+            "kor_zin": inst["kor_zin"] if inst["btw_regeling"] == "kor" else "",
+            "verlegd_zin": (f"Btw verlegd naar {klant['naam']} (btw-id {klant.get('btw_id', '')})."
+                            if inst["btw_regeling"] == "verlegd" else ""),
+            "stijl": inst["stijl"],
+            "logo": inst.get("logo") or "",
             "betaaltermijn": inst["betaaltermijn"],
             "regels": goed,
         }
@@ -767,11 +823,14 @@ class Facturen:
             "klant": og["klant"],
             "regeling": og["regeling"],
             "kor_zin": og.get("kor_zin", ""),
+            "verlegd_zin": og.get("verlegd_zin", ""),
+            "stijl": og.get("stijl", STANDAARD_STIJL),
+            "logo": og.get("logo", ""),
             "betaaltermijn": og.get("betaaltermijn", 14),
             "regels": [dict(r, prijs=-r["prijs"]) for r in og["regels"]],
             "credit_bij": orig["nummer"],
         }
-        totaal = geld.totalen(gegevens["regels"], og["regeling"] == "kor")["totaal"]
+        totaal = geld.totalen(gegevens["regels"], zonder_btw(og["regeling"]))["totaal"]
         fid = self.opslag.maak_factuur(vandaag.year, vandaag.isoformat(), vandaag.isoformat(),
                                        orig["klant_id"], gegevens, totaal, credit_van=orig["id"])
         return self._na_maken(fid, mi["ook_naar_klant"])

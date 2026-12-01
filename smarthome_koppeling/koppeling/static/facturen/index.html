@@ -137,6 +137,7 @@
             <label class="veld"><span>Postcode</span><input id="nk-postcode" maxlength="200" autocomplete="off" autocapitalize="characters"></label>
             <label class="veld"><span>Plaats</span><input id="nk-plaats" maxlength="200" autocomplete="off"></label>
             <label class="veld breed"><span>E-mail (mag leeg)</span><input id="nk-email" type="email" maxlength="200" autocomplete="off" autocapitalize="none"></label>
+            <label class="veld breed"><span>Btw-id (alleen nodig bij btw verlegd)</span><input id="nk-btw_id" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
           </div>
           <div class="knoppen">
             <button type="button" class="knop" id="nk-bewaar">Klant bewaren</button>
@@ -213,6 +214,7 @@
         <label class="veld"><span>Postcode</span><input id="kl-postcode" maxlength="200" autocomplete="off" autocapitalize="characters"></label>
         <label class="veld"><span>Plaats</span><input id="kl-plaats" maxlength="200" autocomplete="off"></label>
         <label class="veld breed"><span>E-mail (mag leeg)</span><input id="kl-email" type="email" maxlength="200" autocomplete="off" autocapitalize="none"></label>
+            <label class="veld breed"><span>Btw-id (alleen nodig bij btw verlegd)</span><input id="kl-btw_id" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
       </div>
       <label class="vink"><input type="checkbox" id="kl-verborgen"><span>Verbergen (niet meer in de keuzelijst)</span></label>
       <div class="knoppen">
@@ -242,6 +244,22 @@
     </div>
 
     <div class="kaart">
+      <h2>Uiterlijk van de factuur</h2>
+      <p class="uitleg">Je logo staat links bovenaan elke nieuwe factuur. Een gemaakte factuur houdt zijn eigen logo en stijl.</p>
+      <div class="logo-vak">
+        <img id="i-logo-beeld" alt="Je logo" hidden>
+        <p class="uitleg" id="i-logo-leeg">Nog geen logo. Zonder logo staat je bedrijfsnaam groot bovenaan.</p>
+      </div>
+      <div class="knoppen">
+        <label class="knop zacht" for="i-logo-bestand">Logo kiezen</label>
+        <input type="file" id="i-logo-bestand" accept="image/jpeg,image/png,image/webp" class="verstopt">
+        <button type="button" class="knop zacht" id="i-logo-weg" hidden>Logo weghalen</button>
+      </div>
+      <h3>Stijl</h3>
+      <div class="stijlen" id="i-stijlen" role="radiogroup" aria-label="Stijl van de factuur"></div>
+    </div>
+
+    <div class="kaart">
       <h2>Betalen</h2>
       <div class="raster2">
         <label class="veld breed"><span>IBAN</span><input id="i-iban" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
@@ -255,6 +273,8 @@
       <h2>Btw</h2>
       <label class="vink"><input type="radio" name="regeling" id="i-btw" value="btw"><span>Ik reken btw</span></label>
       <label class="vink"><input type="radio" name="regeling" id="i-kor" value="kor"><span>Kleineondernemersregeling (geen btw op de factuur)</span></label>
+      <label class="vink"><input type="radio" name="regeling" id="i-verlegd" value="verlegd"><span>Btw verlegd (ik werk als onderaannemer, mijn opdrachtgever draagt de btw af)</span></label>
+      <p class="uitleg" id="i-verlegd-uitleg" hidden>Op de factuur staat dan geen btw, wel "Btw verlegd" en het btw-id van je klant. Vul dat btw-id in bij Klanten.</p>
       <label class="veld smal" id="i-tarief-veld"><span>Gewoon tarief</span>
         <select id="i-standaard_tarief"><option value="21">21%</option><option value="9">9%</option><option value="0">0%</option></select>
       </label>

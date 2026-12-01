@@ -42,7 +42,58 @@ _ZWART = (25, 25, 25)
 _GRIJS = (105, 105, 105)
 _VOET_GRIJS = (110, 110, 110)
 _LIJN = (200, 200, 200)
-_VOET_LIJN = (210, 210, 210)
+_WIT = (255, 255, 255)
+_STREEP = (244, 245, 247)   # elke tweede tabelregel
+LOGO_MAX_BYTES = 120_000
+
+# Stijlen (Instellingen -> Stijl): hoofdkleur (kop van de tabel, totaal, titel) en accent (lijnen, kopjes).
+STIJLEN = {
+    "blauw": {"naam": "Blauw en koper", "hoofd": (30, 58, 95), "accent": (196, 118, 52)},
+    "luxe": {"naam": "Zwart en goud", "hoofd": (28, 28, 28), "accent": (184, 151, 90)},
+    "groen": {"naam": "Groen en goud", "hoofd": (38, 77, 66), "accent": (184, 151, 90)},
+    "bordeaux": {"naam": "Bordeaux", "hoofd": (107, 31, 42), "accent": (184, 151, 90)},
+    "grijs": {"naam": "Antraciet en hout", "hoofd": (52, 58, 66), "accent": (176, 122, 71)},
+    "petrol": {"naam": "Blauw en petrol", "hoofd": (29, 78, 137), "accent": (15, 150, 150)},
+    "rood": {"naam": "Zwart en rood", "hoofd": (22, 22, 22), "accent": (220, 59, 46)},
+}
+STANDAARD_STIJL = "blauw"
+
+
+def stijl(naam) -> dict:
+    return STIJLEN.get(naam if isinstance(naam, str) else "", STIJLEN[STANDAARD_STIJL])
+
+
+def _meng(rgb, deel: float):
+    """deel van de kleur, de rest wit (lichte tint voor vlakken)."""
+    return tuple(round(255 - (255 - c) * deel) for c in rgb)
+
+
+def jpeg_maten(data: bytes) -> tuple[int, int, int] | None:
+    """(breedte, hoogte, kleurkanalen) van een gewone jpeg (1 of 3 kanalen), anders None."""
+    if not isinstance(data, (bytes, bytearray)) or len(data) < 4 or data[:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i + 4 <= len(data):
+        if data[i] != 0xFF:
+            return None
+        soort = data[i + 1]
+        if soort in (0xD8, 0x01) or 0xD0 <= soort <= 0xD7:
+            i += 2
+            continue
+        lengte = int.from_bytes(data[i + 2:i + 4], "big")
+        if lengte < 2:
+            return None
+        if soort in (0xC0, 0xC1, 0xC2):  # baseline / progressive
+            if i + 10 > len(data):
+                return None
+            h = int.from_bytes(data[i + 5:i + 7], "big")
+            w = int.from_bytes(data[i + 7:i + 9], "big")
+            n = data[i + 9]
+            return (w, h, n) if w > 0 and h > 0 and n in (1, 3) else None
+        if soort == 0xDA:  # begin van de beelddata zonder maten: geen goede jpeg
+            return None
+        i += 2 + lengte
+    return None
 
 # Tabel
 _REGELHOOGTE = 5.6
@@ -88,11 +139,15 @@ def pdf_bestandsnaam(nummer: str) -> str:
     return f"{nummer}.pdf"
 
 
+def zonder_btw(regeling) -> bool:
+    """Kleineondernemersregeling en btw verlegd: geen btw op de factuur."""
+    return regeling in ("kor", "verlegd")
+
+
 def betaalzin(f: dict) -> str:
     g = f["gegevens"]
     afz = g["afzender"]
-    kor = g["regeling"] == "kor"
-    totaal = geld.totalen(g["regels"], kor)["totaal"]
+    totaal = geld.totalen(g["regels"], zonder_btw(g["regeling"]))["totaal"]
     if g.get("credit_bij"):
         return (f"Het bedrag van {geld.euro(-totaal)} wordt met u verrekend of aan u "
                 f"terugbetaald.")
@@ -166,31 +221,55 @@ class _Doc:
     def past(self, h: float) -> bool:
         return self.y + h <= _BREUK + 1e-9
 
-    def tekst(self, x: float, basis: float, tekst: str, vet: bool, grootte: float, kleur):
+    def tekst(self, x: float, basis: float, tekst: str, vet: bool, grootte: float, kleur, spatie: float = 0.0):
+        """spatie: extra ruimte tussen de letters in punten (voor kopjes in hoofdletters)."""
         b = _ontsnap(_bytes(tekst))
+        # Tc hoort bij de grafische toestand: met q/Q eromheen geldt hij alleen voor deze tekst
+        voor, na = (f"q BT {spatie:.2f} Tc ", b" ET Q") if spatie else ("BT ", b" ET")
         self.paginas[-1 if self.op is None else self.op].append(
-            f"BT /{'F2' if vet else 'F1'} {grootte:.2f} Tf {_kleur(kleur)} rg "
-            f"{x * _K:.2f} {(_HOOGTE - basis) * _K:.2f} Td (".encode("ascii") + b + b") Tj ET")
+            f"{voor}/{'F2' if vet else 'F1'} {grootte:.2f} Tf {_kleur(kleur)} rg "
+            f"{x * _K:.2f} {(_HOOGTE - basis) * _K:.2f} Td (".encode("ascii") + b + b") Tj" + na)
 
     def cel(self, x: float, w: float, h: float, tekst: str, vet: bool, grootte: float, kleur,
-            uitlijn: str = "L", marge: float = _CMARGE, y: float | None = None):
+            uitlijn: str = "L", marge: float = _CMARGE, y: float | None = None, spatie: float = 0.0):
         """Eén regel tekst in een vak (zoals fpdf2 cell): verticaal in het midden."""
         if not tekst:
             return
         y = self.y if y is None else y
         basis = y + h / 2 + 0.3 * grootte / _K
+        bw = breedte(tekst, vet, grootte) + (spatie * (len(tekst) - 1) / _K if spatie else 0)
         if uitlijn == "R":
-            x = x + w - marge - breedte(tekst, vet, grootte)
+            x = x + w - marge - bw
         elif uitlijn == "C":
-            x = x + (w - breedte(tekst, vet, grootte)) / 2
+            x = x + (w - bw) / 2
         else:
             x = x + marge
-        self.tekst(x, basis, tekst, vet, grootte, kleur)
+        self.tekst(x, basis, tekst, vet, grootte, kleur, spatie)
 
     def lijn(self, x1: float, y1: float, x2: float, y2: float, kleur):
         self.paginas[-1 if self.op is None else self.op].append(
             f"{_kleur(kleur)} RG {x1 * _K:.2f} {(_HOOGTE - y1) * _K:.2f} m "
             f"{x2 * _K:.2f} {(_HOOGTE - y2) * _K:.2f} l S".encode("ascii"))
+
+    def vlak(self, x: float, y: float, w: float, h: float, kleur, r: float = 0.0):
+        """Gevuld vlak (mm), met r > 0 afgeronde hoeken."""
+        x0, y0, x1, y1 = x * _K, (_HOOGTE - y - h) * _K, (x + w) * _K, (_HOOGTE - y) * _K
+        r = min(r * _K, (x1 - x0) / 2, (y1 - y0) / 2)
+        if r <= 0:
+            pad = f"{x0:.2f} {y0:.2f} {x1 - x0:.2f} {y1 - y0:.2f} re"
+        else:
+            c = r * 0.4477  # afstand van het controlepunt tot de hoek (1 - 0,5523)
+            pad = (f"{x0 + r:.2f} {y0:.2f} m {x1 - r:.2f} {y0:.2f} l "
+                   f"{x1 - c:.2f} {y0:.2f} {x1:.2f} {y0 + c:.2f} {x1:.2f} {y0 + r:.2f} c "
+                   f"{x1:.2f} {y1 - r:.2f} l {x1:.2f} {y1 - c:.2f} {x1 - c:.2f} {y1:.2f} {x1 - r:.2f} {y1:.2f} c "
+                   f"{x0 + r:.2f} {y1:.2f} l {x0 + c:.2f} {y1:.2f} {x0:.2f} {y1 - c:.2f} {x0:.2f} {y1 - r:.2f} c "
+                   f"{x0:.2f} {y0 + r:.2f} l {x0:.2f} {y0 + c:.2f} {x0 + c:.2f} {y0:.2f} {x0 + r:.2f} {y0:.2f} c h")
+        self.paginas[-1 if self.op is None else self.op].append(f"{_kleur(kleur)} rg {pad} f".encode("ascii"))
+
+    def afbeelding(self, x: float, y: float, w: float, h: float):
+        """Het logo (/Im1) in een vak van w x h mm, linksboven op (x, y)."""
+        self.paginas[-1 if self.op is None else self.op].append(
+            f"q {w * _K:.2f} 0 0 {h * _K:.2f} {x * _K:.2f} {(_HOOGTE - y - h) * _K:.2f} cm /Im1 Do Q".encode("ascii"))
 
     def alinea(self, x: float, w: float, h: float, tekst: str, vet: bool, grootte: float, kleur):
         """Afgebroken tekst (zoals fpdf2 multi_cell); elke regel h hoog, verder op een nieuwe
@@ -202,26 +281,36 @@ class _Doc:
             self.y += h
 
 
-def _voet(doc: _Doc, voet: str):
-    """Voet op elke pagina; pas aan het eind, dan is het aantal pagina's bekend."""
+def _voet(doc: _Doc, voet: str, hoofd, accent):
+    """Kleurband boven en voet op elke pagina; pas aan het eind, dan is het aantal pagina's bekend."""
     totaal = len(doc.paginas)
     y = _HOOGTE - 17
     for i in range(totaal):
         doc.op = i
-        doc.lijn(20, y - 2, 190, y - 2, _VOET_LIJN)
+        doc.vlak(0, 0, 210, 3.2, hoofd)
+        doc.vlak(0, 3.2, 210, 0.9, accent)
+        doc.vlak(_LINKS, y - 2.6, 170, 0.4, accent)
         doc.cel(_LINKS, 170, 4, voet, False, 8, _VOET_GRIJS, "C", y=y)
         doc.cel(_LINKS, 170, 4, f"Pagina {i + 1} van {totaal}", False, 8, _VOET_GRIJS, "C", y=y + 4)
     doc.op = None
 
 
-def maak_pdf(f: dict) -> bytes:
-    """f: de bewaarde factuur (rij uit de database, met 'gegevens')."""
+def maak_pdf(f: dict, logo: bytes | None = None) -> bytes:
+    """f: de bewaarde factuur (rij uit de database, met 'gegevens'). logo: de jpeg die bij deze factuur hoort
+    (gegevens['logo']), of None. Een logo dat geen goede jpeg is, wordt overgeslagen."""
     g = f["gegevens"]
     afz = g["afzender"]
     klant = g["klant"]
-    kor = g["regeling"] == "kor"
-    t = geld.totalen(g["regels"], kor)
+    regeling = g["regeling"]
+    zonder = zonder_btw(regeling)
+    verlegd = regeling == "verlegd"
+    t = geld.totalen(g["regels"], zonder)
     credit = bool(g.get("credit_bij"))
+    st = stijl(g.get("stijl"))
+    hoofd, accent = st["hoofd"], st["accent"]
+    maten = jpeg_maten(logo) if logo and len(logo) <= LOGO_MAX_BYTES else None
+    if not maten:
+        logo = None
 
     voet = " \xb7 ".join(x for x in (
         f"KvK {afz['kvk']}" if afz.get("kvk") else "",
@@ -231,30 +320,40 @@ def maak_pdf(f: dict) -> bytes:
 
     doc = _Doc()
     doc.nieuwe_pagina()
+    boven = 15.0
 
-    # Afzender links boven
-    doc.alinea(_LINKS, 105, 7, schoon(afz.get("bedrijfsnaam", "")), True, 15, _ZWART)
-    for regel in (afz.get("adres", ""),
-                  f"{afz.get('postcode', '')}  {afz.get('plaats', '')}".strip(),
-                  afz.get("telefoon", ""), afz.get("email", "")):
-        if regel:
-            doc.cel(_LINKS, 105, 4.8, schoon(regel), False, 9.5, _GRIJS)
-            doc.y += 4.8
-    y_na_afzender = doc.y
+    # Links boven: het logo, of anders de bedrijfsnaam groot in de hoofdkleur
+    if maten:
+        w_px, h_px, _ = maten
+        schaal = min(82 / w_px, 26 / h_px)
+        lw, lh = w_px * schaal, h_px * schaal
+        doc.afbeelding(_LINKS, boven, lw, lh)
+        links_onder = boven + lh
+    else:
+        doc.y = boven
+        doc.alinea(_LINKS, 100, 8.5, schoon(afz.get("bedrijfsnaam", "")), True, 19, hoofd)
+        links_onder = doc.y
 
-    # Titel rechts boven (altijd op pagina 1)
-    doc.op = 0
-    doc.cel(110, 80, 10, "Creditfactuur" if credit else "Factuur", True, 22, _ZWART, "R", y=_BOVEN)
-    doc.op = None
+    # Rechts boven: titel en de eigen gegevens
+    doc.cel(100, 90, 10, "CREDITFACTUUR" if credit else "FACTUUR", True, 21, hoofd, "R", marge=0,
+            y=boven - 1, spatie=2.2)
+    yr = boven + 12
+    for tekst, vet in ((afz.get("bedrijfsnaam", ""), True), (afz.get("adres", ""), False),
+                       (f"{afz.get('postcode', '')}  {afz.get('plaats', '')}".strip(), False),
+                       (afz.get("telefoon", ""), False), (afz.get("email", ""), False)):
+        if tekst:
+            doc.cel(100, 90, 4.4, schoon(tekst), vet, 9.5 if vet else 9, _ZWART if vet else _GRIJS, "R",
+                    marge=0, y=yr)
+            yr += 4.4
 
-    # Klant links, gegevens rechts
-    y = max(y_na_afzender + 12, 58.0)
+    # Klant links, factuurgegevens rechts in een licht vlak
+    y = max(links_onder, yr, 50.0) + 10
     doc.y = y
-    doc.cel(_LINKS, 90, 5, "AAN", False, 8.5, _GRIJS)
-    doc.y += 5
-    doc.alinea(_LINKS, 90, 5.5, schoon(klant.get("naam", "")), True, 11, _ZWART)
-    for regel in (klant.get("adres", ""),
-                  f"{klant.get('postcode', '')}  {klant.get('plaats', '')}".strip()):
+    doc.cel(_LINKS, 90, 5, "FACTUUR AAN", True, 8, accent, spatie=1.2)
+    doc.y += 6
+    doc.alinea(_LINKS, 90, 5.6, schoon(klant.get("naam", "")), True, 11.5, _ZWART)
+    for regel in (klant.get("adres", ""), f"{klant.get('postcode', '')}  {klant.get('plaats', '')}".strip(),
+                  f"Btw-id {klant['btw_id']}" if verlegd and klant.get("btw_id") else ""):
         if regel:
             doc.cel(_LINKS, 90, 5.2, schoon(regel), False, 10.5, _ZWART)
             doc.y += 5.2
@@ -264,22 +363,25 @@ def maak_pdf(f: dict) -> bytes:
     meta = [("Factuurnummer", f["nummer"]), ("Factuurdatum", datum_tekst(f["datum"]))]
     if not credit:
         meta.append(("Vervaldatum", datum_tekst(f["vervaldatum"])))
-    ym = y + 5
+    hoog_meta = 6 + 6 * len(meta)
     doc.op = 0
+    doc.vlak(112, y, 78, hoog_meta, _meng(accent, 0.13))
+    doc.vlak(112, y, 1.3, hoog_meta, accent)
+    ym = y + 3
     for label, waarde in meta:
-        doc.cel(115, 32, 5.5, label, False, 9.5, _GRIJS, y=ym)
-        doc.cel(147, 43, 5.5, schoon(waarde), True, 10, _ZWART, "R", y=ym)
-        ym += 5.5
+        doc.cel(116, 32, 6, label, False, 9.5, _GRIJS, y=ym)
+        doc.cel(146, 42, 6, schoon(waarde), True, 10, _ZWART, "R", y=ym)
+        ym += 6
     doc.op = None
-    doc.y = (y_na_klant if pagina_klant > 1 else max(y_na_klant, ym)) + 10
+    doc.y = (y_na_klant if pagina_klant > 1 else max(y_na_klant, y + hoog_meta)) + 10
 
     if credit:
         doc.alinea(_LINKS, 170, 6, schoon(f"Creditfactuur bij factuur {g['credit_bij']}"),
                    False, 10.5, _ZWART)
         doc.y += 3
 
-    # Tabel met regels
-    if kor:
+    # Tabel met regels: kop in de hoofdkleur, elke tweede regel licht
+    if zonder:
         breedtes = (94, 20, 26, 30)
         kop = ("Omschrijving", "Aantal", "Prijs", "Bedrag")
     else:
@@ -290,26 +392,31 @@ def maak_pdf(f: dict) -> bytes:
     for b in breedtes[:-1]:
         xs.append(xs[-1] + b)
     kophoogte = _REGELHOOGTE + 2 * _PAD_V
+    tel = [0]
 
-    def tabelrij(cellen: list[list[str]], vet: bool, n: int):
-        """Tekent n regels hoog; elke cel verticaal in het midden, zoals in de proef."""
+    def tabelrij(cellen: list[list[str]], vet: bool, n: int, kleur=_ZWART, vlak=None):
+        """Tekent n regels hoog; elke cel verticaal in het midden."""
+        if vlak:
+            doc.vlak(_LINKS, doc.y, sum(breedtes), n * _REGELHOOGTE + 2 * _PAD_V, vlak)
         for x, w, regels, al in zip(xs, breedtes, cellen, uitlijn):
             dy = (n - len(regels)) * _REGELHOOGTE / 2
             for i, regel in enumerate(regels):
-                doc.cel(x, w, _REGELHOOGTE, regel, vet, 10, _ZWART, al, marge=_PAD_H,
+                doc.cel(x, w, _REGELHOOGTE, regel, vet, 10, kleur, al, marge=_PAD_H,
                         y=doc.y + _PAD_V + dy + i * _REGELHOOGTE)
         doc.y += n * _REGELHOOGTE + 2 * _PAD_V
 
     def tabelkop():
-        tabelrij([[k] for k in kop], True, 1)
-        doc.lijn(_LINKS, doc.y, _LINKS + sum(breedtes), doc.y, _LIJN)
+        tabelrij([[k] for k in kop], True, 1, kleur=_WIT, vlak=hoofd)
         return doc.y
+
+    def gewone_rij(cellen, n):
+        tabelrij(cellen, False, n, vlak=_STREEP if tel[0] % 2 else None)
 
     rijen = []
     for r in g["regels"]:
         teksten = [schoon(r["omschrijving"]), geld.aantal_tekst(r["aantal"]),
                    schoon(geld.euro(r["prijs"]))]
-        if not kor:
+        if not zonder:
             teksten.append(f"{r['tarief']}%")
         teksten.append(schoon(geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"]))))
         rijen.append([_breek(s, w - 2 * _PAD_H, False, 10) for s, w in zip(teksten, breedtes)])
@@ -325,7 +432,7 @@ def maak_pdf(f: dict) -> bytes:
             ruimte = int((_BREUK - doc.y - 2 * _PAD_V) / _REGELHOOGTE + 1e-9)
             rest = n - begin
             if rest <= ruimte:
-                tabelrij([c[begin:] for c in cellen], False, rest)
+                gewone_rij([c[begin:] for c in cellen], rest)
                 break
             if doc.y > bovenkant + 1e-9 or ruimte < 1:
                 # past niet meer: nieuwe pagina met de kop opnieuw
@@ -333,51 +440,59 @@ def maak_pdf(f: dict) -> bytes:
                 bovenkant = tabelkop()
                 continue
             # rij langer dan een hele pagina: in stukken over meerdere pagina's
-            tabelrij([c[begin:begin + ruimte] for c in cellen], False, ruimte)
+            gewone_rij([c[begin:begin + ruimte] for c in cellen], ruimte)
             begin += ruimte
             doc.nieuwe_pagina()
             bovenkant = tabelkop()
+        tel[0] += 1
+    doc.lijn(_LINKS, doc.y, _LINKS + sum(breedtes), doc.y, _LIJN)
 
-    # Totalen + betaalzin (+ zin over de kleineondernemersregeling) blijven bij elkaar
-    doc.y += 3
+    # Totalen + betaling (+ zin over kor of btw verlegd) blijven bij elkaar
+    doc.y += 4
     zin = schoon(betaalzin(f))
-    kor_zin = schoon(g.get("kor_zin") or "") if kor else ""
-    hoog = 2 + (7 if kor else 6 + 6 * len(t["btw"]) + 2 + 7)
-    hoog += 8 + len(_breek(zin, 170 - 2 * _CMARGE, False, 10.5)) * 5.6
-    if kor_zin:
-        hoog += 3 + len(_breek(kor_zin, 170 - 2 * _CMARGE, False, 9.5)) * 5
+    if regeling == "kor":
+        extra = schoon(g.get("kor_zin") or "")
+    elif verlegd:
+        extra = schoon(g.get("verlegd_zin") or "Btw verlegd.")
+    else:
+        extra = ""
+    regels_tot = 0 if regeling == "kor" else (2 if verlegd else 1 + len(t["btw"]))
+    hoog = 6 * regels_tot + 2 + 11 + 9 + 6 + len(_breek(zin, 170 - 2 * _CMARGE, False, 10.5)) * 5.6
+    if extra:
+        hoog += 3 + len(_breek(extra, 170 - 2 * _CMARGE, False, 9.5)) * 5
     if not doc.past(hoog):
         doc.nieuwe_pagina()
-    doc.lijn(110, doc.y, 190, doc.y, _LIJN)
-    doc.y += 2
 
-    def totaalregel(label, bedrag, vet=False, groot=False):
-        h, grootte = (7, 12) if groot else (6, 10)
-        doc.cel(100, 60, h, schoon(label), vet, grootte, _ZWART, "R")
-        doc.cel(160, 30, h, schoon(geld.euro(bedrag)), vet, grootte, _ZWART, "R")
-        doc.y += h
+    def totaalregel(label, waarde):
+        doc.cel(100, 60, 6, schoon(label), False, 10, _GRIJS, "R")
+        doc.cel(160, 30, 6, schoon(waarde), False, 10, _ZWART, "R")
+        doc.y += 6
 
-    if kor:
-        totaalregel("Totaal", t["totaal"], vet=True, groot=True)
-    else:
-        totaalregel("Subtotaal", t["subtotaal"])
+    if regeling == "btw":
+        totaalregel("Subtotaal", geld.euro(t["subtotaal"]))
         for b in t["btw"]:
-            totaalregel(f"Btw {b['tarief']}% over {geld.euro(b['grondslag'])}", b["btw"])
-        doc.lijn(130, doc.y + 1, 190, doc.y + 1, _LIJN)
-        doc.y += 2
-        totaalregel("Totaal", t["totaal"], vet=True, groot=True)
+            totaalregel(f"Btw {b['tarief']}% over {geld.euro(b['grondslag'])}", geld.euro(b["btw"]))
+    elif verlegd:
+        totaalregel("Subtotaal", geld.euro(t["subtotaal"]))
+        totaalregel("Btw", "verlegd")
+    doc.y += 2
+    doc.vlak(104, doc.y, 88, 11, hoofd, r=1.6)
+    doc.cel(104, 50, 11, "Totaal", True, 12, _WIT, "L", marge=4)
+    doc.cel(150, 39, 11, schoon(geld.euro(t["totaal"])), True, 13, _WIT, "R", marge=0)
+    doc.y += 11 + 9
 
-    doc.y += 8
+    doc.cel(_LINKS, 90, 5, "BETALING", True, 8, accent, spatie=1.2)
+    doc.y += 6
     doc.alinea(_LINKS, 170, 5.6, zin, False, 10.5, _ZWART)
-    if kor_zin:
+    if extra:
         doc.y += 3
-        doc.alinea(_LINKS, 170, 5, kor_zin, False, 9.5, _GRIJS)
+        doc.alinea(_LINKS, 170, 5, extra, False, 9.5, _GRIJS)
 
-    _voet(doc, schoon(voet))
+    _voet(doc, schoon(voet), hoofd, accent)
 
     titel = schoon(("Creditfactuur " if credit else "Factuur ") + f["nummer"])
     return _schrijf(doc.paginas, titel, schoon(afz.get("bedrijfsnaam", "")),
-                    f.get("gemaakt") or g.get("gemaakt") or f.get("datum"))
+                    f.get("gemaakt") or g.get("gemaakt") or f.get("datum"), logo, maten)
 
 
 # ---------------------------------------------------------------- pdf-bestand
@@ -397,7 +512,8 @@ def _pdf_datum(waarde) -> bytes | None:
     return d.strftime("(D:%Y%m%d%H%M%S)").encode("ascii")
 
 
-def _schrijf(paginas: list[list[bytes]], titel: str, auteur: str, gemaakt) -> bytes:
+def _schrijf(paginas: list[list[bytes]], titel: str, auteur: str, gemaakt, logo: bytes | None = None,
+            maten=None) -> bytes:
     objecten: list[bytes] = []   # objectnummer = index + 1
 
     def nieuw(inhoud: bytes) -> int:
@@ -418,6 +534,13 @@ def _schrijf(paginas: list[list[bytes]], titel: str, auteur: str, gemaakt) -> by
           b"/Encoding /WinAnsiEncoding >>")                           # 4: F1
     nieuw(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold "
           b"/Encoding /WinAnsiEncoding >>")                           # 5: F2
+    beeld = b""
+    if logo and maten:
+        w, h, n = maten
+        im = nieuw(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /%s "
+                   b"/BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n"
+                   % (w, h, b"DeviceRGB" if n == 3 else b"DeviceGray", len(logo)) + logo + b"\nendstream")
+        beeld = b"/XObject << /Im1 %d 0 R >> " % im
 
     kinderen = []
     for ops in paginas:
@@ -427,7 +550,8 @@ def _schrijf(paginas: list[list[bytes]], titel: str, auteur: str, gemaakt) -> by
         kinderen.append(nieuw(
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] "
             % (_BREEDTE_PT.encode(), _HOOGTE_PT.encode())
-            + b"/Resources << /Font << /F1 4 0 R /F2 5 0 R >> /ProcSet [/PDF /Text] >> "
+            + b"/Resources << /Font << /F1 4 0 R /F2 5 0 R >> " + beeld
+            + (b"/ProcSet [/PDF /Text /ImageB /ImageC] >> " if beeld else b"/ProcSet [/PDF /Text] >> ")
             + b"/Contents %d 0 R >>" % stroom))
     objecten[1] = (b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % k for k in kinderen)
                    + b"] /Count %d >>" % len(kinderen))

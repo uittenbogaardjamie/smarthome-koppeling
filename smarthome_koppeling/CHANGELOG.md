@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.4.27
+
+- Facturen ziet er een stuk mooier uit: een kleurband bovenaan, een gekleurde kop boven de regels, het totaal in een blok en de betaalgegevens netjes eronder.
+- Zet je eigen logo op je facturen: Instellingen → Uiterlijk van de factuur → Logo kiezen. Een foto of plaatje (jpg of png) wordt vanzelf verkleind. Kies er ook een stijl bij, bijvoorbeeld Zwart en goud of Blauw en koper.
+- Een gemaakte factuur houdt zijn eigen logo en stijl. Kies je later een ander logo, dan veranderen je oude facturen niet mee.
+- Nieuw bij Btw: **Btw verlegd**, voor wie als onderaannemer werkt (bijvoorbeeld in de bouw). Er komt dan geen btw op de factuur, wel "Btw verlegd" en het btw-id van je klant. Dat btw-id vul je in bij Klanten; zonder btw-id maakt Facturen bij btw verlegd geen factuur.
+
 ## 0.4.26
 
 - Een gekoppelde auto telt niet meer als stekker of thermostaat. Het portaal kon het laden en de klimaatregeling van een auto schakelen alsof het een stekker of de verwarming was. Dat staat nu standaard dicht. De standen van de auto (accu, bereik) zie je gewoon.

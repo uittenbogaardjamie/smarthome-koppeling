@@ -315,3 +315,17 @@ details.kaart[open] > summary::after { content: "\2212"; }
   .d-rij { grid-template-columns: 1fr; }
   .d-soorten { grid-template-columns: 1fr 1fr; }
 }
+
+/* uiterlijk van de factuur (0.4.27) */
+.verstopt { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+label.knop { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.logo-vak { background: #fff; border-radius: 12px; padding: 14px; margin: 4px 0 12px; min-height: 64px; display: flex; align-items: center; }
+.logo-vak img { max-width: 100%; max-height: 110px; display: block; }
+.logo-vak .uitleg { color: #555; margin: 0; }
+.stijlen { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.stijl-keus { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; border-radius: 12px;
+  border: 1px solid var(--lijn); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.stijl-keus[aria-checked="true"] { background: var(--aan); color: var(--aan-ink); border-color: transparent; }
+.stijl-staal { display: inline-flex; flex: none; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.4); }
+.stijl-hoofd { width: 22px; height: 30px; }
+.stijl-accent { width: 10px; height: 30px; }

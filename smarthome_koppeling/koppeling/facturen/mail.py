@@ -101,7 +101,7 @@ def maak_factuurmail(inst: dict, f: dict, pdf: bytes, ook_naar_klant: bool):
     g = f["gegevens"]
     afz = g["afzender"]
     klant = g["klant"]
-    totaal = geld.totalen(g["regels"], g["regeling"] == "kor")["totaal"]
+    totaal = geld.totalen(g["regels"], g["regeling"] in ("kor", "verlegd"))["totaal"]
     credit = bool(g.get("credit_bij"))
     soort = "Creditfactuur" if credit else "Factuur"
     bedrijf = afz.get("bedrijfsnaam", "")

@@ -78,6 +78,10 @@ het als kopje in **Jouw slimme huis**. Een gemaakte factuur ligt vast; corrigere
   Daarna schrijf je elke dag op wat je gedaan hebt (soort werk, hoeveel, en als je wilt waar). Met **Factuur maken**
   komen alle open dagen van die klant als regels op een nieuwe factuur, die je nog kunt nakijken. Wat op een factuur
   staat kan niet meer uit het dagboek weg; een creditfactuur maakt die dagen weer vrij.
+- **Logo en stijl** (0.4.27). Bij **Instellingen → Uiterlijk van de factuur** kies je een logo (jpg of png, wordt
+  vanzelf verkleind) en een stijl (kleuren). Een gemaakte factuur houdt zijn eigen logo en stijl.
+- **Btw verlegd** (0.4.27). Werk je als onderaannemer, kies dan bij **Btw** voor *Btw verlegd*. De factuur heeft dan
+  geen btw, wel "Btw verlegd" en het btw-id van je klant (in te vullen bij **Klanten**).
 - **Projecten.** Werk je op verschillende plekken voor dezelfde klant, kies dan bij het opschrijven een project (of
   **+ Nieuw project**). De projectnaam komt mee op de factuur. Je kunt alles van een klant in één keer factureren of
   per project (**Factuur van dit project**). Is een project af, zet het bij **Dagboek → Projecten** op klaar.

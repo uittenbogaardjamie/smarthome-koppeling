@@ -250,7 +250,7 @@ function klantGekozen() {
 
 async function bewaarNieuweKlant() {
   const data = {};
-  for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email']) data[v] = $('nk-' + v).value;
+  for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email', 'btw_id']) data[v] = $('nk-' + v).value;
   try {
     const k = await api('POST', 'api/klanten', data);
     await laadKlanten();
@@ -259,9 +259,12 @@ async function bewaarNieuweKlant() {
   } catch (e) { meld(e.message, 'fout'); }
 }
 
+// Kleineondernemersregeling en btw verlegd: geen btw op de factuur (0.4.27)
+function zonderBtw(regeling) { return regeling === 'kor' || regeling === 'verlegd'; }
+
 function regelErbij(waarden) {
   const t = $('t-regel').content.firstElementChild.cloneNode(true);
-  const kor = staat.inst && staat.inst.btw_regeling === 'kor';
+  const kor = staat.inst && zonderBtw(staat.inst.btw_regeling);
   t.querySelector('.r-tarief-veld').hidden = kor;
   t.querySelector('.r-tarief').value = String(staat.inst ? staat.inst.standaard_tarief : 21);
   if (waarden) {
@@ -281,7 +284,7 @@ function regelErbij(waarden) {
 }
 
 function regelsUitScherm() {
-  const kor = staat.inst && staat.inst.btw_regeling === 'kor';
+  const kor = staat.inst && zonderBtw(staat.inst.btw_regeling);
   return [...$('n-regels').children].map((r) => ({
     omschrijving: r.querySelector('.r-omschrijving').value,
     aantal: r.querySelector('.r-aantal').value,
@@ -323,9 +326,11 @@ function toonTotalen(doos, t, regeling) {
   if (regeling !== 'kor') {
     rij('Subtotaal', t.subtotaal_tekst);
     for (const b of t.btw) rij('Btw ' + b.tarief + '% over ' + b.grondslag_tekst, b.btw_tekst);
+    if (regeling === 'verlegd') rij('Btw', 'verlegd');
   }
   rij('Totaal', t.totaal_tekst, 'eind');
   if (regeling === 'kor') doos.appendChild(el('p', 'klein', 'Zonder btw (kleineondernemersregeling).'));
+  if (regeling === 'verlegd') doos.appendChild(el('p', 'klein', 'Btw verlegd: je opdrachtgever draagt de btw af.'));
 }
 
 function factuurVerzoek() {
@@ -363,7 +368,7 @@ function stapNieuw(stap) {
 }
 
 function regelTabel(regels, regeling) {
-  const kor = regeling === 'kor';
+  const kor = zonderBtw(regeling);
   const tabel = el('table', 'regels');
   const kop = el('tr');
   for (const k of ['Omschrijving', 'Aantal', 'Prijs'].concat(kor ? [] : ['Btw']).concat(['Bedrag'])) {
@@ -524,7 +529,7 @@ async function toonNieuw() {
   $('n-niet-ingesteld').hidden = true;
   await laadKlanten();
   vulKlantKeuze();
-  const kor = staat.inst.btw_regeling === 'kor';
+  const kor = zonderBtw(staat.inst.btw_regeling);
   for (const v of document.querySelectorAll('#n-regels .r-tarief-veld')) v.hidden = kor;
   if (staat.voorstel) {
     const v = staat.voorstel;
@@ -576,7 +581,7 @@ async function toonDagboek() {
   $('d-geen-klant').hidden = zichtbaar.length === 0 || klanten.length > 0;
   $('d-invullen').hidden = zichtbaar.length === 0 || klanten.length === 0;
   if (!zichtbaar.length) $('d-soorten-beheer').open = true;
-  $('ws-tarief-veld').hidden = staat.inst.btw_regeling === 'kor';
+  $('ws-tarief-veld').hidden = zonderBtw(staat.inst.btw_regeling);
 
   // knoppen per soort werk; de vorige keuze blijft staan
   const gekozen = staat.soortKeus && zichtbaar.some((w) => w.id === staat.soortKeus) ? staat.soortKeus : (zichtbaar[0] || {}).id;
@@ -863,7 +868,7 @@ function toonSoortenLijst() {
     const k = el('button', 'klantknop');
     k.type = 'button';
     k.appendChild(el('strong', null, w.naam));
-    k.appendChild(el('span', 'klein', w.prijs_tekst + ' per stuk' + (w.tarief !== null && staat.inst.btw_regeling !== 'kor' ? ', btw ' + w.tarief + '%' : '')));
+    k.appendChild(el('span', 'klein', w.prijs_tekst + ' per stuk' + (w.tarief !== null && !zonderBtw(staat.inst.btw_regeling) ? ', btw ' + w.tarief + '%' : '')));
     if (w.verborgen) k.appendChild(el('span', 'label', 'verborgen'));
     k.addEventListener('click', () => bewerkSoort(w));
     li.appendChild(k);
@@ -1022,7 +1027,7 @@ async function toonKlanten() {
 function bewerkKlant(k) {
   staat.klantBewerk = k ? k.id : 'nieuw';
   $('kl-titel').textContent = k ? 'Klant wijzigen' : 'Nieuwe klant';
-  for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email']) $('kl-' + v).value = k ? k[v] : '';
+  for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email', 'btw_id']) $('kl-' + v).value = k ? (k[v] || '') : '';
   $('kl-verborgen').checked = !!(k && k.verborgen);
   $('kl-weg').hidden = !k || k.facturen > 0;
   $('kl-overzicht').hidden = true;
@@ -1035,7 +1040,7 @@ function bewerkKlant(k) {
 
 async function bewaarKlant() {
   const data = { verborgen: $('kl-verborgen').checked };
-  for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email']) data[v] = $('kl-' + v).value;
+  for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email', 'btw_id']) data[v] = $('kl-' + v).value;
   try {
     if (staat.klantBewerk === 'nieuw') await api('POST', 'api/klanten', data);
     else await api('PUT', 'api/klanten/' + staat.klantBewerk, data);
@@ -1073,8 +1078,97 @@ function ibanKlopt(iban) {
 
 function regelingGekozen() {
   const kor = $('i-kor').checked;
-  $('i-tarief-veld').hidden = kor;
+  $('i-tarief-veld').hidden = kor || $('i-verlegd').checked;
   $('i-kor-veld').hidden = !kor;
+  $('i-verlegd-uitleg').hidden = !$('i-verlegd').checked;
+}
+
+// ----- uiterlijk van de factuur (0.4.27): stijl en logo
+function toonStijlen(inst) {
+  const doos = $('i-stijlen');
+  leeg(doos);
+  for (const st of inst.stijlen || []) {
+    const b = el('button', 'stijl-keus');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', st.id === staat.stijl ? 'true' : 'false');
+    b.dataset.stijl = st.id;
+    const staal = el('span', 'stijl-staal');
+    const h = el('span', 'stijl-hoofd');
+    const a = el('span', 'stijl-accent');
+    h.style.background = st.hoofd;
+    a.style.background = st.accent;
+    staal.appendChild(h);
+    staal.appendChild(a);
+    b.appendChild(staal);
+    b.appendChild(el('span', null, st.naam));
+    b.addEventListener('click', () => {
+      staat.stijl = st.id;
+      for (const x of doos.children) x.setAttribute('aria-checked', x === b ? 'true' : 'false');
+    });
+    doos.appendChild(b);
+  }
+}
+
+async function toonLogo() {
+  const img = $('i-logo-beeld');
+  let data = null;
+  try { data = (await api('GET', 'api/logo')).logo; } catch (e) { /* geen logo te zien */ }
+  img.hidden = !data;
+  $('i-logo-leeg').hidden = !!data;
+  $('i-logo-weg').hidden = !data;
+  if (data) img.src = 'data:image/jpeg;base64,' + data;
+  else img.removeAttribute('src');
+}
+
+// Het plaatje wordt hier verkleind en als jpeg op wit gezet (een factuur is wit), zodat het in één bericht past.
+function logoNaarJpeg(bestand) {
+  return new Promise((klaar, mis) => {
+    if (bestand.size > 15 * 1024 * 1024) { mis(new Error('Dit plaatje is te groot.')); return; }
+    const beeld = new Image();
+    beeld.onload = () => {
+      let schaal = Math.min(1, 900 / beeld.naturalWidth, 300 / beeld.naturalHeight);
+      for (let poging = 0; poging < 6; poging++) {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(beeld.naturalWidth * schaal));
+        c.height = Math.max(1, Math.round(beeld.naturalHeight * schaal));
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(beeld, 0, 0, c.width, c.height);
+        const tekst = c.toDataURL('image/jpeg', poging < 3 ? 0.9 - poging * 0.1 : 0.7).split(',')[1];
+        if (tekst.length * 3 / 4 <= 66000) { klaar(tekst); return; }
+        if (poging >= 2) schaal *= 0.8;
+      }
+      mis(new Error('Dit logo is te groot. Kies een kleiner plaatje.'));
+    };
+    beeld.onerror = () => mis(new Error('Dit plaatje kon niet gelezen worden. Kies een jpg of png.'));
+    // als data-adres: de beveiliging van het scherm staat alleen 'self' en data: toe voor plaatjes
+    const lezer = new FileReader();
+    lezer.onload = () => { beeld.src = lezer.result; };
+    lezer.onerror = () => mis(new Error('Dit plaatje kon niet gelezen worden.'));
+    lezer.readAsDataURL(bestand);
+  });
+}
+
+async function logoGekozen() {
+  const bestand = $('i-logo-bestand').files[0];
+  $('i-logo-bestand').value = '';
+  if (!bestand) return;
+  try {
+    const data = await logoNaarJpeg(bestand);
+    await api('PUT', 'api/logo', { data });
+    meld('Logo bewaard. Het staat op elke nieuwe factuur.');
+    await toonLogo();
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+async function logoWeg() {
+  try {
+    await api('DELETE', 'api/logo');
+    meld('Logo weggehaald. Oude facturen houden hun logo.');
+    await toonLogo();
+  } catch (e) { meld(e.message, 'fout'); }
 }
 
 async function toonInstellingen() {
@@ -1084,7 +1178,11 @@ async function toonInstellingen() {
   for (const v of INST_VELDEN) $('i-' + v).value = inst[v] === null || inst[v] === undefined ? '' : String(inst[v]);
   $('i-btw').checked = inst.btw_regeling === 'btw';
   $('i-kor').checked = inst.btw_regeling === 'kor';
+  $('i-verlegd').checked = inst.btw_regeling === 'verlegd';
   regelingGekozen();
+  staat.stijl = inst.stijl;
+  toonStijlen(inst);
+  toonLogo();
   $('i-iban-let-op').hidden = !inst.iban || ibanKlopt(inst.iban);
   // Het wachtwoord zelf staat nooit in deze app: alleen uitleg waar het hoort.
   $('i-wachtwoord').textContent = inst.wachtwoord_aanwezig
@@ -1118,7 +1216,8 @@ async function bewaarInstellingen() {
   data.betaaltermijn = Number(data.betaaltermijn || 0);
   data.standaard_tarief = Number(data.standaard_tarief);
   data.mail_poort = Number(data.mail_poort || 587);
-  data.btw_regeling = $('i-kor').checked ? 'kor' : 'btw';
+  data.btw_regeling = $('i-kor').checked ? 'kor' : ($('i-verlegd').checked ? 'verlegd' : 'btw');
+  data.stijl = staat.stijl || 'blauw';
   try {
     const vorig = staat.inst || {};
     const was = vorig.ingesteld;
@@ -1190,6 +1289,9 @@ function koppel() {
   $('kl-weg').addEventListener('click', verwijderKlant);
   $('i-btw').addEventListener('change', regelingGekozen);
   $('i-kor').addEventListener('change', regelingGekozen);
+  $('i-verlegd').addEventListener('change', regelingGekozen);
+  $('i-logo-bestand').addEventListener('change', logoGekozen);
+  $('i-logo-weg').addEventListener('click', logoWeg);
   $('i-iban').addEventListener('blur', () => {
     const v = $('i-iban').value;
     $('i-iban-let-op').hidden = !v || ibanKlopt(v);
