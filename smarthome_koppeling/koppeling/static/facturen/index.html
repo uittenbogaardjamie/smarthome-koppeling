@@ -56,7 +56,9 @@
       </div>
       <div class="d-rij">
         <label class="veld" id="d-klant-veld"><span>Voor wie</span><select id="d-klant"></select></label>
-        <label class="veld"><span>Waar of wat erbij (mag leeg)</span><input id="d-notitie" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld het adres"></label>
+        <label class="veld"><span>Project</span><select id="d-project"></select></label>
+        <label class="veld" id="d-project-nieuw-veld" hidden><span>Naam van het nieuwe project</span><input id="d-project-nieuw" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dorpsweg 12"></label>
+        <label class="veld"><span>Wat erbij (mag leeg)</span><input id="d-notitie" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: zolder"></label>
       </div>
       <p class="d-bedrag" id="d-bedrag" aria-live="polite"></p>
       <div class="knoppen">
@@ -88,6 +90,22 @@
       </div>
       <div class="knoppen" id="ws-knoppen">
         <button type="button" class="knop zacht" id="ws-nieuw">+ Soort werk erbij</button>
+      </div>
+    </details>
+
+    <details class="kaart" id="d-projecten-beheer" hidden>
+      <summary><h2>Projecten</h2></summary>
+      <p class="uitleg">Een nieuw project maak je bij het opschrijven (Project → Nieuw project). Is een project af, zet het dan op klaar: dan staat het niet meer in de keuzelijst.</p>
+      <ul class="lijst" id="pr-lijst"></ul>
+      <div class="ingesprongen" id="pr-bewerk" hidden>
+        <h3 id="pr-titel">Project wijzigen</h3>
+        <label class="veld"><span>Naam (komt op de factuur)</span><input id="pr-naam" maxlength="100" autocomplete="off"></label>
+        <label class="vink"><input type="checkbox" id="pr-klaar"><span>Klaar (niet meer in de keuzelijst)</span></label>
+        <div class="knoppen">
+          <button type="button" class="knop" id="pr-bewaar">Bewaren</button>
+          <button type="button" class="knop zacht" id="pr-annuleer">Annuleren</button>
+          <button type="button" class="knop gevaar" id="pr-weg" hidden>Verwijderen</button>
+        </div>
       </div>
     </details>
 

@@ -140,6 +140,13 @@ def _ids(max_lengte: int = 1000):
     return lees
 
 
+def _of_niets(lezer):
+    """None mag ook (bijv. 'geen project')."""
+    def lees(v, loc):
+        return None if v is None else lezer(v, loc)
+    return lees
+
+
 def _lijst(model, min_lengte: int = 0, max_lengte: int = 50):
     def lees(v, loc):
         if not isinstance(v, list):
@@ -193,8 +200,10 @@ WERKSOORT_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("prijs", _tekst
                 ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("verborgen", _janee, False))
 DAGREGEL_IN = (("datum", _datum, VERPLICHT), ("klant_id", _geheel(), VERPLICHT),
                ("werksoort_id", _geheel(), VERPLICHT), ("aantal", _tekst(30, kaal=True), VERPLICHT),
-               ("notitie", _tekst(100), ""))
-VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT),)
+               ("notitie", _tekst(100), ""), ("project_id", _of_niets(_geheel()), None))
+VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geheel()), None))
+PROJECT_IN = (("klant_id", _geheel(), VERPLICHT), ("naam", _tekst(100, min_lengte=1), VERPLICHT))
+PROJECT_WIJZIG_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("klaar", _janee, False))
 STARTNUMMER_IN = (("jaar", _geheel(2000, 2099), VERPLICHT), ("volgnr", _geheel(1, 9999), VERPLICHT))
 BETAALD_IN = (("betaald", _janee, VERPLICHT),)
 MAIL_IN = (("ook_naar_klant", _janee, False),)
@@ -210,6 +219,7 @@ VELDNAMEN = {
     "datum": "Datum", "regels": "Regels", "omschrijving": "Omschrijving", "aantal": "Aantal",
     "prijs": "Prijs", "tarief": "Btw-tarief", "jaar": "Jaar", "volgnr": "Nummer",
     "werksoort_id": "Soort werk", "notitie": "Notitie", "dagboek": "Werkdagboek",
+    "project_id": "Project", "klaar": "Klaar",
 }
 DAGEN = ("ma", "di", "wo", "do", "vr", "za", "zo")
 MAANDEN_KORT = ("jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec")
@@ -323,7 +333,13 @@ def _dagregel_naar_buiten(r: dict) -> dict:
             "klant_naam": r["klant_naam"], "werksoort_id": r["werksoort_id"], "omschrijving": r["omschrijving"],
             "aantal_tekst": geld.aantal_tekst(r["aantal"]), "prijs_tekst": geld.euro(r["prijs"]),
             "bedrag": b, "bedrag_tekst": geld.euro(b), "notitie": r["notitie"],
+            "project_id": r.get("project_id"), "project_naam": r.get("project_naam") or "",
             "factuur_nummer": r.get("factuur_nummer")}
+
+
+def _project_naar_buiten(p: dict) -> dict:
+    return {"id": p["id"], "klant_id": p["klant_id"], "klant_naam": p["klant_naam"], "naam": p["naam"],
+            "klaar": bool(p["klaar"]), "gebruikt": p.get("gebruikt", 0), "open": p.get("open", 0)}
 
 
 def _werksoort_lezen(w: dict) -> dict:
@@ -337,17 +353,23 @@ def _werksoort_lezen(w: dict) -> dict:
 
 
 def _voorstel_regels(rijen: list[dict]) -> list[dict]:
-    """Open dagregels -> regels voor een nieuwe factuur. Eén regel per dag ('ma 30 nov: Blokjes plaatsen'); zijn het er
-    meer dan 50, dan één regel per soort werk en prijs ('Blokjes plaatsen (30 nov t/m 4 dec)')."""
+    """Open dagregels -> regels voor een nieuwe factuur. Eén regel per dag ('ma 30 nov: Blokjes plaatsen (Project X)');
+    zijn het er meer dan 50, dan één regel per soort werk, project en prijs ('Blokjes plaatsen, Project X (30 nov t/m
+    4 dec)')."""
     def regel(oms, aantal, prijs, tarief):
         return {"omschrijving": oms[:200], "aantal": geld.aantal_tekst(aantal), "prijs": geld.bedrag_kaal(prijs),
                 "tarief": tarief}
+
+    def erbij(r):
+        extra = ", ".join(x for x in (r.get("project_naam") or "", r["notitie"]) if x)
+        return f" ({extra})" if extra else ""
     if len(rijen) <= 50:
-        return [regel(f"{_dag_kort(r['datum'])}: {r['omschrijving']}" + (f" ({r['notitie']})" if r["notitie"] else ""),
-                      r["aantal"], r["prijs"], r["tarief"]) for r in rijen]
+        return [regel(f"{_dag_kort(r['datum'])}: {r['omschrijving']}{erbij(r)}", r["aantal"], r["prijs"], r["tarief"])
+                for r in rijen]
     groepen: dict[tuple, dict] = {}
     for r in rijen:
-        g = groepen.setdefault((r["omschrijving"], r["prijs"], r["tarief"]),
+        oms = r["omschrijving"] + (f", {r['project_naam']}" if r.get("project_naam") else "")
+        g = groepen.setdefault((oms, r["prijs"], r["tarief"]),
                                {"aantal": 0, "van": r["datum"], "tot": r["datum"]})
         g["aantal"] += r["aantal"]
         g["van"], g["tot"] = min(g["van"], r["datum"]), max(g["tot"], r["datum"])
@@ -542,7 +564,30 @@ class Facturen:
         if n == 2 and d[0] == "dagboek" and m == "DELETE":
             self.opslag.verwijder_dagregel(_id(d[1], "dagregel_id"))
             return {"ok": True}
+
+        # ----- projecten (0.4.24)
+        if d == ["projecten"] and m == "GET":
+            return [_project_naar_buiten(p) for p in self.opslag.projecten()]
+        if d == ["projecten"] and m == "POST":
+            p = _lees(PROJECT_IN, body)
+            return _project_naar_buiten(self.opslag.project(self.opslag.nieuw_project(p["klant_id"], p["naam"])))
+        if n == 2 and d[0] == "projecten" and m == "PUT":
+            pid = _id(d[1], "project_id")
+            p = _lees(PROJECT_WIJZIG_IN, body)
+            self.opslag.wijzig_project(pid, p["naam"], p["klaar"])
+            return _project_naar_buiten(self.opslag.project(pid))
+        if n == 2 and d[0] == "projecten" and m == "DELETE":
+            self.opslag.verwijder_project(_id(d[1], "project_id"))
+            return {"ok": True}
         raise Fout(FOUT_ADRES, 404)
+
+    def _project_van_klant(self, project_id: int | None, klant_id: int) -> dict | None:
+        if project_id is None:
+            return None
+        p = self.opslag.project(project_id)
+        if not p or p["klant_id"] != klant_id:
+            raise Fout("Dit project hoort niet bij deze klant.")
+        return p
 
     def _dagregel_erbij(self, r: dict) -> dict:
         if not 2000 <= r["datum"].year <= 2099:
@@ -558,9 +603,11 @@ class Facturen:
             raise Fout(str(e)) from None
         if aantal < 0:
             raise Fout("Het aantal moet meer dan 0 zijn.")
+        p = self._project_van_klant(r["project_id"], r["klant_id"])
         did = self.opslag.nieuwe_dagregel({"datum": r["datum"].isoformat(), "klant_id": r["klant_id"],
                                            "werksoort_id": w["id"], "omschrijving": w["naam"], "aantal": aantal,
-                                           "prijs": w["prijs"], "tarief": w["tarief"], "notitie": r["notitie"]})
+                                           "prijs": w["prijs"], "tarief": w["tarief"], "notitie": r["notitie"],
+                                           "project_id": p["id"] if p else None})
         rij = next((x for x in self.opslag.dagregels(True, r["klant_id"], max_=1000) if x["id"] == did), None)
         return _dagregel_naar_buiten(rij)
 
@@ -568,10 +615,13 @@ class Facturen:
         klant = self.opslag.klant(v["klant_id"])
         if not klant:
             raise Fout("Kies een klant.")
-        rijen = self.opslag.dagregels(True, klant["id"], max_=1000)
+        p = self._project_van_klant(v["project_id"], klant["id"])
+        rijen = self.opslag.dagregels(True, klant["id"], max_=1000, project_id=p["id"] if p else None)
         if not rijen:
-            raise Fout("Voor deze klant staat niets open in het dagboek.")
-        return {"klant_id": klant["id"], "regels": _voorstel_regels(rijen), "dagboek": [r["id"] for r in rijen],
+            raise Fout("Voor dit project staat niets open in het dagboek." if p
+                       else "Voor deze klant staat niets open in het dagboek.")
+        return {"klant_id": klant["id"], "project": p["naam"] if p else "",
+                "regels": _voorstel_regels(rijen), "dagboek": [r["id"] for r in rijen],
                 "van": rijen[0]["datum"], "tot": rijen[-1]["datum"],
                 "totaal_tekst": geld.euro(sum(geld.regel_bedrag(r["aantal"], r["prijs"]) for r in rijen))}
 

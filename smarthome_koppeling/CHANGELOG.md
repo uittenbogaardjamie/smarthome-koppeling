@@ -4,6 +4,7 @@
 
 - Facturen heeft een werkdagboek. Zet eerst neer wat je doet en wat je per stuk rekent (bijvoorbeeld "Blokjes plaatsen, € 12,50"). Daarna schrijf je elke dag met een paar tikken op wat je gedaan hebt: soort werk, hoeveel, en als je wilt waar. Aan het eind van de week tik je op Factuur maken. Alle dagen staan dan als regels op een nieuwe factuur, die je nog kunt nakijken en aanpassen voordat hij vastligt.
 - Wat op een factuur staat, kan niet meer uit het dagboek weg. Maak je een creditfactuur, dan komen die dagen weer vrij, zodat je ze opnieuw kunt factureren.
+- Projecten: kies bij het opschrijven op welk project je gewerkt hebt (bijvoorbeeld "2 keukens op Dorpsweg 12"), of maak er meteen een nieuw. De projectnaam komt op de factuur. In het dagboek zie je per project wat er openstaat, en je kunt per project of alles in één keer factureren. Een project dat af is zet je op klaar.
 - Een nieuwe prijs geldt alleen voor wat je daarna opschrijft. Wat al in het dagboek staat, houdt de oude prijs.
 - Het dagboek staat op het kastje, net als de rest van Facturen. Er gaat niets van naar het portaal.
 

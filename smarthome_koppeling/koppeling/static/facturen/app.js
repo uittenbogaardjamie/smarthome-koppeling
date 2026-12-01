@@ -317,7 +317,7 @@ function toonDagboekBand() {
   $('n-uit-dagboek').hidden = !d;
   if (!d) return;
   const n = d.ids.length;
-  $('n-uit-dagboek-tekst').textContent = 'Uit je dagboek: ' + n + (n === 1 ? ' regel' : ' regels') + ' (' +
+  $('n-uit-dagboek-tekst').textContent = 'Uit je dagboek' + (d.project ? ', ' + d.project : '') + ': ' + n + (n === 1 ? ' regel' : ' regels') + ' (' +
     datumTekst(d.van) + (d.van === d.tot ? '' : ' t/m ' + datumTekst(d.tot)) + '). Je kunt de regels nog aanpassen. ';
 }
 
@@ -475,7 +475,8 @@ async function mailOpnieuw(f) {
 
 async function startNieuw(voorstel) {
   staat.aanvraag = null;
-  staat.dagboek = voorstel ? { klant_id: voorstel.klant_id, ids: voorstel.dagboek, van: voorstel.van, tot: voorstel.tot } : null;
+  staat.dagboek = voorstel ? { klant_id: voorstel.klant_id, ids: voorstel.dagboek, van: voorstel.van, tot: voorstel.tot,
+    project: voorstel.project } : null;
   leeg($('n-regels'));
   if (voorstel) for (const r of voorstel.regels) regelErbij(r);
   else regelErbij();
@@ -536,8 +537,10 @@ async function toonDagboek() {
   staat.status = await api('GET', 'api/status');
   staat.inst = await api('GET', 'api/instellingen');
   $('d-niet-ingesteld').hidden = staat.status.ingesteld;
-  const [soorten, boek] = await Promise.all([api('GET', 'api/werksoorten'), api('GET', 'api/dagboek'), laadKlanten()]);
+  const [soorten, boek, projecten] = await Promise.all([api('GET', 'api/werksoorten'), api('GET', 'api/dagboek'),
+    api('GET', 'api/projecten'), laadKlanten()]);
   staat.soorten = soorten;
+  staat.projecten = projecten;
   const zichtbaar = soorten.filter((w) => !w.verborgen);
   const klanten = staat.klanten.filter((k) => !k.verborgen);
   $('d-welkom').hidden = zichtbaar.length > 0;
@@ -577,12 +580,92 @@ async function toonDagboek() {
   }
   if ([...ks.options].some((o) => o.value === vorige)) ks.value = vorige;
   $('d-klant-veld').hidden = klanten.length <= 1;
+  vulProjectKeuze();
   if (!staat.datumZelf || !$('d-datum').value) $('d-datum').value = boek.vandaag;  // blijft de iPad dagen open: vandaag
   dagBedrag();
 
   toonOpen(boek.open);
   toonOud(boek.gefactureerd);
   toonSoortenLijst();
+  toonProjectenLijst();
+}
+
+// ----- projecten (0.4.24): per klant; het laatst gekozen project per klant blijft staan
+const LAATSTE_PROJECT = 'facturen.dagboek.project.';
+
+function vulProjectKeuze(kies) {
+  const klant = $('d-klant').value;
+  const ps = $('d-project');
+  const vorige = kies !== undefined ? kies : (ps.dataset.klant === klant && ps.value !== 'nieuw' ? ps.value : herinner(LAATSTE_PROJECT + klant) || '');
+  leeg(ps);
+  const geen = el('option', null, 'Geen project');
+  geen.value = '';
+  ps.appendChild(geen);
+  for (const p of (staat.projecten || []).filter((x) => String(x.klant_id) === klant && !x.klaar)) {
+    const o = el('option', null, p.naam);
+    o.value = String(p.id);
+    ps.appendChild(o);
+  }
+  const nieuw = el('option', null, '+ Nieuw project…');
+  nieuw.value = 'nieuw';
+  ps.appendChild(nieuw);
+  ps.value = [...ps.options].some((o) => o.value === vorige) ? vorige : '';
+  ps.dataset.klant = klant;
+  projectGekozen();
+}
+
+function projectGekozen() {
+  const nieuw = $('d-project').value === 'nieuw';
+  $('d-project-nieuw-veld').hidden = !nieuw;
+  if (nieuw) $('d-project-nieuw').focus();
+}
+
+function toonProjectenLijst() {
+  const lijst = staat.projecten || [];
+  $('d-projecten-beheer').hidden = lijst.length === 0;
+  const meerKlanten = new Set(lijst.map((p) => p.klant_id)).size > 1;
+  const ul = $('pr-lijst');
+  leeg(ul);
+  for (const p of lijst) {
+    const li = el('li', 'kaart klant');
+    const k = el('button', 'klantknop');
+    k.type = 'button';
+    k.appendChild(el('strong', null, p.naam));
+    const bij = [];
+    if (meerKlanten) bij.push(p.klant_naam);
+    if (p.open) bij.push(p.open + (p.open === 1 ? ' dag' : ' dagen') + ' open');
+    if (bij.length) k.appendChild(el('span', 'klein', bij.join(' · ')));
+    if (p.klaar) k.appendChild(el('span', 'label', 'klaar'));
+    k.addEventListener('click', () => bewerkProject(p));
+    li.appendChild(k);
+    ul.appendChild(li);
+  }
+  $('pr-bewerk').hidden = true;
+}
+
+function bewerkProject(p) {
+  staat.projectBewerk = p.id;
+  $('pr-naam').value = p.naam;
+  $('pr-klaar').checked = p.klaar;
+  $('pr-weg').hidden = p.gebruikt > 0;
+  $('pr-bewerk').hidden = false;
+  $('pr-naam').focus();
+}
+
+async function bewaarProject() {
+  try {
+    await api('PUT', 'api/projecten/' + staat.projectBewerk, { naam: $('pr-naam').value, klaar: $('pr-klaar').checked });
+    meld('Bewaard.');
+    await toonDagboek();
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+async function verwijderProject() {
+  try {
+    await api('DELETE', 'api/projecten/' + staat.projectBewerk);
+    meld('Verwijderd.');
+    await toonDagboek();
+  } catch (e) { meld(e.message, 'fout'); }
 }
 
 function dagAantal() {
@@ -616,16 +699,29 @@ async function dagBewaren() {
   const klant = $('d-klant').value;
   if (!staat.soortKeus) { meld('Kies wat je gedaan hebt.', 'fout'); return; }
   if (!klant) { meld('Kies voor wie.', 'fout'); return; }
+  let project = $('d-project').value;
+  const nieuweNaam = $('d-project-nieuw').value.trim();
+  if (project === 'nieuw' && !nieuweNaam) { meld('Vul de naam van het nieuwe project in.', 'fout'); $('d-project-nieuw').focus(); return; }
   staat.bezig = true;
   const knop = $('d-bewaar');
   knop.disabled = true;
   try {
+    if (project === 'nieuw') {
+      // eerst het project; bestaat de naam al bij deze klant, dan krijg je dat project terug
+      const p = await api('POST', 'api/projecten', { klant_id: Number(klant), naam: nieuweNaam });
+      project = String(p.id);
+      staat.projecten = (staat.projecten || []).filter((x) => x.id !== p.id).concat([p]);
+      vulProjectKeuze(project);
+      $('d-project-nieuw').value = '';
+    }
     const r = await api('POST', 'api/dagboek', {
       datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: staat.soortKeus,
-      aantal: $('d-aantal').value, notitie: $('d-notitie').value,
+      aantal: $('d-aantal').value, notitie: $('d-notitie').value, project_id: project ? Number(project) : null,
     });
     onthoud(LAATSTE_KLANT, klant);
-    meld('Opgeschreven: ' + r.dag_tekst + ', ' + r.aantal_tekst + ' × ' + r.omschrijving + '.');
+    onthoud(LAATSTE_PROJECT + klant, project);
+    meld('Opgeschreven: ' + r.dag_tekst + ', ' + r.aantal_tekst + ' × ' + r.omschrijving +
+      (r.project_naam ? ' op ' + r.project_naam : '') + '.');
     $('d-aantal').value = '1';
     $('d-notitie').value = '';
     await toonDagboek();
@@ -649,30 +745,57 @@ function toonOpen(open) {
   for (const [klantId, rijen] of perKlant) {
     const kaart = el('div', 'kaart');
     kaart.appendChild(el('h2', null, perKlant.size > 1 ? 'Nog niet gefactureerd: ' + rijen[0].klant_naam : 'Nog niet gefactureerd'));
-    const ul = el('ul', 'lijst dagen');
-    let totaal = 0;
+    // per project een blokje (op naam, zonder project als laatste); zonder projecten blijft het één lijst
+    const perProject = new Map();
     for (const r of rijen) {
-      totaal += r.bedrag;
-      const li = el('li', 'dag');
-      const links = el('div', 'dag-tekst');
-      links.appendChild(el('strong', null, r.dag_tekst));
-      links.appendChild(el('span', null, r.aantal_tekst + ' × ' + r.omschrijving + (r.notitie ? ' (' + r.notitie + ')' : '')));
-      li.appendChild(links);
-      li.appendChild(el('span', 'dag-bedrag', r.bedrag_tekst));
-      li.appendChild(zekerKnop('Weg', async () => {
-        try { await api('DELETE', 'api/dagboek/' + r.id); meld('Weggehaald.'); await toonDagboek(); } catch (e) { meld(e.message, 'fout'); }
-      }));
-      ul.appendChild(li);
+      const sleutel = r.project_id || 0;
+      if (!perProject.has(sleutel)) perProject.set(sleutel, []);
+      perProject.get(sleutel).push(r);
     }
-    kaart.appendChild(ul);
+    const groepen = [...perProject.entries()].sort((a, b) => (a[0] === 0) - (b[0] === 0) ||
+      a[1][0].project_naam.localeCompare(b[1][0].project_naam, 'nl'));
+    const metKoppen = groepen.some(([pid]) => pid !== 0);
+    let totaal = 0;
+    for (const [pid, groep] of groepen) {
+      let sub = 0;
+      if (metKoppen) kaart.appendChild(el('h3', 'd-project-kop', pid ? groep[0].project_naam : 'Zonder project'));
+      const ul = el('ul', 'lijst dagen');
+      for (const r of groep) {
+        sub += r.bedrag;
+        const li = el('li', 'dag');
+        const links = el('div', 'dag-tekst');
+        links.appendChild(el('strong', null, r.dag_tekst));
+        links.appendChild(el('span', null, r.aantal_tekst + ' × ' + r.omschrijving + (r.notitie ? ' (' + r.notitie + ')' : '')));
+        li.appendChild(links);
+        li.appendChild(el('span', 'dag-bedrag', r.bedrag_tekst));
+        li.appendChild(zekerKnop('Weg', async () => {
+          try { await api('DELETE', 'api/dagboek/' + r.id); meld('Weggehaald.'); await toonDagboek(); } catch (e) { meld(e.message, 'fout'); }
+        }));
+        ul.appendChild(li);
+      }
+      kaart.appendChild(ul);
+      totaal += sub;
+      if (metKoppen && groepen.length > 1) {
+        const rij = el('div', 'totaalrij d-project-sub');
+        rij.appendChild(el('span', null, (pid ? groep[0].project_naam : 'Zonder project') + ' samen'));
+        rij.appendChild(el('span', 'bedrag', euroTekst(sub)));
+        if (pid) {
+          const alleen = el('button', 'knop zacht klein-knop', 'Factuur van dit project');
+          alleen.type = 'button';
+          alleen.addEventListener('click', () => factuurUitDagboek(klantId, pid));
+          rij.appendChild(alleen);
+        }
+        kaart.appendChild(rij);
+      }
+    }
     const tot = el('div', 'totaalrij eind');
     tot.appendChild(el('span', null, 'Samen (zonder btw)'));
     tot.appendChild(el('span', 'bedrag', euroTekst(totaal)));
     kaart.appendChild(tot);
     const knoppen = el('div', 'knoppen');
-    const maak = el('button', 'knop groot', 'Factuur maken');
+    const maak = el('button', 'knop groot', groepen.length > 1 && metKoppen ? 'Factuur van alles' : 'Factuur maken');
     maak.type = 'button';
-    maak.addEventListener('click', () => factuurUitDagboek(klantId));
+    maak.addEventListener('click', () => factuurUitDagboek(klantId, groepen.length === 1 && metKoppen ? groepen[0][0] : null));
     knoppen.appendChild(maak);
     kaart.appendChild(knoppen);
     doos.appendChild(kaart);
@@ -687,17 +810,17 @@ function toonOud(rijen) {
     const li = el('li', 'dag');
     const links = el('div', 'dag-tekst');
     links.appendChild(el('strong', null, r.dag_tekst));
-    links.appendChild(el('span', null, r.aantal_tekst + ' × ' + r.omschrijving + ' · ' + r.klant_naam));
+    links.appendChild(el('span', null, r.aantal_tekst + ' × ' + r.omschrijving + ' · ' + (r.project_naam || r.klant_naam)));
     li.appendChild(links);
     li.appendChild(el('span', 'label', r.factuur_nummer));
     ul.appendChild(li);
   }
 }
 
-async function factuurUitDagboek(klantId) {
+async function factuurUitDagboek(klantId, projectId) {
   if (!staat.status.ingesteld) { location.hash = '#instellingen'; return; }
   try {
-    staat.voorstel = await api('POST', 'api/dagboek/voorstel', { klant_id: klantId });
+    staat.voorstel = await api('POST', 'api/dagboek/voorstel', { klant_id: klantId, project_id: projectId || null });
   } catch (e) { meld(e.message, 'fout'); return; }
   if (huidige() === 'nieuw') await toon(); else location.hash = '#nieuw';
 }
@@ -1001,6 +1124,11 @@ function koppel() {
   $('d-aantal').addEventListener('input', dagBedrag);
   $('d-datum').addEventListener('change', () => { staat.datumZelf = true; });
   $('d-bewaar').addEventListener('click', dagBewaren);
+  $('d-klant').addEventListener('change', () => vulProjectKeuze());
+  $('d-project').addEventListener('change', projectGekozen);
+  $('pr-bewaar').addEventListener('click', bewaarProject);
+  $('pr-annuleer').addEventListener('click', toonProjectenLijst);
+  $('pr-weg').addEventListener('click', verwijderProject);
   $('ws-nieuw').addEventListener('click', () => bewerkSoort(null));
   $('ws-bewaar').addEventListener('click', bewaarSoort);
   $('ws-annuleer').addEventListener('click', toonSoortenLijst);

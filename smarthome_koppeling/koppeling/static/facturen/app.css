@@ -300,6 +300,9 @@ p#k-mail.waarschuwing { background: var(--let-op-achter); margin: 0; }
 .dag-tekst strong { min-width: 84px; }
 .dag-bedrag { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 650; }
 .klein-knop { min-height: 44px; padding: 6px 14px; font-size: 15px; }
+.d-project-kop { margin: 18px 0 2px; }
+.d-project-sub { align-items: center; flex-wrap: wrap; padding: 8px 0 4px; color: var(--zacht); }
+.d-project-sub span:first-child { flex: 1; }
 details.kaart > summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 details.kaart > summary::-webkit-details-marker { display: none; }
 details.kaart > summary h2 { margin: 0; }

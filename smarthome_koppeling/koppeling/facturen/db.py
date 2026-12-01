@@ -84,7 +84,17 @@ CREATE TABLE IF NOT EXISTS dagboek (
     gemaakt      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS dagboek_open ON dagboek (klant_id, factuur_id, datum);
+-- Projecten (0.4.24): per klant, bijvoorbeeld een bouwplaats of adres. Een dagregel kan bij een project horen; de naam
+-- komt dan mee op de factuur. 'klaar' haalt een project uit de keuzelijst zonder iets weg te gooien.
+CREATE TABLE IF NOT EXISTS projecten (
+    id       INTEGER PRIMARY KEY,
+    klant_id INTEGER NOT NULL REFERENCES klanten(id),
+    naam     TEXT NOT NULL,
+    klaar    INTEGER NOT NULL DEFAULT 0,
+    gemaakt  TEXT NOT NULL
+);
 """
+MAX_PROJECTEN = 2000
 
 MAX_VOLGNR = 9999
 
@@ -101,8 +111,14 @@ class Opslag:
         self.datamap = Path(datamap)
         self.datamap.mkdir(parents=True, exist_ok=True)
         self.pad = self.datamap / "facturen.db"
-        with self._verbind() as con:
+        con = self._verbind()
+        try:
             con.executescript(SCHEMA)
+            kolommen = {r["name"] for r in con.execute("PRAGMA table_info(dagboek)").fetchall()}
+            if "project_id" not in kolommen:  # dagboek van voor de projecten
+                con.execute("ALTER TABLE dagboek ADD COLUMN project_id INTEGER REFERENCES projecten(id)")
+        finally:
+            con.close()
 
     def _verbind(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.pad, timeout=30, isolation_level=None)
@@ -221,6 +237,7 @@ class Opslag:
             if n:
                 raise OpslagFout("Deze klant staat in het werkdagboek en kan daarom niet weg. "
                                  "Je kunt hem wel verbergen.")
+            con.execute("DELETE FROM projecten WHERE klant_id = ?", (klant_id,))
             cur = con.execute("DELETE FROM klanten WHERE id = ?", (klant_id,))
             if cur.rowcount == 0:
                 raise OpslagFout("Deze klant bestaat niet (meer).", 404)
@@ -312,16 +329,22 @@ class Opslag:
             if con.execute("DELETE FROM werksoorten WHERE id = ?", (wid,)).rowcount == 0:
                 raise OpslagFout("Dit soort werk bestaat niet (meer).", 404)
 
-    _DAG_SQL = ("SELECT d.*, k.naam AS klant_naam, f.nummer AS factuur_nummer FROM dagboek d "
-                "JOIN klanten k ON k.id = d.klant_id LEFT JOIN facturen f ON f.id = d.factuur_id")
+    _DAG_SQL = ("SELECT d.*, k.naam AS klant_naam, f.nummer AS factuur_nummer, p.naam AS project_naam "
+                "FROM dagboek d JOIN klanten k ON k.id = d.klant_id LEFT JOIN facturen f ON f.id = d.factuur_id "
+                "LEFT JOIN projecten p ON p.id = d.project_id")
 
-    def dagregels(self, open_: bool, klant_id: int | None = None, max_: int = 500) -> list[dict]:
-        """open_=True: alles wat nog niet op een factuur staat (oudste eerst). False: de laatst gefactureerde."""
+    def dagregels(self, open_: bool, klant_id: int | None = None, max_: int = 500,
+                  project_id: int | None = None) -> list[dict]:
+        """open_=True: alles wat nog niet op een factuur staat (oudste eerst). False: de laatst gefactureerde.
+        project_id: alleen de regels van dat project."""
         sql = self._DAG_SQL + (" WHERE d.factuur_id IS NULL" if open_ else " WHERE d.factuur_id IS NOT NULL")
         args: list = []
         if klant_id is not None:
             sql += " AND d.klant_id = ?"
             args.append(klant_id)
+        if project_id is not None:
+            sql += " AND d.project_id = ?"
+            args.append(project_id)
         sql += " ORDER BY d.datum, d.id" if open_ else " ORDER BY d.datum DESC, d.id DESC"
         sql += " LIMIT ?"
         args.append(max_)
@@ -334,9 +357,10 @@ class Opslag:
                 raise OpslagFout("Er staan te veel dagen open. Maak eerst een factuur.")
             return con.execute(
                 "INSERT INTO dagboek (datum, klant_id, werksoort_id, omschrijving, aantal, prijs, tarief, notitie, "
-                "gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "project_id, gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (r["datum"], r["klant_id"], r["werksoort_id"], r["omschrijving"], r["aantal"], r["prijs"],
-                 r["tarief"], r["notitie"], datetime.now().isoformat(timespec="seconds"))).lastrowid
+                 r["tarief"], r["notitie"], r.get("project_id"),
+                 datetime.now().isoformat(timespec="seconds"))).lastrowid
 
     def verwijder_dagregel(self, did: int) -> None:
         with self._schrijf() as con:
@@ -347,6 +371,57 @@ class Opslag:
                 raise OpslagFout("Deze dag staat al op een factuur en kan niet meer weg. "
                                  "Klopt er iets niet? Maak dan een creditfactuur.")
             con.execute("DELETE FROM dagboek WHERE id = ?", (did,))
+
+    # ---------- projecten ----------
+    _PROJECT_SQL = ("SELECT p.*, k.naam AS klant_naam, "
+                    "(SELECT COUNT(*) FROM dagboek d WHERE d.project_id = p.id) AS gebruikt, "
+                    "(SELECT COUNT(*) FROM dagboek d WHERE d.project_id = p.id AND d.factuur_id IS NULL) AS open "
+                    "FROM projecten p JOIN klanten k ON k.id = p.klant_id")
+
+    def projecten(self) -> list[dict]:
+        with self._lees() as con:
+            rijen = con.execute(self._PROJECT_SQL + " ORDER BY p.klaar, k.naam COLLATE NOCASE, "
+                                "p.naam COLLATE NOCASE").fetchall()
+        return [dict(r) for r in rijen]
+
+    def project(self, pid: int) -> dict | None:
+        with self._lees() as con:
+            r = con.execute(self._PROJECT_SQL + " WHERE p.id = ?", (pid,)).fetchone()
+        return dict(r) if r else None
+
+    def nieuw_project(self, klant_id: int, naam: str) -> int:
+        """Bestaat er bij deze klant al een project met deze naam (hoofdletters tellen niet), dan dat project
+        (weer uit 'klaar' gehaald) in plaats van een tweede."""
+        with self._schrijf() as con:
+            if not con.execute("SELECT 1 FROM klanten WHERE id = ?", (klant_id,)).fetchone():
+                raise OpslagFout("Kies een klant.", 422)
+            r = con.execute("SELECT id FROM projecten WHERE klant_id = ? AND naam = ? COLLATE NOCASE",
+                            (klant_id, naam)).fetchone()
+            if r:
+                con.execute("UPDATE projecten SET klaar = 0 WHERE id = ?", (r["id"],))
+                return r["id"]
+            if con.execute("SELECT COUNT(*) FROM projecten").fetchone()[0] >= MAX_PROJECTEN:
+                raise OpslagFout("Er kunnen geen projecten meer bij. Haal eerst oude projecten weg.")
+            return con.execute("INSERT INTO projecten (klant_id, naam, klaar, gemaakt) VALUES (?, ?, 0, ?)",
+                               (klant_id, naam, datetime.now().isoformat(timespec="seconds"))).lastrowid
+
+    def wijzig_project(self, pid: int, naam: str, klaar: bool) -> None:
+        with self._schrijf() as con:
+            r = con.execute("SELECT klant_id FROM projecten WHERE id = ?", (pid,)).fetchone()
+            if not r:
+                raise OpslagFout("Dit project bestaat niet (meer).", 404)
+            if con.execute("SELECT 1 FROM projecten WHERE klant_id = ? AND naam = ? COLLATE NOCASE AND id != ?",
+                           (r["klant_id"], naam, pid)).fetchone():
+                raise OpslagFout("Deze klant heeft al een project met die naam.")
+            con.execute("UPDATE projecten SET naam = ?, klaar = ? WHERE id = ?", (naam, 1 if klaar else 0, pid))
+
+    def verwijder_project(self, pid: int) -> None:
+        with self._schrijf() as con:
+            if con.execute("SELECT COUNT(*) FROM dagboek WHERE project_id = ?", (pid,)).fetchone()[0]:
+                raise OpslagFout("Dit project staat al in het dagboek en kan daarom niet weg. "
+                                 "Zet het op klaar, dan staat het niet meer in de keuzelijst.")
+            if con.execute("DELETE FROM projecten WHERE id = ?", (pid,)).rowcount == 0:
+                raise OpslagFout("Dit project bestaat niet (meer).", 404)
 
     @staticmethod
     def _factuur_uit_rij(r) -> dict:
