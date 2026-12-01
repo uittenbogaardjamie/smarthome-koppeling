@@ -71,6 +71,10 @@ het als kopje in **Jouw slimme huis**. Een gemaakte factuur ligt vast; corrigere
 - **Mailwachtwoord.** Vul het in bij de optie `facturen_mail_wachtwoord` (Instellingen → Add-ons → Smarthome-koppeling →
   Configuratie). Het staat alleen daar: niet in het scherm, niet in de database en niet in het logboek. De mailserver,
   poort, gebruikersnaam en adressen vul je in Facturen zelf in, bij Instellingen.
+- **Werkdagboek** (0.4.24). Zet bij **Dagboek → Soorten werk en prijzen** neer wat je doet en wat je per stuk rekent.
+  Daarna schrijf je elke dag op wat je gedaan hebt (soort werk, hoeveel, en als je wilt waar). Met **Factuur maken**
+  komen alle open dagen van die klant als regels op een nieuwe factuur, die je nog kunt nakijken. Wat op een factuur
+  staat kan niet meer uit het dagboek weg; een creditfactuur maakt die dagen weer vrij.
 
 ## Wat de koppeling nooit doet
 
