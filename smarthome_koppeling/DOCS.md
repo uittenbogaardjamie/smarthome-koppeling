@@ -84,7 +84,9 @@ het als kopje in **Jouw slimme huis**. Een gemaakte factuur ligt vast; corrigere
   geen btw, wel "Btw verlegd" en het btw-id van je klant (in te vullen bij **Klanten**).
 - **Projecten.** Werk je op verschillende plekken voor dezelfde klant, kies dan bij het opschrijven een project (of
   **+ Nieuw project**). De projectnaam komt mee op de factuur. Je kunt alles van een klant in één keer factureren of
-  per project (**Factuur van dit project**). Is een project af, zet het bij **Dagboek → Projecten** op klaar.
+  per project (**Factuur van dit project**). Projecten wijzigen, op klaar zetten, weghalen of
+  vooraf aanmaken doe je bij **Klanten**: open de klant, onderaan staan zijn projecten. Weghalen kan zolang er niets van
+  dat project op een factuur staat; de dagen in je dagboek blijven dan staan, zonder project.
 
 ## Wat de koppeling nooit doet
 

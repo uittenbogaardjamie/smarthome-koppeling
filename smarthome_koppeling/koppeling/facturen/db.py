@@ -420,9 +420,15 @@ class Opslag:
 
     def verwijder_project(self, pid: int) -> None:
         with self._schrijf() as con:
-            if con.execute("SELECT COUNT(*) FROM dagboek WHERE project_id = ?", (pid,)).fetchone()[0]:
-                raise OpslagFout("Dit project staat al in het dagboek en kan daarom niet weg. "
+            # Staat het al op een factuur, dan blijft het (het dagboek van die factuur noemt het nog). Open dagen
+            # blijven gewoon in het dagboek staan, alleen zonder project.
+            if con.execute("SELECT COUNT(*) FROM dagboek WHERE project_id = ? AND factuur_id IS NOT NULL",
+                           (pid,)).fetchone()[0]:
+                raise OpslagFout("Dit project staat al op een factuur en kan daarom niet weg. "
                                  "Zet het op klaar, dan staat het niet meer in de keuzelijst.")
+            if not con.execute("SELECT 1 FROM projecten WHERE id = ?", (pid,)).fetchone():
+                raise OpslagFout("Dit project bestaat niet (meer).", 404)
+            con.execute("UPDATE dagboek SET project_id = NULL WHERE project_id = ? AND factuur_id IS NULL", (pid,))
             if con.execute("DELETE FROM projecten WHERE id = ?", (pid,)).rowcount == 0:
                 raise OpslagFout("Dit project bestaat niet (meer).", 404)
 

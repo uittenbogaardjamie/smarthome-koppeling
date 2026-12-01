@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.30
+
+- Facturen: projecten staan nu bij **Klanten**. Open een klant en je ziet onderaan zijn projecten: wijzigen, op klaar zetten, weghalen of alvast een nieuw project maken.
+- Een project weghalen kan nu ook als je er al dagen op hebt opgeschreven. Die dagen blijven in je dagboek staan, alleen zonder project. Staat het project al op een factuur, dan blijft het (zet het dan op klaar).
+
 ## 0.4.29
 
 - Facturen: bij een nieuwe factuur zet je regels met de knopjes ↑ en ↓ in de goede volgorde. Zo staan ze ook op de factuur.

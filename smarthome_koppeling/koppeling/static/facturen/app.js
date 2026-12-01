@@ -642,7 +642,6 @@ async function toonDagboek() {
   toonOpen(boek.open);
   toonOud(boek.gefactureerd);
   toonSoortenLijst();
-  toonProjectenLijst();
 }
 
 // ----- projecten (0.4.24): per klant; het laatst gekozen project per klant blijft staan
@@ -675,51 +674,67 @@ function projectGekozen() {
   if (nieuw) $('d-project-nieuw').focus();
 }
 
+// ----- projecten beheren: onder Klanten, bij de klant zelf (0.4.30)
+async function laadProjectenVanKlant() {
+  staat.projecten = await api('GET', 'api/projecten');
+  toonProjectenLijst();
+}
+
 function toonProjectenLijst() {
-  const lijst = staat.projecten || [];
-  $('d-projecten-beheer').hidden = lijst.length === 0;
-  const meerKlanten = new Set(lijst.map((p) => p.klant_id)).size > 1;
+  const klant = staat.klantBewerk;
+  const lijst = (staat.projecten || []).filter((p) => p.klant_id === klant);
   const ul = $('pr-lijst');
   leeg(ul);
+  $('pr-leeg').hidden = lijst.length > 0;
   for (const p of lijst) {
     const li = el('li', 'kaart klant');
     const k = el('button', 'klantknop');
     k.type = 'button';
     k.appendChild(el('strong', null, p.naam));
-    const bij = [];
-    if (meerKlanten) bij.push(p.klant_naam);
-    if (p.open) bij.push(p.open + (p.open === 1 ? ' dag' : ' dagen') + ' open');
-    if (bij.length) k.appendChild(el('span', 'klein', bij.join(' · ')));
+    if (p.open) k.appendChild(el('span', 'klein', p.open + (p.open === 1 ? ' dag' : ' dagen') + ' nog niet gefactureerd'));
     if (p.klaar) k.appendChild(el('span', 'label', 'klaar'));
     k.addEventListener('click', () => bewerkProject(p));
     li.appendChild(k);
     ul.appendChild(li);
   }
   $('pr-bewerk').hidden = true;
+  $('pr-nieuw').hidden = false;
 }
 
 function bewerkProject(p) {
-  staat.projectBewerk = p.id;
-  $('pr-naam').value = p.naam;
-  $('pr-klaar').checked = p.klaar;
-  $('pr-weg').hidden = p.gebruikt > 0;
+  staat.projectBewerk = p || null;
+  $('pr-titel').textContent = p ? 'Project wijzigen' : 'Nieuw project';
+  $('pr-naam').value = p ? p.naam : '';
+  $('pr-klaar').checked = !!(p && p.klaar);
+  $('pr-klaar-veld').hidden = !p;
+  // weg kan zolang niets van dit project op een factuur staat; open dagen blijven staan, zonder project
+  $('pr-weg').hidden = !p || p.gebruikt > p.open;
   $('pr-bewerk').hidden = false;
+  $('pr-nieuw').hidden = true;
   $('pr-naam').focus();
 }
 
 async function bewaarProject() {
+  const p = staat.projectBewerk;
   try {
-    await api('PUT', 'api/projecten/' + staat.projectBewerk, { naam: $('pr-naam').value, klaar: $('pr-klaar').checked });
-    meld('Bewaard.');
-    await toonDagboek();
+    if (p) await api('PUT', 'api/projecten/' + p.id, { naam: $('pr-naam').value, klaar: $('pr-klaar').checked });
+    else await api('POST', 'api/projecten', { klant_id: staat.klantBewerk, naam: $('pr-naam').value });
+    meld('Project bewaard.');
+    await laadProjectenVanKlant();
   } catch (e) { meld(e.message, 'fout'); }
 }
 
 async function verwijderProject() {
+  const p = staat.projectBewerk;
+  if (!p) return;
+  const tekst = p.open ? 'De ' + (p.open === 1 ? 'dag' : p.open + ' dagen') + ' in je dagboek ' +
+    (p.open === 1 ? 'blijft' : 'blijven') + ' gewoon staan, alleen zonder project.' : 'Het project gaat helemaal weg.';
+  const a = await vraag({ titel: 'Project ' + p.naam + ' weghalen?', tekst, ja: 'Weghalen' });
+  if (!a.ja) return;
   try {
-    await api('DELETE', 'api/projecten/' + staat.projectBewerk);
-    meld('Verwijderd.');
-    await toonDagboek();
+    await api('DELETE', 'api/projecten/' + p.id);
+    meld('Project weggehaald.');
+    await laadProjectenVanKlant();
   } catch (e) { meld(e.message, 'fout'); }
 }
 
@@ -1025,6 +1040,7 @@ async function toonKlanten() {
   await laadKlanten();
   $('kl-overzicht').hidden = false;
   $('kl-bewerk').hidden = true;
+  $('kl-projecten').hidden = true;
   const toonVerborgen = $('kl-toon-verborgen').checked;
   const ul = $('kl-lijst');
   leeg(ul);
@@ -1054,6 +1070,8 @@ function bewerkKlant(k) {
   $('kl-overzicht').hidden = true;
   $('kl-bewerk').hidden = false;
   window.scrollTo(0, 0);
+  $('kl-projecten').hidden = !k;
+  if (k) laadProjectenVanKlant().catch((e) => meld(e.message, 'fout'));
   if (k && k.facturen > 0) {
     meld('Let op: oude facturen veranderen niet mee. Alleen nieuwe facturen krijgen de nieuwe gegevens.');
   }
@@ -1280,6 +1298,7 @@ function koppel() {
   $('d-project').addEventListener('change', projectGekozen);
   $('pr-bewaar').addEventListener('click', bewaarProject);
   $('pr-annuleer').addEventListener('click', toonProjectenLijst);
+  $('pr-nieuw').addEventListener('click', () => bewerkProject(null));
   $('pr-weg').addEventListener('click', verwijderProject);
   $('ws-nieuw').addEventListener('click', () => bewerkSoort(null));
   $('ws-bewaar').addEventListener('click', bewaarSoort);

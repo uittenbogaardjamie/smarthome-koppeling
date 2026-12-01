@@ -93,22 +93,6 @@
       </div>
     </details>
 
-    <details class="kaart" id="d-projecten-beheer" hidden>
-      <summary><h2>Projecten</h2></summary>
-      <p class="uitleg">Een nieuw project maak je bij het opschrijven (Project → Nieuw project). Is een project af, zet het dan op klaar: dan staat het niet meer in de keuzelijst.</p>
-      <ul class="lijst" id="pr-lijst"></ul>
-      <div class="ingesprongen" id="pr-bewerk" hidden>
-        <h3 id="pr-titel">Project wijzigen</h3>
-        <label class="veld"><span>Naam (komt op de factuur)</span><input id="pr-naam" maxlength="100" autocomplete="off"></label>
-        <label class="vink"><input type="checkbox" id="pr-klaar"><span>Klaar (niet meer in de keuzelijst)</span></label>
-        <div class="knoppen">
-          <button type="button" class="knop" id="pr-bewaar">Bewaren</button>
-          <button type="button" class="knop zacht" id="pr-annuleer">Annuleren</button>
-          <button type="button" class="knop gevaar" id="pr-weg" hidden>Verwijderen</button>
-        </div>
-      </div>
-    </details>
-
     <details class="kaart" id="d-oud" hidden>
       <summary><h2>Al op een factuur</h2></summary>
       <ul class="lijst" id="d-oud-lijst"></ul>
@@ -222,6 +206,24 @@
         <button type="button" class="knop zacht" id="kl-annuleer">Annuleren</button>
         <button type="button" class="knop gevaar" id="kl-weg" hidden>Klant verwijderen</button>
       </div>
+    </div>
+
+    <div id="kl-projecten" class="kaart" hidden>
+      <h2>Projecten</h2>
+      <p class="uitleg">Een project komt bij de regels op de factuur, bijvoorbeeld een adres of een bouw. Is een project af, zet het dan op klaar: dan staat het niet meer in de keuzelijst bij het opschrijven.</p>
+      <p class="uitleg" id="pr-leeg" hidden>Deze klant heeft nog geen projecten.</p>
+      <ul class="lijst" id="pr-lijst"></ul>
+      <div class="ingesprongen" id="pr-bewerk" hidden>
+        <h3 id="pr-titel">Project wijzigen</h3>
+        <label class="veld"><span>Naam (komt op de factuur)</span><input id="pr-naam" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dorpsweg 12"></label>
+        <label class="vink" id="pr-klaar-veld"><input type="checkbox" id="pr-klaar"><span>Klaar (niet meer in de keuzelijst)</span></label>
+        <div class="knoppen">
+          <button type="button" class="knop" id="pr-bewaar">Bewaren</button>
+          <button type="button" class="knop zacht" id="pr-annuleer">Annuleren</button>
+          <button type="button" class="knop gevaar" id="pr-weg" hidden>Project weghalen</button>
+        </div>
+      </div>
+      <button type="button" class="knop zacht" id="pr-nieuw">+ Nieuw project</button>
     </div>
   </section>
 
