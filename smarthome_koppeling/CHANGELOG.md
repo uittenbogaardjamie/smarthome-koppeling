@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.25
+
+- Facturen kan nu ook op de website, in het portaal, en niet alleen in Home Assistant. Dat kan alleen het hoofdaccount van het huis. De beheerder van de dienst, gezinsleden en tablets kunnen het niet openen. Het portaal geeft elk verzoek door aan dit kastje. De facturen blijven hier staan; het portaal bewaart ze niet en schrijft ze niet in het logboek.
+- Het scherm in Home Assistant en de website gebruiken dezelfde factuurgegevens op het kastje.
+
 ## 0.4.24
 
 - Facturen heeft een werkdagboek. Zet eerst neer wat je doet en wat je per stuk rekent (bijvoorbeeld "Blokjes plaatsen, € 12,50"). Daarna schrijf je elke dag met een paar tikken op wat je gedaan hebt: soort werk, hoeveel, en als je wilt waar. Aan het eind van de week tik je op Factuur maken. Alle dagen staan dan als regels op een nieuwe factuur, die je nog kunt nakijken en aanpassen voordat hij vastligt.

@@ -71,7 +71,6 @@ FACTUREN_PDF = re.compile(r"^/lokaal/facturen/pdf/(\d{1,12})$")
 FACTUREN_METHODEN = ("GET", "POST", "PUT", "DELETE")
 MAX_FACTUREN = 100 * 1024  # per ws-bericht van dit type
 FACTUREN_TEGELIJK = 3  # per scherm; mail versturen kan ~20 s duren, de andere berichten wachten daar niet op
-FACTUREN_OPNIEUW_SEC = 60  # na een mislukte lading pas zo lang later opnieuw proberen
 ZIN_FACTUREN_SLOT = "Facturen staat niet aan voor dit huis."
 ZIN_FACTUREN_STUK = "Facturen is nu niet beschikbaar. De rest van Jouw slimme huis werkt gewoon."
 ZIN_FACTUREN_ONBEKEND = "Onbekende gebruiker: log in Home Assistant in met je eigen account."
@@ -110,9 +109,7 @@ class ChatServer:
         self.toegestaan = {"127.0.0.1", "::1"} if op_pc else {INGRESS_IP}
         self.cache: dict[str, tuple[str, bytes]] = {}  # pad -> (sha256 uit het manifest, inhoud)
         self._gebruikers: tuple[float, list] = (0.0, [])
-        self._facturen = None  # de module (facturen.api.Facturen), lui geladen
-        self._facturen_niet_voor = 0.0  # na een mislukte lading: niet eerder opnieuw proberen
-        self._facturen_laden = asyncio.Lock()
+        self._facturen = None  # de module (facturen.api.Facturen), via self.k.facturen_module()
 
     # ---------------- wie is het
     @staticmethod
@@ -406,27 +403,11 @@ class ChatServer:
                else ZIN_FACTUREN_GEEN if soort == "geen" else ZIN_FACTUREN_BEHEERDER)
         return True, False, zin
 
-    def _laad_facturen(self):
-        """In een werkthread: importeren en de database openen. Elke fout hier betekent alleen: Facturen weg."""
-        import importlib
-        mod = importlib.import_module(".facturen.api", __package__)
-        return mod.Facturen(Path(self.k.inst.data) / "facturen",
-                            wachtwoord=lambda: getattr(self.k.inst, "facturen_mail_wachtwoord", "") or "")
-
     async def _facturen_module(self):
-        """De module, of None als hij (nu) niet te laden is. Na een mislukking pas na 60 s opnieuw proberen."""
-        if self._facturen is not None:
-            return self._facturen
-        if time.monotonic() < self._facturen_niet_voor:
-            return None
-        async with self._facturen_laden:
-            if self._facturen is None and time.monotonic() >= self._facturen_niet_voor:
-                try:
-                    self._facturen = await asyncio.to_thread(self._laad_facturen)
-                    log.info("facturen: module geladen")
-                except Exception as e:  # noqa: BLE001 - ook ImportError/SyntaxError: de rest moet blijven werken
-                    self._facturen_niet_voor = time.monotonic() + FACTUREN_OPNIEUW_SEC
-                    log.warning("facturen: niet beschikbaar (%s)", type(e).__name__)
+        """De module, of None als hij (nu) niet te laden is. Sinds 0.4.25 laadt de koppeling hem (verbinding.py), zodat
+        het scherm in HA en de website via het portaal dezelfde database delen."""
+        if self._facturen is None:
+            self._facturen = await asyncio.to_thread(self.k.facturen_module)
         return self._facturen
 
     async def _facturen_stand(self, hid: str) -> dict:

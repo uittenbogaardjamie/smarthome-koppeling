@@ -5,11 +5,16 @@ Logt alleen soort, duur en ok/fout; nooit inhoud, sleutel of token.
 from __future__ import annotations
 
 import asyncio
+import base64
+import importlib
 import json
 import logging
 import random
+import re
+import threading
 import time
 import uuid
+from pathlib import Path
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
@@ -31,6 +36,10 @@ MAX_OPEN_VRAGEN = 2  # chat: tegelijk lopende vragen per kastje
 WACHT_VRAAG = 150  # chat: max. wachten op het portaal (s)
 MAX_OPEN_APP = 4  # webapp (ontwerp §14): tegelijk lopende verzoeken naar het portaal
 WACHT_APP = 170  # webapp: max. wachten (een vraag aan de assistent kan lang duren)
+FACTUREN_OPNIEUW_SEC = 60  # Facturen: na een mislukte lading pas zo lang later opnieuw proberen
+# Facturen op de website (0.4.25): de bestanden van het scherm die het portaal mag ophalen (niets geheims).
+FACTUREN_BESTANDEN = {"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
+                      "app.css": "text/css; charset=utf-8", "icoon.svg": "image/svg+xml"}
 
 
 def wacht_na_verbinding(duur: float | None, wacht: float, kort: int) -> tuple[float, int]:
@@ -63,6 +72,9 @@ class Koppeling:
         self.apps: dict[str, asyncio.Future] = {}  # webapp (ontwerp §14): verzoek-id -> antwoord van het portaal
         self.scherm = scherm.Scherm(self.opslag)  # 0.4.19: alleen ondertekende schermcode in het menu-item
         self._scherm_gemeld: set[tuple[str, object]] = set()
+        self._facturen = None  # de module (facturen.api.Facturen), lui geladen; gedeeld door chat.py en het portaal
+        self._facturen_niet_voor = 0.0  # na een mislukte lading: niet eerder opnieuw proberen
+        self._facturen_slot = threading.Lock()
 
     # ---------------- rechten (ontwerp §14)
     async def stuur_rechten(self) -> None:
@@ -104,6 +116,60 @@ class Koppeling:
             return self.opslag.facturen_open()
         except Exception:  # noqa: BLE001 - nooit de koppeling breken; niet te lezen = dicht
             return False
+
+    def facturen_module(self):
+        """In een werkthread: de module, of None als hij (nu) niet te laden is (dan pas na 60 s opnieuw proberen).
+        Elke fout hier betekent alleen: Facturen weg; de rest van de koppeling werkt door."""
+        if self._facturen is not None:
+            return self._facturen
+        with self._facturen_slot:
+            if self._facturen is None and time.monotonic() >= self._facturen_niet_voor:
+                try:
+                    mod = importlib.import_module(".facturen.api", __package__)
+                    self._facturen = mod.Facturen(
+                        Path(self.inst.data) / "facturen",
+                        wachtwoord=lambda: getattr(self.inst, "facturen_mail_wachtwoord", "") or "")
+                    log.info("facturen: module geladen")
+                except Exception as e:  # noqa: BLE001 - ook ImportError/SyntaxError
+                    self._facturen_niet_voor = time.monotonic() + FACTUREN_OPNIEUW_SEC
+                    log.warning("facturen: niet beschikbaar (%s)", type(e).__name__)
+        return self._facturen
+
+    def _facturen_verzoek(self, soort: str, data: dict):
+        """Facturen via het portaal (0.4.25, de website): het portaal laat alleen het hoofdaccount van dit huis door
+        (wie in HA mag, bepaalt chat.py). Hier: slot open, vaste vorm, en dezelfde module als in HA. Het antwoord gaat
+        alleen terug naar het portaal en wordt hier niet bewaard (geen schrijfsoort) en niet gelogd."""
+        if not self.facturen_open():
+            raise grens.Geweigerd("Facturen staat voor dit huis niet open.")
+        if soort == "facturen_bestand":
+            naam = data.get("naam")
+            if set(data) != {"naam"} or naam not in FACTUREN_BESTANDEN:
+                raise grens.Ongeldig("onbekend bestand")
+            b = (Path(__file__).parent / "static" / "facturen" / naam).read_bytes()
+            return {"soort": FACTUREN_BESTANDEN[naam], "inhoud": base64.b64encode(b).decode("ascii")}
+        mod = self.facturen_module()
+        if mod is None:
+            raise grens.Geweigerd("Facturen is nu niet beschikbaar.")
+        if soort == "facturen_pdf":
+            fid = data.get("id")
+            if set(data) != {"id"} or type(fid) is not int or not 0 < fid < 10 ** 12:
+                raise grens.Ongeldig("id moet een getal zijn")
+            try:
+                inhoud, naam = mod.pdf_voor(fid)
+            except Exception as e:  # noqa: BLE001 - api.Fout heeft een nette zin en status
+                status, zin = getattr(e, "status", None), getattr(e, "zin", None)
+                if type(status) is int and isinstance(zin, str):
+                    return {"status": status, "fout": zin}
+                raise
+            return {"status": 200, "naam": re.sub(r"[^0-9A-Za-z._-]", "", naam)[:40] or "factuur.pdf",
+                    "inhoud": base64.b64encode(inhoud).decode("ascii")}
+        methode, pad, query, body = data.get("methode"), data.get("pad"), data.get("query", ""), data.get("body")
+        if (not set(data) <= {"methode", "pad", "query", "body"} or methode not in ("GET", "POST", "PUT", "DELETE")
+                or not isinstance(pad, str) or not pad.startswith("api/") or len(pad) > 200 or pad == "api/stand"
+                or not isinstance(query, str) or len(query) > 400 or (body is not None and not isinstance(body, dict))):
+            raise grens.Ongeldig("ongeldig facturenverzoek")
+        status, inhoud = mod.verwerk(methode, pad, query, body)
+        return {"status": status, "inhoud": inhoud}
 
     def neem_facturen(self, waarde) -> None:
         """Stand van het portaal (uit 'welkom' of het antwoord op GET /). Alleen true/false telt; ontbreekt het veld of
@@ -218,6 +284,8 @@ class Koppeling:
             return thuis.plaatje(h, o, data)
         if soort == "thuis_agenda":
             return thuis.agenda(h, o, data)
+        if soort in ("facturen", "facturen_pdf", "facturen_bestand"):  # 0.4.25: Facturen op de website
+            return self._facturen_verzoek(soort, data)
         if soort == "status":
             return {"versie": VERSIE, "protocol": PROTOCOL, "grenzen": i.grenzen(), "rechten": self.rechten.voor_portaal(),
                     "kaart": self._kaart_stand(), "thuis": thuis.stand(o), "scherm": self.scherm.stand(),

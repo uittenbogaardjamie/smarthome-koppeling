@@ -1,15 +1,21 @@
-// Facturen in de add-on (0.4.23, werkdagboek 0.4.24). Eenvoudige eigen code, geen framework.
+// Facturen in de add-on (0.4.23, werkdagboek 0.4.24, ook op de website 0.4.25). Eenvoudige eigen code, geen framework.
 // Praat alleen met het kastje, over de websocket van de add-on (../../ws, dezelfde herkomst). De pdf is een gewone
 // GET op pdf/<id>. Alle adressen zijn relatief (geen pad dat met een schuine streep begint), zodat het achter de
 // ingress van Home Assistant werkt. Gegevens altijd met textContent op het scherm, nooit als losse html.
 'use strict';
 
-// In het portaalscherm (iframe in een pagina van deze add-on): doorzichtige achtergrond. Los geopend (noodpagina, of
-// direct in Home Assistant): eigen achtergrond en een kop met een weg terug.
+// Twee manieren (0.4.25): in Home Assistant levert de add-on deze pagina (…/lokaal/facturen/) en praten we over de
+// websocket van de add-on. Op de website levert het portaal hem (…/facturen/) en gaat elk verzoek als POST naar het
+// portaal (../api/facturen), dat het via de huisverbinding aan het kastje doorgeeft.
+const VIA_PORTAAL = !location.pathname.includes('lokaal/facturen/');
+
+// In het portaalscherm (iframe in een pagina van dezelfde herkomst): doorzichtige achtergrond. Los geopend
+// (noodpagina, of direct in Home Assistant): eigen achtergrond en een kop met een weg terug.
 (function () {
   let inFrame = false;
+  if (VIA_PORTAAL) { const t = document.getElementById('terug'); if (t) t.setAttribute('href', '../'); }
   try {
-    const basis = location.href.split('lokaal/facturen/')[0];
+    const basis = location.href.split(VIA_PORTAAL ? 'facturen/' : 'lokaal/facturen/')[0];
     inFrame = window.parent !== window.self && window.parent.location.href.startsWith(basis);
   } catch (e) { inFrame = false; }
   if (inFrame) document.documentElement.classList.add('in-frame');
@@ -62,7 +68,30 @@ function verbind() {
 }
 
 // Eén verzoek aan de module: api('GET', 'api/klanten'), api('POST', 'api/klanten', {...}).
+async function apiViaPortaal(methode, pad, body) {
+  const [p, q] = pad.split('?');
+  const verzoek = { methode, pad: p, query: q || '' };
+  if (methode !== 'GET') verzoek.body = body || {};
+  const ctrl = new AbortController();
+  const klok = setTimeout(() => ctrl.abort(), WACHT_MS);
+  let r;
+  let b = {};
+  try {
+    r = await fetch('../api/facturen', {
+      method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Portaal': '1' }, body: JSON.stringify(verzoek),
+    });
+    try { b = await r.json(); } catch (e) { b = {}; }
+  } catch (e) {
+    throw new Error(e && e.name === 'AbortError' ? 'Het kastje gaf geen antwoord op tijd. Probeer het nog eens.' : GEEN_VERBINDING);
+  } finally { clearTimeout(klok); }
+  if (!r.ok) throw new Error(b.detail || b.fout || GEEN_VERBINDING);  // het portaal zelf (niet ingelogd, kastje weg)
+  if (b.status >= 200 && b.status < 300) return b.inhoud;
+  throw new Error((b.inhoud && b.inhoud.fout) || 'Er ging iets mis. Probeer het nog eens.');
+}
+
 async function api(methode, pad, body) {
+  if (VIA_PORTAAL) return apiViaPortaal(methode, pad, body);
   const ws = await verbind();
   const nr = ++sok.nr;
   const [p, q] = pad.split('?');
