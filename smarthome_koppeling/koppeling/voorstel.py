@@ -74,8 +74,10 @@ KAART_SOORTEN = {"tile", "button", "entity", "entities", "glance", "light", "the
 GLAS_VELDEN = {"type", "soort", "entity", "name", "icon", "plat", "eenvoudig", "label", "modus", "actie", "eenheid",
                "decimalen", "uitleg", "nachtstand", "iemand_thuis", "accent", "vorm", "spelers", "view_layout",
                "grid_options", "extra", "extra_decimalen", "extra_eenheid",
-               "navigatie", "data", "acties", "speler_veld", "agendas", "dagen", "uitklappen"}  # kaart 0.6.0
-GLAS_SOORTEN = {"licht", "sfeer", "klimaat", "sensor", "net", "media", "kop", "welkom", "knop", "robot", "camera", "agenda"}
+               "navigatie", "data", "acties", "speler_veld", "agendas", "dagen", "uitklappen",  # kaart 0.6.0
+               "weer", "negeer", "drempel"}  # kaart 0.7.0 (meldingen)
+GLAS_SOORTEN = {"licht", "sfeer", "klimaat", "sensor", "net", "media", "kop", "welkom", "knop", "robot", "camera", "agenda",
+                "meldingen"}
 DIENST_NAAM = re.compile(r"[a-z_]+\.[a-z0-9_]+")
 KLIK_VELDEN = ("tap_action", "hold_action", "double_tap_action", "icon_tap_action")
 LINK = re.compile(r"://|www\.", re.I)
@@ -818,6 +820,22 @@ def _glas_tegel(ctx: Context, k: dict, risico: Risico, w: str) -> None:
         d = k.get("dagen", 7)
         if not (isinstance(d, int) and not isinstance(d, bool) and 1 <= d <= 31):
             raise Ongeldig(f"{w}: dagen is 1 tot 31")
+    if soort == "meldingen" or any(v in k for v in ("weer", "negeer", "drempel")):
+        # Meldingenstrook (kaart 0.7.0): leest alleen, doet geen aanroep. Alleen een weer-/neerslagbron, een lijst om
+        # over te slaan en de batterijdrempel.
+        if soort != "meldingen":
+            raise Ongeldig(f"{w}: weer, negeer en drempel horen bij soort meldingen")
+        if "weer" in k and not (isinstance(k["weer"], str) and re.fullmatch(r"(weather|sensor)\.[a-z0-9_]+", k["weer"])
+                                and ctx.bestaat(k["weer"])):
+            raise Ongeldig(f"{w}: weer is een bestaande weather.* of sensor.*")
+        ng = k.get("negeer", [])
+        if not isinstance(ng, list) or len(ng) > 30 or not all(isinstance(e, str) and DIENST_NAAM.fullmatch(e) for e in ng):
+            raise Ongeldig(f"{w}: negeer is een lijst met hooguit 30 entiteiten")
+        d = k.get("drempel", 20)
+        if not (isinstance(d, int) and not isinstance(d, bool) and 5 <= d <= 50):
+            raise Ongeldig(f"{w}: drempel is 5 tot 50")
+        if "entity" in k:
+            raise Ongeldig(f"{w}: een meldingenstrook heeft geen entity")
     if "spelers" in k:  # mediategel die de speler volgt die speelt (kaart 0.5.0); knop: speel op die speler (0.6.0)
         sp = k["spelers"]
         if soort not in ("media", "knop") or not isinstance(sp, list) or len(sp) > 8 or not all(

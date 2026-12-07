@@ -38,6 +38,8 @@ aanroepen die de kaart zelf niet stuurt (kleur, wittint, bron, temperatuur op ee
 |         | standaard "speler") = een van spelers (zonder entity). navigatie: niets.    | (r. 1002-1008), setConfig (r. 303)  |
 | overig  | sensor, net, kop, welkom, camera, agenda: niets (agenda leest alleen via    | _tik (r. 908-917), _laadAgenda      |
 |         | callApi GET; vasthouden opent het venster van HA, geen dienst)              | (r. 771-787), _meerInfo (r. 1063)   |
+|         | meldingen (kaart 0.7.0): niets; leest alleen (states, weersverwachting) en  | _meldingen, _werkMeldingen          |
+|         | een tik opent het venster van HA                                            |                                     |
 
 Lezen (0.4.22, geen dienst): `hoes_spelers` en `agendas` zeggen van welke spelers het kastje de hoes en van welke
 agenda's het de afspraken mag geven (leesverzoeken thuis_plaatje en thuis_agenda): precies de spelers van een
@@ -53,14 +55,16 @@ import json
 import math
 import re
 
-# Gelijk aan de kaart (glas-tegel.js, kaart 0.6.1).
-SOORTEN = ("licht", "sfeer", "klimaat", "sensor", "net", "media", "kop", "welkom", "knop", "robot", "camera", "agenda")
+# Gelijk aan de kaart (glas-tegel.js, kaart 0.7.0).
+SOORTEN = ("licht", "sfeer", "klimaat", "sensor", "net", "media", "kop", "welkom", "knop", "robot", "camera", "agenda",
+           "meldingen")
 MOET_ENTITY = ("licht", "klimaat", "sensor", "net", "media", "robot", "camera")
 VELDEN = frozenset({
     "type", "soort", "entity", "name", "icon", "plat", "eenvoudig", "label",
     "modus", "actie", "eenheid", "decimalen", "uitleg", "nachtstand", "iemand_thuis", "variables", "accent", "vorm",
     "spelers", "extra", "extra_decimalen", "extra_eenheid",
     "navigatie", "data", "acties", "speler_veld", "agendas", "dagen", "uitklappen",
+    "weer", "negeer", "drempel",
     "view_layout", "layout_options", "grid_options", "visibility",
 })
 SCHAKELBAAR = ("light", "switch", "input_boolean", "fan", "automation")
@@ -71,6 +75,7 @@ DIENST = re.compile(r"[a-z_]+\.[a-z0-9_]+")
 PAD = re.compile(r"/[a-z0-9_\-/]*", re.I)
 SPELER = re.compile(r"media_player\.[a-z0-9_]+")
 AGENDA = re.compile(r"calendar\.[a-z0-9_]+")
+WEER = re.compile(r"(weather|sensor)\.[a-z0-9_]+")
 SPELER_VELD = re.compile(r"[a-z_]+")
 SFEER_ACTIE = re.compile(r"(scene|script)\.[a-z0-9_]+")
 CODE = re.compile(r"\[\[\[|\{\{|\{%")
@@ -185,6 +190,17 @@ def _instellingen(t) -> dict | None:
         if c.get("speler_veld") is not None and (not _waar(c.get("spelers")) or not (
                 isinstance(c["speler_veld"], str) and SPELER_VELD.fullmatch(c["speler_veld"]))):
             return None
+    if soort == "meldingen":
+        if c.get("weer") is not None and not (isinstance(c["weer"], str) and WEER.fullmatch(c["weer"])):
+            return None
+        ng = c.get("negeer")
+        if ng is not None and (not isinstance(ng, list) or len(ng) > 30
+                               or not all(isinstance(e, str) and ENTITY.fullmatch(e) for e in ng)):
+            return None
+        if c.get("drempel") is not None and not _heel(c["drempel"], 5, 50):
+            return None
+    elif any(c.get(k) is not None for k in ("weer", "negeer", "drempel")):
+        return None
     if soort == "robot" and not (isinstance(c.get("entity"), str) and c["entity"].startswith("vacuum.")):
         return None
     if soort == "camera" and not (isinstance(c.get("entity"), str) and c["entity"].startswith("camera.")):

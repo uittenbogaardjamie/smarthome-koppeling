@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.32
+
+- Nieuw op je dashboards: een **meldingenstrook** die alleen verschijnt als er iets is. Een raam of deur die al even openstaat, regen op komst, een batterij die bijna leeg is of een apparaat dat al een uur niet bereikbaar is. Tik op een melding en je ziet meteen welk apparaat het is. Het kastje controleert deze strook net als de andere tegels; de strook leest alleen en bedient niets.
+
 ## 0.4.31
 
 - De letters van Jouw slimme huis en Facturen zitten nu in de add-on zelf. Er wordt niets meer bij Google opgehaald, dus Google ziet niet meer wie het scherm opent.
