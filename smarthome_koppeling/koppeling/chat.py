@@ -4,6 +4,7 @@
   (bericht `app`). Alleen als de inhoud past bij het ondertekende manifest (scherm.py, 0.4.19); js en css bewaart de
   add-on per sha. Geen verbinding of niet te controleren: de lokale Rechten-pagina met een melding.
 - GET /lokaal/rechten.html|.js|.css: het Rechten-scherm (werkt ook zonder portaal).
+- GET /fonts/<letter>.woff2 en /lokaal/fonts/…: de letters van het scherm en van Facturen (0.4.31, geen Google Fonts).
 - WS /ws: `api` (verzoek van het scherm naar het portaal), `rechten_lees`, `rechten_zet` (alleen HA-beheerder, nooit
   tablet), en de oude `vraag`/`status` van de chat.
 - Alleen verbindingen van de Supervisor-ingress (172.30.32.2), op de pc alleen 127.0.0.1. Wie het is, zeggen de
@@ -43,6 +44,10 @@ LOKAAL = {
     "/lokaal/rechten.js": ("rechten.js", "text/javascript; charset=utf-8"),
     "/lokaal/rechten.css": ("rechten.css", "text/css; charset=utf-8"),
 }
+# Letters (0.4.31): zelf meegeleverd i.p.v. Google Fonts. /fonts/ voor portaal.css (ingress-pad), /lokaal/fonts/ voor Facturen.
+LETTERS_MAP = STATISCH / "fonts"
+LETTERS = {"bricolage-latin.woff2", "bricolage-latin-ext.woff2", "figtree-latin.woff2", "figtree-latin-ext.woff2"}
+LETTERS_VOOR = ("/fonts/", "/lokaal/fonts/")
 # Van het portaal (via de tunnel). Alleen deze; al het andere is 404.
 GETUNNELD = {"/": "text/html; charset=utf-8", "/portaal.js": "text/javascript; charset=utf-8",
              "/portaal.css": "text/css; charset=utf-8"}
@@ -51,8 +56,8 @@ API_PADEN = re.compile(r"^/api/(ik|gesprek|vraag|huis|huis/tegel|huis/groep|huis
 # Alleen deze mogen een foto meesturen (kledingkast: kledingstuk of paspop); de rest blijft klein.
 FOTO_PADEN = {"/api/kledingkast/stuk", "/api/kledingkast/paspop"}
 INGRESS_IP = "172.30.32.2"
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-       "font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; frame-src 'self'; "
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+       "font-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; "
        "frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
 MAX_VRAAG = 1000
 MAX_BODY = 64 * 1024
@@ -163,6 +168,15 @@ class ChatServer:
         if pad in LOKAAL:
             naam, soort = LOKAAL[pad]
             return _antwoord(200, (STATISCH / naam).read_bytes(), soort)
+        if pad.startswith(LETTERS_VOOR):
+            naam = pad.rsplit("/", 1)[-1]
+            if naam in LETTERS and pad in (v + naam for v in LETTERS_VOOR):
+                inhoud = (LETTERS_MAP / naam).read_bytes()
+                r = _antwoord(200, inhoud, "font/woff2")
+                del r.headers["Cache-Control"]
+                r.headers["Cache-Control"] = "max-age=604800"  # letters veranderen niet; een week bewaren mag
+                return r
+            return _antwoord(404, b"niet gevonden", "text/plain; charset=utf-8")
         if pad.startswith(FACTUREN_VOOR):
             return await self._facturen_http(pad, req.headers)
         if pad in GETUNNELD:

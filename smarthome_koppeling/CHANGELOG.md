@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.31
+
+- De letters van Jouw slimme huis en Facturen zitten nu in de add-on zelf. Er wordt niets meer bij Google opgehaald, dus Google ziet niet meer wie het scherm opent.
+
 ## 0.4.30
 
 - Facturen: projecten staan nu bij **Klanten**. Open een klant en je ziet onderaan zijn projecten: wijzigen, op klaar zetten, weghalen of alvast een nieuw project maken.
