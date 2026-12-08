@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.34
+
+- Nieuw bij **Rechten**: **Kleine reparaties vanzelf** (staat standaard uit). Zet je hem aan, dan mag het portaal een bekend, klein probleem meteen herstellen zonder het eerst te vragen. Alleen herstellingen die al vaak goed gingen en weinig risico hebben; het kastje rekent dat zelf na en weigert anders. Eerst een back-up, je ziet het in je portaal als "Vanzelf hersteld" en zet het 30 dagen lang met één tik terug. Nooit sloten, alarm, camera's, kranen of de verwarming uit. Alleen een beheerder zet hem aan, en de optie `rechten_uit` zet hem niet aan.
+- Het portaal ziet nu ook **fouten die Home Assistant zelf meldt** (Reparaties en het systeemlog), zodat wij een storing eerder zien. Het kastje stuurt alleen een kale samenvatting (integratie, soort fout, hoe vaak); namen, adressen, apparaten en IP-adressen haalt het eruit. Het kastje leest dit hooguit één keer per 10 minuten en verandert niets.
+
 ## 0.4.33
 
 - Nieuwe optie **rechten_uit** (tijdelijk, standaard uit). Aan: de rechten staan voorlopig uit. Iedereen in huis mag alles (behalve accounts op "geen toegang" en koppelingen zoals MQTT), en alle schakelaars bij Rechten tellen als aan. De vaste grenzen blijven: nooit sloten, alarm, camera's, garagedeur of poort, de verwarming uit. Een bestaand script dat je zelf maakte, mag dan ook vanuit een automatisering of een knop starten, als het kastje het script heeft nagekeken en er niets van die grenzen in zit (ook niet in een script dat het weer start). Wat bij Rechten staat, blijft bewaard en geldt weer zodra je de optie uitzet.

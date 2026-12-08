@@ -42,6 +42,9 @@ WS_ALLE = frozenset({
     "config/area_registry/list", "config/device_registry/list", "config/entity_registry/list",
     "lovelace/config", "lovelace/dashboards/list", "automation/config", "config/auth/list",
     "script/config",  # alleen lezen: een bestaand script nakijken als de rechten voorlopig uit staan (0.4.33)
+    # alleen lezen, alleen via hafouten.py (0.4.34, fix-lus stap I): gefilterd in het huis, nooit ruw naar het portaal
+    # (staan bewust NIET in grens.WS_LEZEN). Geen ignore/fix/clear: niets wat de lijst of het log verandert.
+    "repairs/list_issues", "system_log/list",
     # schrijven (alleen via grens.py / voorstel.py)
     "config/area_registry/create", "config/area_registry/delete",
     "config/device_registry/update", "config/entity_registry/update",

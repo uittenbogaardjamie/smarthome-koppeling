@@ -19,7 +19,7 @@ from pathlib import Path
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
-from . import PROTOCOL, VERSIE, grens, kaart, minimum, scherm, thuis, voorstel
+from . import PROTOCOL, VERSIE, grens, hafouten, kaart, minimum, scherm, thuis, voorstel
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
@@ -75,6 +75,7 @@ class Koppeling:
         self._facturen = None  # de module (facturen.api.Facturen), lui geladen; gedeeld door chat.py en het portaal
         self._facturen_niet_voor = 0.0  # na een mislukte lading: niet eerder opnieuw proberen
         self._facturen_slot = threading.Lock()
+        self.ha_fouten = hafouten.HaFouten()  # 0.4.34: fouten uit HA, gefilterd in het huis, hooguit 1x per 10 min
 
     # ---------------- rechten (ontwerp §14)
     async def stuur_rechten(self) -> None:
@@ -284,6 +285,10 @@ class Koppeling:
             return thuis.plaatje(h, o, data)
         if soort == "thuis_agenda":
             return thuis.agenda(h, o, data)
+        if soort == "ha_fouten":  # lezen (0.4.34, fix-lus stap I): alleen wat hafouten.py doorlaat, nooit ruw
+            if data:
+                raise grens.Ongeldig("ha_fouten heeft geen data")
+            return self.ha_fouten.lees(h)
         if soort in ("facturen", "facturen_pdf", "facturen_bestand"):  # 0.4.25: Facturen op de website
             return self._facturen_verzoek(soort, data)
         if soort == "status":

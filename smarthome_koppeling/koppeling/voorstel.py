@@ -1,6 +1,8 @@
 """Voorstellen toepassen in het huis: eigen controle, backup vooraf, controle achteraf, terugzetten.
 
-Het portaal (bouw.py) heeft het voorstel al gecontroleerd en een mens heeft het goedgekeurd. Hier rekent de add-on
+Het portaal (bouw.py) heeft het voorstel al gecontroleerd en een mens heeft het goedgekeurd (of, met "vanzelf": de
+bewoner gaf de toestemming "Kleine reparaties vanzelf", 0.4.34; dan eist deze module die toestemming en risico laag
+zelf, los van wat het portaal zegt). Hier rekent de add-on
 het risico **opnieuw en zelf** uit, strenger dan bouw.py, tegen de stand van het huis en de lokale opties. Een gehackt
 portaal kan daardoor niets doen wat deze module weigert, wat er ook in het bericht staat.
 
@@ -1395,19 +1397,29 @@ def pas_toe(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
                 return _uitkomst(eerder)  # al eens gedaan: zelfde uitkomst, niet opnieuw
             raise Ongeldig("dit voorstel-id is al gebruikt voor iets anders")
         from .rechten import Rechten  # ontwerp §14: het recht staat in /data/rechten.json
-        if not Rechten(opslag, inst).huis_mag("bouwen"):
+        rechten = Rechten(opslag, inst)
+        if not rechten.huis_mag("bouwen"):
             raise Geweigerd("'Huis aanpassen' staat uit in dit huis; een beheerder kan dat aanzetten in Home Assistant "
                             "(Jouw slimme huis → Rechten)")
+        # 0.4.34 (fix-lus stap G): een herstel zonder dat iemand erom vroeg ("vanzelf") alleen met de toestemming
+        # "Kleine reparaties vanzelf" (bewaarde stand, los van rechten_uit) en alleen bij laag risico volgens het kastje.
+        vanzelf = data.get("vanzelf") is True
+        if vanzelf and not rechten.reparaties_aan():
+            raise Geweigerd("'Kleine reparaties vanzelf' staat uit in dit huis; zonder de bewoner past het kastje dit niet toe")
         ctx = Context(ha, inst, opslag)
         stappen, risico = controleer(ctx, stappen_in)
         kort = [f"{s['soort']} {s['doel']}" for s in stappen]
+        if vanzelf and risico.niveau != "laag":
+            opslag.journaal("voorstel geweigerd", vid, None, {"stappen": kort, "redenen": risico.redenen, "vanzelf": True},
+                            False)
+            raise Geweigerd(f"vanzelf herstellen kan alleen bij laag risico; het kastje rekent '{risico.niveau}'")
         if risico.niveau == "hoog" or ORDE[risico.niveau] > ORDE[inst.max_risico]:
             opslag.journaal("voorstel geweigerd", vid, None, {"stappen": kort, "redenen": risico.redenen}, False)
             raise Geweigerd("; ".join(r for r in risico.redenen if r.startswith(("hoog", risico.niveau)))
                             + ("" if risico.niveau == "hoog" else f" (deze add-on staat maximaal '{inst.max_risico}' toe)"))
 
         rec = {"voorstel_id": vid, "invoer_hash": invoer_hash, "status": "bezig", "risico": risico.niveau,
-               "redenen": risico.redenen, "stappen": stappen, "stappen_kort": kort, "gedaan": 0, "fout": None,
+               "vanzelf": vanzelf, "redenen": risico.redenen, "stappen": stappen, "stappen_kort": kort, "gedaan": 0, "fout": None,
                "gemaakt_op": time.time()}
         opslag.bewaar_voorstel(vid, rec)  # backup staat op schijf vóór de eerste schrijfactie
         gedaan = []

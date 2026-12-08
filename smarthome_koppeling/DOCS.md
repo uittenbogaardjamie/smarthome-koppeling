@@ -15,7 +15,7 @@ poort open, en het portaal krijgt geen wachtwoord of token van je Home Assistant
 | `temp_min` / `temp_max` | Buitenste grenzen voor de thermostaat (10–25 °C). Uitzetten kan nooit. |
 | `schakelaars_aan_vanuit_portaal` | Doet sinds 0.3.0 niets meer (zie Rechten). |
 | `facturen_mail_wachtwoord` | Wachtwoord van de mail waarmee **Facturen** verstuurt (bij Gmail of Outlook een apart app-wachtwoord). Mag leeg. Na wijzigen de add-on opnieuw starten. |
-| `rechten_uit` | **Tijdelijk** (sinds 0.4.33). Aan: de rechten staan voorlopig uit. Alle schakelaars bij Rechten tellen als aan en iedereen in huis mag alles, behalve accounts op "geen toegang" en koppelingen (MQTT e.d.). De vaste grenzen blijven: nooit sloten, alarm, camera's, garagedeur of poort, de verwarming uit, en een auto alleen laden en voorverwarmen. Een bestaand script starten (knop of automatisering) mag dan als het kastje het script heeft nagekeken en er niets van die grenzen in zit. Wat bij Rechten staat, blijft bewaard en geldt weer zodra je de optie uitzet. Alleen hier in te stellen, niet vanuit het portaal. |
+| `rechten_uit` | **Tijdelijk** (sinds 0.4.33). Aan: de rechten staan voorlopig uit. Alle schakelaars bij Rechten tellen als aan en iedereen in huis mag alles, behalve accounts op "geen toegang" en koppelingen (MQTT e.d.). De vaste grenzen blijven: nooit sloten, alarm, camera's, garagedeur of poort, de verwarming uit, en een auto alleen laden en voorverwarmen. Een bestaand script starten (knop of automatisering) mag dan als het kastje het script heeft nagekeken en er niets van die grenzen in zit. Wat bij Rechten staat, blijft bewaard en geldt weer zodra je de optie uitzet. Alleen hier in te stellen, niet vanuit het portaal. **Kleine reparaties vanzelf** gaat hier niet mee aan (sinds 0.4.34): dat is jouw keuze, geen recht. |
 
 ## Jouw slimme huis (menu in de zijbalk)
 
@@ -30,7 +30,13 @@ Hier staat het hele portaal, zonder inlogcode. In de tab **Rechten** zet een beh
   de knop), dan zet het kastje hem binnen een minuut terug op het minimum, met een regel in het logboek. Uit of
   koelen blijft zoals het is. Hooguit 3 keer per uur per thermostaat, zodat het nooit eindeloos tegen een
   automatisering in werkt;
-- per account wat die mag: vragen, dingen laten doen, aanpassingen vragen, goedkeuren, terugdraaien.
+- per account wat die mag: vragen, dingen laten doen, aanpassingen vragen, goedkeuren, terugdraaien;
+- **Kleine reparaties vanzelf** (sinds 0.4.34, staat standaard uit). Aan: een bekend, klein probleem mag het portaal
+  meteen herstellen, zonder het eerst te vragen. Alleen herstellingen die al vaak goed gingen in andere huizen en een
+  laag risico hebben; het kastje rekent dat risico zelf opnieuw uit en weigert anders. Eerst een back-up, je ziet het
+  in je portaal ("Vanzelf hersteld") en zet het 30 dagen lang met één tik terug. Nooit sloten, alarm, camera's, kranen
+  of de verwarming uit. Werkt alleen als **Huis aanpassen** ook aan staat. Alleen een beheerder (geen tablet) zet hem
+  hier; het portaal kan het niet, en de optie `rechten_uit` zet hem niet aan.
 
 Markeer het account van een wandtablet als **tablet**. Een tablet kan nooit goedkeuren, terugdraaien of rechten
 wijzigen. De rechten staan alleen in deze add-on; het portaal en automatiseringen kunnen ze niet wijzigen.
@@ -88,6 +94,15 @@ het als kopje in **Jouw slimme huis**. Een gemaakte factuur ligt vast; corrigere
   per project (**Factuur van dit project**). Projecten wijzigen, op klaar zetten, weghalen of
   vooraf aanmaken doe je bij **Klanten**: open de klant, onderaan staan zijn projecten. Weghalen kan zolang er niets van
   dat project op een factuur staat; de dagen in je dagboek blijven dan staan, zonder project.
+
+## Fouten uit Home Assistant (sinds 0.4.34)
+
+Het portaal kijkt elk uur of Home Assistant zelf fouten meldt (de lijst onder Instellingen → Reparaties en de fouten in
+het systeemlog), zodat wij een storing zien voordat jij hem merkt. Het kastje leest die lijsten hooguit één keer per
+10 minuten en stuurt alleen een kale samenvatting door: welke integratie, wat voor fout (bijvoorbeeld `TimeoutError`),
+hoe vaak en sinds wanneer. Namen, adressen, IP-adressen, e-mailadressen, apparaten en paden haalt het kastje eruit
+vóór het iets verstuurt; bij twijfel stuurt het niets van de tekst mee. Alleen fouten (geen waarschuwingen), hooguit
+30 per keer. Het kastje wist of verandert niets in die lijsten.
 
 ## Wat de koppeling nooit doet
 

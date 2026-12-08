@@ -12,6 +12,8 @@ const HUIS = [["bedienen", "Apparaten bedienen", "Lampen en stekkers aan, uit en
   ["ruimtes", "Ruimtes beheren", "Ruimtes aanmaken en weghalen."],
   ["bouwen", "Huis aanpassen", "Voorstellen voor knoppen, automatiseringen en standen; pas na goedkeuren."],
   ["voertuig", "Auto bedienen", "Laden en voorverwarmen van een gekoppelde auto aan- en uitzetten. Nooit het slot, de ramen of de klep."]];
+// 0.4.34 (fix-lus stap G): geen recht maar jouw toestemming; eigen kaart, en rechten_uit zet hem niet aan.
+const REPARATIES = ["reparaties", "Kleine reparaties vanzelf", "Werkt alleen als \"Huis aanpassen\" hierboven ook aan staat."];
 const RECHTEN = [["vragen", "vragen"], ["bedienen", "bedienen"], ["voorstellen", "aanpassingen vragen"],
   ["goedkeuren", "goedkeuren"], ["terugdraaien", "terugdraaien"]];
 const SOORT = { hoofd: "Hoofdaccount", gezin: "Gezinslid", tablet: "Tablet", geen: "Geen toegang" };
@@ -55,11 +57,13 @@ function toon(d) {
   $("#waarschuwing").hidden = !d.waarschuwing;
   $("#waarschuwing").textContent = d.waarschuwing || "";
   // Grote schakelaar per hoofdrecht; de hele rij is aanklikbaar (label). Het vinkje zelf blijft een checkbox (data-huis).
-  $("#huis").innerHTML = HUIS.map(([k, t, uitleg]) => `<label class="rij schakel${s.huis[k] ? " aan" : ""}${mag ? "" : " vast"}">
+  const rij = ([k, t, uitleg]) => `<label class="rij schakel${s.huis[k] ? " aan" : ""}${mag ? "" : " vast"}">
     <div><b>${esc(t)}</b><small>${esc(uitleg)}</small></div>
     <span class="schakelaar"><span class="stand">${s.huis[k] ? "Staat aan" : "Staat uit"}</span>
       <input type="checkbox" role="switch" data-huis="${k}" aria-label="${esc(t)}" ${s.huis[k] ? "checked" : ""} ${mag ? "" : "disabled"}>
-      <span class="baan" aria-hidden="true"></span></span></label>`).join("");
+      <span class="baan" aria-hidden="true"></span></span></label>`;
+  $("#huis").innerHTML = HUIS.map(rij).join("");
+  $("#reparaties").innerHTML = rij(REPARATIES);
   $("#tmin").value = s.temp_min; $("#tmax").value = s.temp_max;
   $("#tmin").disabled = $("#tmax").disabled = !mag;
   $("#tmin").min = $("#tmax").min = s.buiten_min; $("#tmin").max = $("#tmax").max = s.buiten_max;
@@ -108,7 +112,7 @@ function controleer() {
     c.parentElement.querySelector(".stand").textContent = c.checked ? "Staat aan" : "Staat uit";
     c.closest(".rij").classList.toggle("aan", c.checked);
   });
-  const niets = !Object.values(aan).some(Boolean);
+  const niets = !HUIS.some(([k]) => aan[k]);  // "Kleine reparaties vanzelf" is geen recht en telt hier niet mee
   $("#alles-uit").hidden = !niets;
   $("#alles-uit").textContent = niets ? ((staat && staat.mag_wijzigen)
     ? "Alles staat uit: de assistent mag nu niets in dit huis. Zet hieronder aan wat hij mag en tik op Opslaan."
@@ -123,6 +127,7 @@ function controleer() {
   });
   const zinnen = [];
   if (!aan.bouwen) zinnen.push("\"Huis aanpassen\" staat hierboven uit, dus \"aanpassingen vragen\" en \"goedkeuren\" bij een naam doen nu niets.");
+  if (aan.reparaties && !aan.bouwen) zinnen.push("\"Kleine reparaties vanzelf\" doet nu niets, want \"Huis aanpassen\" staat uit.");
   if (dood.includes("bedienen")) zinnen.push("Bedienen, temperatuur, verplaatsen, hernoemen en ruimtes staan hierboven allemaal uit, dus \"bedienen\" bij een naam doet nu niets.");
   $("#hoofd-uit").hidden = !zinnen.length;
   $("#hoofd-uit").textContent = zinnen.join(" ");

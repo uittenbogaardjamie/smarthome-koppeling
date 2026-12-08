@@ -7,6 +7,10 @@ berichtsoort voor), een HA-automatisering ook niet (het scherm neemt alleen de i
     huis         {bedienen, temperatuur, verplaatsen, hernoemen, ruimtes, bouwen, voertuig}: wat de assistent in dit
                  huis mag (hernoemen: naam en icoon van een apparaat, sinds 0.3.6; voertuig "Auto bedienen": laden en
                  voorverwarmen van een gekoppelde auto, zie voertuig.py, sinds 0.4.26; ontbreekt in een oud bestand = uit)
+                 + reparaties "Kleine reparaties vanzelf" (0.4.34, fix-lus stap G): geen recht maar TOESTEMMING van de
+                 bewoner dat het portaal een bewezen, laag-risico herstel zonder vragen toepast (altijd via
+                 pas_voorstel_toe, met backup en 30 dagen terugdraaien). Standaard uit; ontbreekt = uit.
+    reparaties_sinds  tijd waarop "Kleine reparaties vanzelf" aan ging (None als hij uit staat); gaat naar het portaal
     temp_min/max grenzen van de bewoner, altijd binnen de buitengrenzen uit de add-on-opties
     gebruikers   {ha_id: {naam, soort: hoofd|gezin|tablet|geen, rechten: {vragen, bedienen, voorstellen, goedkeuren,
                  terugdraaien}}}
@@ -22,6 +26,8 @@ aan en elke mens in huis als hoofd (alle rechten), behalve "geen toegang" en tec
 effectieve stand (huis_mag, voor_portaal); rechten.json zelf blijft zoals hij is en het Rechten-scherm bewerkt die
 bewaarde stand (stand, gebruiker, mag_wijzigen). Optie weer uit = meteen de oude stand. De vaste grenzen (sloten, alarm,
 camera's, garagedeur, verwarming uit, auto's) en de temperatuurgrenzen gelden altijd.
+Uitzondering (0.4.34): "Kleine reparaties vanzelf" (TOESTEMMING) gaat NIET mee aan met rechten_uit. Het is een keuze
+van de bewoner, geen recht; ook met rechten_uit geldt alleen wat er op het Rechten-scherm staat.
 """
 from __future__ import annotations
 
@@ -29,10 +35,13 @@ import re
 import threading
 import time
 
-HUIS_SOORTEN = ("bedienen", "temperatuur", "verplaatsen", "hernoemen", "ruimtes", "bouwen", "voertuig")
+HUIS_SOORTEN = ("bedienen", "temperatuur", "verplaatsen", "hernoemen", "ruimtes", "bouwen", "voertuig", "reparaties")
 HUIS_UITLEG = {"bedienen": "Apparaten bedienen", "temperatuur": "Temperatuur regelen",
                "verplaatsen": "Apparaten verplaatsen", "hernoemen": "Apparaten hernoemen",
-               "ruimtes": "Ruimtes beheren", "bouwen": "Huis aanpassen", "voertuig": "Auto bedienen"}
+               "ruimtes": "Ruimtes beheren", "bouwen": "Huis aanpassen", "voertuig": "Auto bedienen",
+               "reparaties": "Kleine reparaties vanzelf"}
+# Toestemmingen van de bewoner (geen rechten): rechten_uit zet ze NIET aan; alleen een mens op het Rechten-scherm.
+TOESTEMMING = ("reparaties",)
 GEBRUIKER_RECHTEN = ("vragen", "bedienen", "voorstellen", "goedkeuren", "terugdraaien")
 SOORTEN = ("hoofd", "gezin", "tablet", "geen")
 STANDAARD = {
@@ -140,8 +149,11 @@ class Rechten:
             gebr[hid] = {"naam": str(g.get("naam") or "")[:60], "soort": soort, "rechten": rr}
         for hid, naam in self.technisch.items():  # technisch en nog niet opgeslagen: standaard dicht
             gebr.setdefault(hid, {"naam": naam, "soort": "geen", "rechten": dict(STANDAARD["geen"])})
+        sinds = r.get("reparaties_sinds")
+        sinds = float(sinds) if huis["reparaties"] and isinstance(sinds, (int, float)) and not isinstance(sinds, bool) else None
         return {"huis": huis, "temp_min": tmin, "temp_max": tmax, "buiten_min": lo, "buiten_max": hi,
                 "gebruikers": gebr, "thuis_scripts": _thuis_scripts(r.get("thuis_scripts")),
+                "reparaties_sinds": sinds,
                 "gewijzigd_door": r.get("gewijzigd_door"), "gewijzigd_op": r.get("gewijzigd_op")}
 
     def effectief(self) -> dict:
@@ -159,12 +171,18 @@ class Rechten:
             else:
                 gebr[hid] = {"naam": g["naam"] or self.mensen.get(hid, ""), "soort": "hoofd",
                              "rechten": dict(STANDAARD["hoofd"])}
-        return {**s, "huis": dict.fromkeys(HUIS_SOORTEN, True), "gebruikers": gebr}
+        # Toestemmingen (reparaties) blijven zoals de bewoner ze zette: rechten_uit is geen toestemming.
+        huis = {k: (s["huis"][k] if k in TOESTEMMING else True) for k in HUIS_SOORTEN}
+        return {**s, "huis": huis, "gebruikers": gebr}
 
     def huis_mag(self, soort: str) -> bool:
-        if self.uit:  # rechten voorlopig uit: elk huisrecht aan (de vaste grenzen gelden los hiervan)
+        if self.uit and soort not in TOESTEMMING:  # rechten voorlopig uit: elk huisrecht aan (vaste grenzen los hiervan)
             return soort in HUIS_SOORTEN
-        return bool(self.stand()["huis"].get(soort))
+        return bool(self.stand()["huis"].get(soort))  # toestemming (reparaties): altijd de bewaarde stand
+
+    def reparaties_aan(self) -> bool:
+        """Heeft een mens op het Rechten-scherm "Kleine reparaties vanzelf" aangezet? (los van rechten_uit)"""
+        return bool(self.stand()["huis"].get("reparaties"))
 
     def thuis_scripts(self) -> frozenset:
         """Eigen scripts die een knop op het Thuis-scherm mag starten (alleen in HA te zetten)."""
@@ -181,7 +199,7 @@ class Rechten:
         Met rechten_uit de effectieve stand (alles aan), zodat het portaal vanzelf meegaat; rechten_uit zegt dat erbij."""
         s = self.effectief()
         return {**{k: s[k] for k in ("huis", "temp_min", "temp_max", "buiten_min", "buiten_max", "gebruikers",
-                                     "gewijzigd_op")}, "rechten_uit": self.uit}
+                                     "gewijzigd_op", "reparaties_sinds")}, "rechten_uit": self.uit}
 
     # ---------------- wie mag wijzigen
     def mag_wijzigen(self, ha_id: str | None, is_beheerder: bool) -> tuple[bool, str]:
@@ -251,8 +269,15 @@ class Rechten:
                 if len(set(v)) > MAX_THUIS_SCRIPTS:
                     raise RechtenFout(f"Eigen scripts: je kunt er hooguit {MAX_THUIS_SCRIPTS} toestaan.")
                 scripts = sorted(set(v))
+            nu = time.time()
+            if not huis["reparaties"]:
+                sinds = None
+            elif oud["huis"]["reparaties"] and oud["reparaties_sinds"]:
+                sinds = oud["reparaties_sinds"]
+            else:
+                sinds = nu  # net aangezet door een mens op het Rechten-scherm
             doc = {"huis": huis, "temp_min": tmin, "temp_max": tmax, "gebruikers": gebr, "thuis_scripts": scripts,
-                   "gewijzigd_door": door_id, "gewijzigd_op": time.time()}
+                   "reparaties_sinds": sinds, "gewijzigd_door": door_id, "gewijzigd_op": nu}
             self.opslag._schrijf(BESTAND, doc)
             if opslag_journaal:
                 velden = ("huis", "temp_min", "temp_max", "gebruikers", "thuis_scripts")
@@ -272,6 +297,7 @@ class Rechten:
                 # Het recht "Huis aanpassen" stond vroeger alleen in het portaal; zonder helper: uit (veilig).
                 huis["bouwen"] = False
             huis["voertuig"] = False  # een auto bedienen kende het oude systeem niet; altijd eerst dicht
+            huis["reparaties"] = False  # toestemming van de bewoner: nooit vanzelf aan
             self.opslag._schrijf(BESTAND, {"huis": huis, "temp_min": TEMP_STANDAARD[0], "temp_max": TEMP_STANDAARD[1],
                                            "gebruikers": {}, "gewijzigd_door": "overname", "gewijzigd_op": time.time()})
             return True
