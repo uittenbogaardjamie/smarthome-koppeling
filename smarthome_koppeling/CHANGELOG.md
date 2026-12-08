@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.35
+
+- Een automatisering of script mag nu een **Spotify-afspeellijst** of een eigen mediabestand afspelen (`spotify://…`, `media-source://…`). Die telden eerst als "nieuwe link" en werden geweigerd. Gewone webadressen (http, www) blijven geweigerd.
+
 ## 0.4.34
 
 - Nieuw bij **Rechten**: **Kleine reparaties vanzelf** (staat standaard uit). Zet je hem aan, dan mag het portaal een bekend, klein probleem meteen herstellen zonder het eerst te vragen. Alleen herstellingen die al vaak goed gingen en weinig risico hebben; het kastje rekent dat zelf na en weigert anders. Eerst een back-up, je ziet het in je portaal als "Vanzelf hersteld" en zet het 30 dagen lang met één tik terug. Nooit sloten, alarm, camera's, kranen of de verwarming uit. Alleen een beheerder zet hem aan, en de optie `rechten_uit` zet hem niet aan.

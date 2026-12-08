@@ -13,6 +13,7 @@ Strenger dan bouw.py:
 - button/number/select en elk onbekend domein: geweigerd; input_*-helpers: midden (kunnen andere automatiseringen starten);
 - temperatuur alleen als vast getal binnen de lokale grenzen;
 - geen nieuwe links (://, www.) in automatiseringen, scènes, scripts of tegels, en geen nieuwe JavaScript in tegels;
+  een media-id (spotify://, media-source://) telt in automatiseringen, scènes en scripts niet als link (0.4.35);
 - dashboards: een bestaand dashboard alleen als het in de opties staat of als de add-on het zelf maakte, en dan
   mogen alleen tegels veranderen; een dashboard dat nog niet bestaat mag nieuw ("Bouw een dashboard", max.
   MAX_EIGEN_DASHBOARDS; eenvoudige opbouw; code in tegels alleen als die al op een toegestaan dashboard staat of
@@ -84,6 +85,17 @@ GLAS_SOORTEN = {"licht", "sfeer", "klimaat", "sensor", "net", "media", "kop", "w
 DIENST_NAAM = re.compile(r"[a-z_]+\.[a-z0-9_]+")
 KLIK_VELDEN = ("tap_action", "hold_action", "double_tap_action", "icon_tap_action")
 LINK = re.compile(r"://|www\.", re.I)
+# Media-id's zijn geen links (0.4.35, besluit Jamie 8-12-2026): een Spotify-afspeellijst of een eigen mediabestand opent
+# geen webpagina. Alleen deze vaste soorten, als hele tekst zonder spaties, en nooit met http of www erin.
+MEDIA_ID = re.compile(r"(spotify|media-source)://[^\s]+", re.I)
+
+
+def _is_link(t: str) -> bool:
+    """Een nieuwe link in een automatisering, scène of script? Media-id's (MEDIA_ID) tellen niet."""
+    if not LINK.search(t):
+        return False
+    laag = t.lower()
+    return not (MEDIA_ID.fullmatch(t) and "http" not in laag and "www." not in laag)
 
 # Testhaak (alleen op de pc): stop het proces hard na deze stap, om "kastje valt uit tijdens schrijven" te testen.
 _TEST_STOP_NA_STAP = os.environ.get("KOPPELING_TEST_STOP_NA_STAP")
@@ -496,8 +508,8 @@ def _acties(lijst, ctx: Context, risico: Risico, waar: str, diepte: int = 0) -> 
 
 
 def _nieuwe_links(cfg, basis, risico: Risico, waar: str) -> None:
-    oud = {t for t in _teksten(basis) if LINK.search(t)} if basis else set()
-    nieuw = sorted(t for t in _teksten(cfg) if LINK.search(t) and t not in oud)
+    oud = {t for t in _teksten(basis) if _is_link(t)} if basis else set()
+    nieuw = sorted(t for t in _teksten(cfg) if _is_link(t) and t not in oud)
     if nieuw:
         risico.zet("hoog", f"{waar}: nieuwe link ({nieuw[0][:60]})")
 
