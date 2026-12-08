@@ -15,6 +15,7 @@ poort open, en het portaal krijgt geen wachtwoord of token van je Home Assistant
 | `temp_min` / `temp_max` | Buitenste grenzen voor de thermostaat (10–25 °C). Uitzetten kan nooit. |
 | `schakelaars_aan_vanuit_portaal` | Doet sinds 0.3.0 niets meer (zie Rechten). |
 | `facturen_mail_wachtwoord` | Wachtwoord van de mail waarmee **Facturen** verstuurt (bij Gmail of Outlook een apart app-wachtwoord). Mag leeg. Na wijzigen de add-on opnieuw starten. |
+| `rechten_uit` | **Tijdelijk** (sinds 0.4.33). Aan: de rechten staan voorlopig uit. Alle schakelaars bij Rechten tellen als aan en iedereen in huis mag alles, behalve accounts op "geen toegang" en koppelingen (MQTT e.d.). De vaste grenzen blijven: nooit sloten, alarm, camera's, garagedeur of poort, de verwarming uit, en een auto alleen laden en voorverwarmen. Een bestaand script starten (knop of automatisering) mag dan als het kastje het script heeft nagekeken en er niets van die grenzen in zit. Wat bij Rechten staat, blijft bewaard en geldt weer zodra je de optie uitzet. Alleen hier in te stellen, niet vanuit het portaal. |
 
 ## Jouw slimme huis (menu in de zijbalk)
 

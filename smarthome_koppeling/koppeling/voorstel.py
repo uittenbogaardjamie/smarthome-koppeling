@@ -6,7 +6,8 @@ portaal kan daardoor niets doen wat deze module weigert, wat er ook in het beric
 
 Strenger dan bouw.py:
 - bestaande scripts/automatiseringen starten of aan/uit zetten die de add-on niet zelf maakte: geweigerd
-  (een bestaand script kan een slot openen); scènes alleen als alle apparaten erin veilig zijn;
+  (een bestaand script kan een slot openen); scènes alleen als alle apparaten erin veilig zijn. Uitzondering (0.4.33,
+  add-on-optie rechten_uit): een bestaand script gewoon starten mag als keur_bestaand_script de inhoud veilig vindt;
 - button/number/select en elk onbekend domein: geweigerd; input_*-helpers: midden (kunnen andere automatiseringen starten);
 - temperatuur alleen als vast getal binnen de lokale grenzen;
 - geen nieuwe links (://, www.) in automatiseringen, scènes, scripts of tegels, en geen nieuwe JavaScript in tegels;
@@ -181,6 +182,10 @@ class Context:
         # Eigen scripts van de bewoner die een beheerder in HA voor het Thuis-scherm toestond (rechten.json,
         # 0.4.18). Alleen thuis.py zet dit; voor voorstellen en dashboards blijft het leeg.
         self.thuis_scripts: frozenset = frozenset()
+        # Rechten voorlopig uit (0.4.33): een bestaand script starten mag als de inhoud veilig is (keur_bestaand_script).
+        self.rechten_uit = getattr(inst, "rechten_uit", False) is True
+        self.script_stapel: list[str] = []   # scripts die nu nagekeken worden (genest), zie keur_bestaand_script
+        self.script_configs: dict = {}       # entity_id -> config uit HA (of None), één keer per keuring gelezen
 
     def bestaat(self, eid: str) -> bool:
         return eid in self.huis.states or eid in self.nieuw
@@ -258,6 +263,58 @@ def _scene_veilig(ctx: Context, eid: str, risico: Risico, waar: str) -> None:
         risico.zet("hoog", f"{waar}: scène {eid} bevat {NOOIT_TEKST.get(d, d)}")
 
 
+MAX_SCRIPT_DIEPTE = 3  # een script dat een script start dat een script start; dieper = "hoog"
+
+
+def _script_config(ctx: Context, eid: str) -> dict | None:
+    """De config van een bestaand script uit HA (websocket script/config, werkt ook voor scripts uit YAML zolang HA ze
+    kent). None als HA hem niet geeft. Eén keer per keuring gelezen."""
+    if eid not in ctx.script_configs:
+        cfg = None
+        try:
+            (r,) = ctx.ha.ws([{"type": "script/config", "entity_id": eid}])
+            if isinstance(r, dict) and isinstance(r.get("config"), dict):
+                cfg = r["config"]
+        except HaFout:
+            cfg = None
+        ctx.script_configs[eid] = cfg
+    return ctx.script_configs[eid]
+
+
+def keur_bestaand_script(ctx: Context, eid: str, risico: Risico, waar: str) -> None:
+    """Rechten voorlopig uit (0.4.33): mag dit bestaande script (niet door de add-on gemaakt) gestart worden? De acties
+    gaan door dezelfde risicoregels als een voorstel (_acties); een script dat een ander script start, wordt ook
+    nagekeken, tot MAX_SCRIPT_DIEPTE diep. Dieper, onleesbaar (YAML die HA niet geeft, blauwdruk), een sjabloon als doel
+    of iets wat niet na te kijken is: "hoog". Zit er niets "hoog" in, dan "midden" (een bestaand script blijft iets wat
+    de bewoner zelf maakte)."""
+    naam = str(ctx.huis.attr(eid).get("friendly_name") or eid)[:60]
+    w = f"script '{naam}'"
+    sub = Risico()
+    if eid in ctx.script_stapel:
+        sub.zet("hoog", f"{w} start zichzelf (opnieuw)")
+    elif len(ctx.script_stapel) >= MAX_SCRIPT_DIEPTE:
+        sub.zet("hoog", f"{w} zit te diep in andere scripts (meer dan {MAX_SCRIPT_DIEPTE} scripts in elkaar)")
+    else:
+        cfg = _script_config(ctx, eid)
+        seq = cfg.get("sequence") if isinstance(cfg, dict) and "use_blueprint" not in cfg else None
+        if not seq or not isinstance(seq, (list, dict)):
+            sub.zet("hoog", f"{w} is niet te lezen (bijvoorbeeld uit YAML of een blauwdruk)")
+        else:
+            ctx.script_stapel.append(eid)
+            try:
+                _acties(seq, ctx, sub, w)
+            except (Ongeldig, Geweigerd) as e:
+                sub.zet("hoog", f"{str(e)[:200]} (niet na te kijken)")
+            finally:
+                ctx.script_stapel.pop()
+    if sub.niveau == "hoog":
+        kern = next(r for r in sub.redenen if r.startswith("hoog: "))[len("hoog: "):]
+        slot = "" if ctx.script_stapel else "; dat doen wij met de hand"  # alleen bij het buitenste script
+        risico.zet("hoog", f"{waar}: {kern}{slot}")
+    else:
+        risico.zet("midden", f"{waar}: het bestaande {w} starten (nagekeken, niets wat wij met de hand doen)")
+
+
 def _temperaturen(data: dict, ctx: Context, risico: Risico, waar: str) -> None:
     from .rechten import Rechten  # grenzen van de bewoner (ontwerp §14), binnen de buitengrenzen uit de opties
     r = Rechten(ctx.opslag, ctx.inst).stand()
@@ -277,7 +334,9 @@ def _dienst(dienst, a: dict, ctx: Context, risico: Risico, waar: str) -> None:
     data = a.get("data") or {}
     ids, breed = _doelen(a)
     if _sjabloon(a.get("target")) or any(_sjabloon(i) for i in ids):
-        risico.zet("hoog" if dom != "light" else "midden", f"{waar}: welk apparaat het is, wordt pas later berekend")
+        # In een bestaand script dat wij nakijken (rechten_uit) altijd "hoog": wat het doel wordt, weet niemand vooraf.
+        risico.zet("hoog" if dom != "light" or ctx.script_stapel else "midden",
+                   f"{waar}: welk apparaat het is, wordt pas later berekend")
     elif _sjabloon(data):
         risico.zet("midden", f"{waar}: waarden worden pas later berekend")
     if any(i == "all" for i in ids):
@@ -308,6 +367,15 @@ def _dienst(dienst, a: dict, ctx: Context, risico: Risico, waar: str) -> None:
                     if not ctx.bestaat(i):
                         raise Ongeldig(f"{waar}: script '{i}' bestaat niet")
                 risico.zet("midden", f"{waar}: een eigen script starten (toegestaan in Rechten)")
+            elif vreemd and ctx.rechten_uit:
+                # Rechten voorlopig uit (0.4.33): een bestaand script starten mag als wat erin staat veilig is.
+                for i in vreemd:
+                    if not ctx.bestaat(i):
+                        raise Ongeldig(f"{waar}: script '{i}' bestaat niet")
+                    if i in ctx.thuis_scripts:
+                        risico.zet("midden", f"{waar}: een eigen script starten (toegestaan in Rechten)")
+                    else:
+                        keur_bestaand_script(ctx, i, risico, waar)
             else:
                 risico.zet("hoog", f"{waar}: een bestaand(e) {dom} starten of aan/uit zetten die niet door het portaal gemaakt is")
         if naam == "reload":

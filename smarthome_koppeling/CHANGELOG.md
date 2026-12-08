@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.33
+
+- Nieuwe optie **rechten_uit** (tijdelijk, standaard uit). Aan: de rechten staan voorlopig uit. Iedereen in huis mag alles (behalve accounts op "geen toegang" en koppelingen zoals MQTT), en alle schakelaars bij Rechten tellen als aan. De vaste grenzen blijven: nooit sloten, alarm, camera's, garagedeur of poort, de verwarming uit. Een bestaand script dat je zelf maakte, mag dan ook vanuit een automatisering of een knop starten, als het kastje het script heeft nagekeken en er niets van die grenzen in zit (ook niet in een script dat het weer start). Wat bij Rechten staat, blijft bewaard en geldt weer zodra je de optie uitzet.
+
 ## 0.4.32
 
 - Nieuw op je dashboards: een **meldingenstrook** die alleen verschijnt als er iets is. Een raam of deur die al even openstaat, regen op komst, een batterij die bijna leeg is of een apparaat dat al een uur niet bereikbaar is. Tik op een melding en je ziet meteen welk apparaat het is. Het kastje controleert deze strook net als de andere tegels; de strook leest alleen en bedient niets.

@@ -16,6 +16,12 @@ Tablet: goedkeuren en terugdraaien altijd uit (ook als iemand ze probeert aan te
 rechten wijzigen, ook niet als het HA-account (verkeerd) beheerder is.
 Geen toegang: alles uit, altijd. Technische accounts (MQTT, Zigbee2MQTT, Node-RED, ...) staan standaard zo, ook als
 ze nog niet in rechten.json staan; een beheerder kan dat op het Rechten-scherm bewust anders zetten.
+
+Rechten voorlopig uit (0.4.33, besluit Jamie 8-12-2026): met de add-on-optie `rechten_uit` tellen alle huisrechten als
+aan en elke mens in huis als hoofd (alle rechten), behalve "geen toegang" en technische accounts. Dat is alleen de
+effectieve stand (huis_mag, voor_portaal); rechten.json zelf blijft zoals hij is en het Rechten-scherm bewerkt die
+bewaarde stand (stand, gebruiker, mag_wijzigen). Optie weer uit = meteen de oude stand. De vaste grenzen (sloten, alarm,
+camera's, garagedeur, verwarming uit, auto's) en de temperatuurgrenzen gelden altijd.
 """
 from __future__ import annotations
 
@@ -92,11 +98,20 @@ class Rechten:
         self.opslag = opslag
         self.inst = inst
         self.technisch: dict[str, str] = {}  # ha_id -> naam van technische accounts (uit HA, zie zet_technisch)
+        self.mensen: dict[str, str] = {}     # ha_id -> naam van de andere (actieve) HA-accounts, voor rechten_uit
+
+    @property
+    def uit(self) -> bool:
+        """Staan de rechten voorlopig uit (add-on-optie rechten_uit, 0.4.33)?"""
+        return getattr(self.inst, "rechten_uit", False) is True
 
     def zet_technisch(self, ha_gebruikers: list[dict]) -> None:
-        """Onthoud welke HA-accounts technisch zijn; die staan op 'geen toegang' zolang er niets voor ze is opgeslagen."""
-        self.technisch = {str(u["id"]).lower(): str(u.get("naam") or "")[:60] for u in ha_gebruikers or []
-                          if u.get("technisch") and HA_ID.match(str(u.get("id") or "").lower())}
+        """Onthoud welke HA-accounts technisch zijn; die staan op 'geen toegang' zolang er niets voor ze is opgeslagen.
+        De andere actieve accounts ook: met rechten_uit tellen die als hoofd, ook als ze nog niet in rechten.json staan."""
+        geldig = [u for u in ha_gebruikers or [] if HA_ID.match(str(u.get("id") or "").lower())]
+        self.technisch = {str(u["id"]).lower(): str(u.get("naam") or "")[:60] for u in geldig if u.get("technisch")}
+        self.mensen = {str(u["id"]).lower(): str(u.get("naam") or "")[:60] for u in geldig
+                       if not u.get("technisch") and u.get("actief", True)}
 
     # ---------------- lezen
     def ruw(self) -> dict | None:
@@ -129,7 +144,26 @@ class Rechten:
                 "gebruikers": gebr, "thuis_scripts": _thuis_scripts(r.get("thuis_scripts")),
                 "gewijzigd_door": r.get("gewijzigd_door"), "gewijzigd_op": r.get("gewijzigd_op")}
 
+    def effectief(self) -> dict:
+        """De stand die geldt. Zonder rechten_uit gelijk aan stand(). Met rechten_uit: alle huisrechten aan en elke mens
+        (bekend uit HA of uit rechten.json) hoofd; 'geen toegang' en technische accounts blijven zoals ze staan (dicht).
+        rechten.json zelf verandert niet."""
+        s = self.stand()
+        if not self.uit:
+            return s
+        gebr = {hid: {"naam": naam, "soort": "hoofd", "rechten": dict(STANDAARD["hoofd"])}
+                for hid, naam in self.mensen.items() if hid not in self.technisch}
+        for hid, g in s["gebruikers"].items():
+            if g["soort"] == "geen" or hid in self.technisch or is_technisch(g["naam"]):
+                gebr[hid] = g
+            else:
+                gebr[hid] = {"naam": g["naam"] or self.mensen.get(hid, ""), "soort": "hoofd",
+                             "rechten": dict(STANDAARD["hoofd"])}
+        return {**s, "huis": dict.fromkeys(HUIS_SOORTEN, True), "gebruikers": gebr}
+
     def huis_mag(self, soort: str) -> bool:
+        if self.uit:  # rechten voorlopig uit: elk huisrecht aan (de vaste grenzen gelden los hiervan)
+            return soort in HUIS_SOORTEN
         return bool(self.stand()["huis"].get(soort))
 
     def thuis_scripts(self) -> frozenset:
@@ -143,10 +177,11 @@ class Rechten:
 
     def voor_portaal(self) -> dict:
         """Wat het portaal krijgt (in hallo, status en het bericht 'rechten'). Geen geheimen. thuis_scripts niet: het
-        portaal ziet in thuis_stand welke tegels het kastje aanvaardt, meer heeft het niet nodig."""
-        s = self.stand()
-        return {k: s[k] for k in ("huis", "temp_min", "temp_max", "buiten_min", "buiten_max", "gebruikers",
-                                  "gewijzigd_op")}
+        portaal ziet in thuis_stand welke tegels het kastje aanvaardt, meer heeft het niet nodig.
+        Met rechten_uit de effectieve stand (alles aan), zodat het portaal vanzelf meegaat; rechten_uit zegt dat erbij."""
+        s = self.effectief()
+        return {**{k: s[k] for k in ("huis", "temp_min", "temp_max", "buiten_min", "buiten_max", "gebruikers",
+                                     "gewijzigd_op")}, "rechten_uit": self.uit}
 
     # ---------------- wie mag wijzigen
     def mag_wijzigen(self, ha_id: str | None, is_beheerder: bool) -> tuple[bool, str]:

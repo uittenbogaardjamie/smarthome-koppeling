@@ -48,6 +48,7 @@ function toon(d) {
   const mag = d.mag_wijzigen;
   const s = d.stand;
   $("#offline").hidden = document.body.dataset.offline !== "1" && d.verbonden !== false;
+  $("#rechten-uit").hidden = d.rechten_uit !== true;  // 0.4.33: tijdelijke add-on-optie, de stand hieronder is voor later
   $("#status").textContent = mag
     ? `Je bent ingelogd als ${d.ik.naam || "beheerder"} (beheerder): je kunt de rechten wijzigen.`
     : (d.reden || "Je kunt de rechten bekijken, maar niet wijzigen.");

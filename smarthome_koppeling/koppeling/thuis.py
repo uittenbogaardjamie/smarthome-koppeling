@@ -28,6 +28,11 @@ Auto (0.4.26, voertuig.py): een tegel die een gekoppelde auto bedient, wordt gew
 (switch, climate) komen erdoor, en dan alleen met het huisrecht "Auto bedienen". Een stand van de auto tonen mag altijd.
 De tik kijkt het zelf opnieuw na (ook een tegel van vóór deze regel), en herkeur rekent met het recht van nu.
 
+Rechten voorlopig uit (0.4.33, add-on-optie rechten_uit): een knop mag ook een bestaand script starten dat niemand in
+Rechten toestond, als wat erin staat veilig is (voorstel.keur_bestaand_script). De tik kijkt het script dan opnieuw na,
+want het kan sinds het keuren in HA veranderd zijn. Gaat de optie aan of uit, dan keurt het kastje de lijst opnieuw
+(bij_regels, zoals bij nieuwe regels).
+
 Wat een gehackt portaal hiermee kan: alleen aanvaarde tegels laten doen wat ze doen. Een nieuwe lijst gaat door dezelfde
 keuring, vraagt het recht bouwen, en niets boven max_risico (en nooit "hoog") komt erdoor. Een eigen script starten kan
 alleen als een beheerder dat in huis toestond; zetten kan het portaal dat niet.
@@ -103,6 +108,11 @@ def _bedien_vast(inst: Instellingen, opslag: Opslag, huis: Huis, dom: str, diens
 
 
 # ---------------------------------------------------------------- keuren
+def _rechten_uit(inst) -> bool:
+    """Staan de rechten voorlopig uit (add-on-optie, 0.4.33)? Wordt in thuis.json bewaard: anders = opnieuw keuren."""
+    return getattr(inst, "rechten_uit", False) is True
+
+
 class _AlleScripts:
     """Voor de proefkeuring: doet alsof elk script toegestaan is."""
     def __contains__(self, x) -> bool:
@@ -226,7 +236,8 @@ def indeling(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
             aanvaard, geweigerd = _keur_lijst(voorstel.Context(ha, inst, opslag), tegels)
             # tegels: de hele lijst zoals ontvangen, zodat herkeur() na een rechtenwijziging opnieuw kan keuren.
             opslag.bewaar_thuis({"vingerafdruk": vinger, "tegels": tegels, "aanvaard": aanvaard,
-                                 "geweigerd": geweigerd, "tijd": time.time(), "regels": tegelacties.REGELS})
+                                 "geweigerd": geweigerd, "tijd": time.time(), "regels": tegelacties.REGELS,
+                                 "rechten_uit": _rechten_uit(inst)})
             opslag.journaal("thuis_indeling", "thuis", oud_kort,
                             {"vingerafdruk": vinger, "aanvaard": len(aanvaard), "geweigerd": len(geweigerd)}, True)
             uit = {"vingerafdruk": vinger, "aanvaard": len(aanvaard), "geweigerd": geweigerd}
@@ -267,9 +278,9 @@ def herkeur(ha: Ha, inst: Instellingen, opslag: Opslag, waarom: str = "na een wi
         aanvaard, geweigerd = _keur_lijst(voorstel.Context(ha, inst, opslag), t["tegels"])
         oud_g = t.get("geweigerd") or []
         anders = aanvaard != t["aanvaard"] or geweigerd != oud_g
-        if anders or t.get("regels") != tegelacties.REGELS:
+        if anders or t.get("regels") != tegelacties.REGELS or bool(t.get("rechten_uit")) != _rechten_uit(inst):
             opslag.bewaar_thuis({**t, "aanvaard": aanvaard, "geweigerd": geweigerd, "tijd": time.time(),
-                                 "regels": tegelacties.REGELS})
+                                 "regels": tegelacties.REGELS, "rechten_uit": _rechten_uit(inst)})
         if anders:
             opslag.journaal("thuis_herkeur", "thuis", {"aanvaard": len(t["aanvaard"]), "geweigerd": len(oud_g)},
                             {"aanvaard": len(aanvaard), "geweigerd": len(geweigerd)}, True, wie="kastje")
@@ -284,17 +295,22 @@ def bij_regels(ha: Ha, inst: Instellingen, opslag: Opslag) -> dict | None:
     tegel kan er sinds die versie meer aanroepen bij hebben gekregen (een platte thermostaattegel nu ook de temperatuur),
     en die moeten door de keuring vóór ze werken. Bij de start van de add-on en vóór elke tik; daarna kost het niets.
     Geeft de bewaarde lijst (zoals nu) terug. HaFout gaat door: zonder HA geen nieuwe keuring en dus ook geen tik."""
+    def gelijk(t) -> bool:  # gekeurd met de regels van nu en dezelfde stand van rechten_uit (0.4.33)
+        return t.get("regels") == tegelacties.REGELS and bool(t.get("rechten_uit")) == _rechten_uit(inst)
+
     t = opslag.thuis()
-    if not t or t.get("regels") == tegelacties.REGELS:
+    if not t or gelijk(t):
         return t
     if isinstance(t.get("tegels"), list) and t["tegels"]:
-        herkeur(ha, inst, opslag, waarom="na een update van de add-on")
+        herkeur(ha, inst, opslag, waarom="na een update van de add-on" if t.get("regels") != tegelacties.REGELS
+                else "na het aan- of uitzetten van rechten_uit")
     else:  # oud thuis.json zonder de hele lijst (0.4.16/0.4.17): alleen de al aanvaarde tegels opnieuw keuren
         with SCHRIJF_SLOT:
             t = opslag.thuis()
-            if t and t.get("regels") != tegelacties.REGELS:
+            if t and not gelijk(t):
                 aanvaard, _ = _keur_lijst(voorstel.Context(ha, inst, opslag), t["aanvaard"])
-                opslag.bewaar_thuis({**t, "aanvaard": aanvaard, "tijd": time.time(), "regels": tegelacties.REGELS})
+                opslag.bewaar_thuis({**t, "aanvaard": aanvaard, "tijd": time.time(), "regels": tegelacties.REGELS,
+                                     "rechten_uit": _rechten_uit(inst)})
     return opslag.thuis()
 
 
@@ -342,6 +358,20 @@ def _apparaten(sd: dict) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
+def _scripts_nu_veilig(ha: Ha, inst: Instellingen, opslag: Opslag, scripts: list[str]) -> None:
+    """Rechten voorlopig uit (0.4.33): wat nu in deze bestaande scripts staat opnieuw nakijken, met dezelfde regels als
+    bij het keuren (het script kan sinds het keuren in HA veranderd zijn). Geweigerd als het niet (meer) veilig is."""
+    ctx = voorstel.Context(ha, inst, opslag)
+    risico = voorstel.Risico()
+    for i in scripts:
+        if not ctx.bestaat(i):
+            raise Ongeldig(f"{i} bestaat niet")
+        voorstel.keur_bestaand_script(ctx, i, risico, "deze knop")
+    if risico.niveau == "hoog" or voorstel.ORDE[risico.niveau] > voorstel.ORDE[inst.max_risico]:
+        raise Geweigerd(next((r.split(": ", 1)[1] for r in risico.redenen if r.startswith(risico.niveau)),
+                             "dit script mag niet via een knop")[:300])
+
+
 def tegel(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     eis_schrijven(inst)
     if set(data) - {"domain", "service", "service_data"}:
@@ -359,7 +389,10 @@ def tegel(ha: Ha, inst: Instellingen, opslag: Opslag, data: dict) -> dict:
     scripts = voorstel.script_doelen(dom, dienst, sd)
     if scripts:  # tweede grens, los van de bewaarde keuring: intrekken in Rechten werkt meteen (alleen bestanden lezen)
         gemaakt, mag = opslag.gemaakt(), Rechten(opslag, inst).thuis_scripts()
-        if not all(voorstel.eigen_script(gemaakt, i) or i in mag for i in scripts):
+        vreemd = [i for i in scripts if not (voorstel.eigen_script(gemaakt, i) or i in mag)]
+        if vreemd and _rechten_uit(inst):
+            _scripts_nu_veilig(ha, inst, opslag, vreemd)
+        elif vreemd:
             raise Geweigerd("dit script is niet (meer) toegestaan; een beheerder kan dat aanzetten in Home Assistant "
                             "(Jouw slimme huis → Rechten)")
 

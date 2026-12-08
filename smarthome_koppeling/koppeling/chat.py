@@ -347,7 +347,8 @@ class ChatServer:
         scripts = await asyncio.to_thread(self._thuis_scripts) if mag else []
         return {"ok": True, "stand": stand, "ik": {"id": hid, "naam": naam, "beheerder": beh, "soort": ik_soort},
                 "mag_wijzigen": mag, "reden": reden, "ha_gebruikers": gebruikers, "waarschuwing": waarschuwing,
-                "thuis_scripts": scripts, "verbonden": self.k.ws_nu is not None}
+                "thuis_scripts": scripts, "verbonden": self.k.ws_nu is not None,
+                "rechten_uit": self.k.rechten.uit}  # 0.4.33: optie rechten_uit, het scherm zegt het bovenaan
 
     def _thuis_scripts(self) -> list[dict]:
         """Eigen scripts voor het Thuis-scherm (0.4.18): wat een geweigerde tegel nodig heeft en wat al toegestaan is,

@@ -41,6 +41,7 @@ WS_ALLE = frozenset({
     "get_states", "get_config", "get_services", "validate_config", "search/related",
     "config/area_registry/list", "config/device_registry/list", "config/entity_registry/list",
     "lovelace/config", "lovelace/dashboards/list", "automation/config", "config/auth/list",
+    "script/config",  # alleen lezen: een bestaand script nakijken als de rechten voorlopig uit staan (0.4.33)
     # schrijven (alleen via grens.py / voorstel.py)
     "config/area_registry/create", "config/area_registry/delete",
     "config/device_registry/update", "config/entity_registry/update",
