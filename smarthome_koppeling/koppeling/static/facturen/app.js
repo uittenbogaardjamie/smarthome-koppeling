@@ -24,6 +24,7 @@ const VIA_PORTAAL = !location.pathname.includes('lokaal/facturen/');
 const $ = (id) => document.getElementById(id);
 const staat = {
   status: null,
+  weggezet: [],           // dagboekregels die je van de nieuwe factuur haalde (0.4.49)
   inst: null,
   klanten: [],
   klantBewerk: null,      // id of 'nieuw'
@@ -274,11 +275,24 @@ function regelErbij(waarden) {
     t.querySelector('.r-aantal').value = waarden.aantal || '1';
     t.querySelector('.r-prijs').value = waarden.prijs || '';
     if (waarden.tarief !== null && waarden.tarief !== undefined) t.querySelector('.r-tarief').value = String(waarden.tarief);
+    if (waarden.korting) t.querySelector('.r-korting').value = waarden.korting;
+    if (waarden.dagboek_ids && waarden.dagboek_ids.length) t.dataset.dagboek = JSON.stringify(waarden.dagboek_ids);
   }
   t.querySelector('.r-weg').addEventListener('click', () => {
+    // Een regel uit het dagboek gaat naar "Nu niet op deze factuur" (0.4.49): hij blijft open in het dagboek
+    // en je kunt hem terugzetten.
+    const ids = rijDagboek(t);
+    if (ids.length && staat.dagboek) {
+      staat.weggezet.push({ omschrijving: t.querySelector('.r-omschrijving').value, aantal: t.querySelector('.r-aantal').value,
+        prijs: t.querySelector('.r-prijs').value, tarief: t.querySelector('.r-tarief').value,
+        korting: t.querySelector('.r-korting').value, dagboek_ids: ids });
+    }
     if ($('n-regels').children.length > 1) t.remove();
-    else for (const i of t.querySelectorAll('input')) i.value = i.classList.contains('r-aantal') ? '1' : '';
-    if (staat.dagboek) { staat.dagboekWeg = true; dagboekWegUitleg(); }
+    else {
+      for (const i of t.querySelectorAll('input')) i.value = i.classList.contains('r-aantal') ? '1' : '';
+      delete t.dataset.dagboek;
+    }
+    toonWeggezet();
     herbereken();
   });
   // Volgorde: de regels staan op de factuur zoals op het scherm
@@ -403,6 +417,7 @@ function regelsNaarScherm(regels) {
         * prijsCenten(vorige.querySelector('.r-prijs').value));
       if (-bedrag <= brutoVorige) {
         vorige.querySelector('.r-korting').value = euroTekst(-bedrag).slice(2);
+        if (w.dagboek_ids) vorige.dataset.dagboek = JSON.stringify(rijDagboek(vorige).concat(w.dagboek_ids));
         continue;
       }
     }
@@ -470,15 +485,19 @@ function factuurVerzoek() {
     regels: regelsUitScherm().filter((r) => r.omschrijving.trim() || r.prijs.trim()),
     ook_naar_klant: $('n-klantmail').checked && !$('n-klantmail').disabled,
   };
-  if (staat.dagboek && String(staat.dagboek.klant_id) === k) v.dagboek = staat.dagboek.ids;
+  // alleen de dagregels die nog op de factuur staan worden gefactureerd (0.4.49)
+  if (staat.dagboek && String(staat.dagboek.klant_id) === k) {
+    v.dagboek = [...$('n-regels').children].flatMap(rijDagboek);
+    if (!v.dagboek.length) delete v.dagboek;
+  }
   return v;
 }
 
 // Factuur uit het dagboek: de dagen staan als regels klaar; na "Maak factuur" staan die dagen op deze factuur.
 function toonDagboekBand() {
   const d = staat.dagboek;
-  staat.dagboekWeg = false;
-  dagboekWegUitleg();
+  staat.weggezet = [];
+  toonWeggezet();
   $('n-uit-dagboek').hidden = !d;
   if (!d) return;
   const n = d.ids.length;
@@ -486,30 +505,48 @@ function toonDagboekBand() {
     datumTekst(d.van) + (d.van === d.tot ? '' : ' t/m ' + datumTekst(d.tot)) + '). Je kunt de regels nog aanpassen. ';
 }
 
-// Weg op een regel uit het dagboek (0.4.48): die gaat alleen van de factuur af, het dagboek blijft zoals het is.
-// Zeg dat erbij; zijn alle regels weg, dan kun je ze hier ook uit het dagboek halen.
-function dagboekWegUitleg() {
-  const doos = $('n-dagboek-weg');
+function rijDagboek(rij) {
+  try { return JSON.parse(rij.dataset.dagboek || '[]'); } catch (e) { return []; }
+}
+
+// Dagboekregels die je van deze factuur haalde (0.4.49): onder de regels, met Terug en Uit dagboek.
+function toonWeggezet() {
+  const doos = $('n-weggezet');
   leeg(doos);
-  const d = staat.dagboek;
-  doos.hidden = !(d && staat.dagboekWeg);
+  doos.hidden = !(staat.dagboek && staat.weggezet.length);
   if (doos.hidden) return;
-  const alles = regelsUitScherm().every((r) => !r.omschrijving.trim() && !r.prijs.trim());
-  const n = d.ids.length;
-  doos.appendChild(el('span', null, alles
-    ? 'Alle regels zijn van de factuur af. In je dagboek staan ze nog als niet gefactureerd. '
-    : 'Weg haalt een regel alleen van deze factuur. In je dagboek blijft hij staan. '));
-  if (alles) {
-    doos.appendChild(zekerKnop('Ook uit het dagboek halen (' + n + (n === 1 ? ' regel)' : ' regels)'), async () => {
+  doos.appendChild(el('h3', null, 'Nu niet op deze factuur'));
+  doos.appendChild(el('p', 'klein', 'Deze blijven in je dagboek staan als nog niet gefactureerd. Je kunt ze later factureren of hier terugzetten.'));
+  const ul = el('ul', 'weggezet-lijst');
+  staat.weggezet.forEach((w, i) => {
+    const li = el('li', 'dag');
+    const bedrag = Math.round(Number(String(w.aantal || '1').replace(/\./g, '').replace(',', '.')) * centenMetTeken(w.prijs));
+    li.appendChild(el('span', 'dag-tekst', w.omschrijving + (w.korting ? ' (korting ' + w.korting + ')' : '')));
+    li.appendChild(el('span', 'dag-bedrag', Number.isFinite(bedrag) ? euroTekst(bedrag) : ''));
+    const terug = el('button', 'knop zacht klein-knop', 'Terug');
+    terug.type = 'button';
+    terug.addEventListener('click', () => {
+      staat.weggezet.splice(i, 1);
+      const rijen = [...$('n-regels').children];
+      const leegRij = rijen.length === 1 && !rijen[0].querySelector('.r-omschrijving').value.trim()
+        && !rijen[0].querySelector('.r-prijs').value.trim();
+      if (leegRij) rijen[0].remove();
+      regelErbij(w);
+      toonWeggezet();
+      herbereken();
+    });
+    li.appendChild(terug);
+    li.appendChild(zekerKnop('Uit dagboek', async () => {
       try {
-        for (const id of d.ids) await api('DELETE', 'api/dagboek/' + id);
-        staat.dagboekVolgen = false;
-        staat.dagboek = null;
-        toonDagboekBand();
+        for (const id of w.dagboek_ids) await api('DELETE', 'api/dagboek/' + id);
+        staat.weggezet.splice(staat.weggezet.indexOf(w), 1);
+        toonWeggezet();
         meld('Uit je dagboek gehaald.');
       } catch (e) { meld(e.message, 'fout'); }
     }));
-  }
+    ul.appendChild(li);
+  });
+  doos.appendChild(ul);
 }
 
 // Andere klant gekozen terwijl de regels uit het dagboek komen (0.4.41): de regels van de vorige klant gaan eruit

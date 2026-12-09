@@ -208,7 +208,8 @@ KLANT_IN = (("naam", _tekst(min_lengte=1), VERPLICHT), ("adres", _tekst(), ""), 
             ("plaats", _tekst(), ""), ("email", _tekst(email=True), ""), ("btw_id", _tekst(30), ""),
             ("verborgen", _janee, False))
 REGEL_IN = (("omschrijving", _tekst(), ""), ("aantal", _tekst(30, kaal=True), ""),
-            ("prijs", _tekst(30, kaal=True), ""), ("tarief", _keuze(21, 9, 0, of_niets=True), None))
+            ("prijs", _tekst(30, kaal=True), ""), ("tarief", _keuze(21, 9, 0, of_niets=True), None),
+            ("dagboek_ids", _ids(), None))  # uit het voorstel (0.4.49); mag mee, wordt niet gebruikt
 BEREKEN_IN = (("regels", _lijst(REGEL_IN, 0, 50), []),)
 FACTUUR_IN = (("klant_id", _geheel(), VERPLICHT), ("datum", _datum, VERPLICHT),
               ("regels", _lijst(REGEL_IN, 1, 50), VERPLICHT), ("ook_naar_klant", _janee, False),
@@ -460,9 +461,11 @@ def _voorstel_regels(rijen: list[dict]) -> list[dict]:
     """Open dagregels -> regels voor een nieuwe factuur. Eén regel per dag ('ma 30 nov: Blokjes plaatsen (Project X)');
     zijn het er meer dan 50, dan één regel per soort werk, project en prijs ('Blokjes plaatsen, Project X (30 nov t/m
     4 dec)')."""
-    def regel(oms, aantal, prijs, tarief):
+    def regel(oms, aantal, prijs, tarief, ids):
+        # dagboek_ids (0.4.49): welke dagregels in deze regel zitten; haal je de regel van de factuur, dan blijven
+        # alleen die dagregels open in het dagboek
         return {"omschrijving": oms[:200], "aantal": geld.aantal_tekst(aantal), "prijs": geld.bedrag_kaal(prijs),
-                "tarief": tarief}
+                "tarief": tarief, "dagboek_ids": ids}
 
     def erbij(r):
         # vaste volgorde op de factuur (Jamie 9-12): aannemer, project, extra informatie
@@ -470,15 +473,16 @@ def _voorstel_regels(rijen: list[dict]) -> list[dict]:
         return f" ({extra})" if extra else ""
     if len(rijen) <= 50:
         return [regel(f"{_dagen_kort(r['datum'], r.get('tot'))}: {r['omschrijving']}{_per_erbij(r)}{erbij(r)}",
-                      r["aantal"], r["prijs"], r["tarief"])
+                      r["aantal"], r["prijs"], r["tarief"], [r["id"]])
                 for r in rijen]
     groepen: dict[tuple, dict] = {}
     for r in rijen:
         oms = ", ".join(x for x in (r["omschrijving"] + _per_erbij(r), r.get("project_aannemer") or "",
                                     r.get("project_naam") or "") if x)
         g = groepen.setdefault((oms, r["prijs"], r["tarief"]),
-                               {"aantal": 0, "van": r["datum"], "tot": r["datum"]})
+                               {"aantal": 0, "van": r["datum"], "tot": r["datum"], "ids": []})
         g["aantal"] += r["aantal"]
+        g["ids"].append(r["id"])
         g["van"], g["tot"] = min(g["van"], r["datum"]), max(g["tot"], r.get("tot") or r["datum"])
     if len(groepen) > 50:
         raise Fout("Er staan te veel verschillende soorten werk open voor één factuur (hooguit 50).")
@@ -486,7 +490,7 @@ def _voorstel_regels(rijen: list[dict]) -> list[dict]:
     def periode(van, tot):
         a, b = date.fromisoformat(van), date.fromisoformat(tot)
         return f"{a.day} {MAANDEN_KORT[a.month - 1]}" + ("" if a == b else f" t/m {b.day} {MAANDEN_KORT[b.month - 1]}")
-    return [regel(f"{oms} ({periode(g['van'], g['tot'])})", g["aantal"], prijs, tarief)
+    return [regel(f"{oms} ({periode(g['van'], g['tot'])})", g["aantal"], prijs, tarief, g["ids"])
             for (oms, prijs, tarief), g in groepen.items()]
 
 

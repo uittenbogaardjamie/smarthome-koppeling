@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.49
+
+- **Facturen, Nu niet op deze factuur:** haal je op een nieuwe factuur een regel uit het dagboek weg, dan zie je hem onder de regels bij **Nu niet op deze factuur**. Met **Terug** zet je hem weer op de factuur, met **Uit dagboek** haal je hem helemaal weg. Bij **Maak factuur** worden alleen de regels die op de factuur staan als gefactureerd afgevinkt. De weggehaalde regels blijven open in je dagboek. Eerder werden die ook afgevinkt.
+
 ## 0.4.48
 
 - **Facturen, regels uit het dagboek weghalen:** haal je op een nieuwe factuur een regel uit het dagboek weg, dan staat er nu bij dat die alleen van de factuur af gaat en in je dagboek blijft staan. Haal je alle regels weg, dan kun je ze daar met **Ook uit het dagboek halen** in één keer uit je dagboek halen. Je drukt dan twee keer, voor de zekerheid.
