@@ -65,7 +65,10 @@
         <label class="veld"><span>Wat erbij (mag leeg)</span><input id="d-notitie" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: zolder"></label>
       </div>
       <!-- project (0.4.37): eerst kiezen, ook "Geen project" is een keuze; zonder keuze geen Opschrijven -->
-      <label class="veld" id="d-project-veld"><span>Project</span><select id="d-project"></select></label>
+      <div class="d-rij">
+        <label class="veld" id="d-project-veld"><span>Project</span><select id="d-project"></select></label>
+        <label class="veld" id="d-particulier-veld" hidden><span>Naam of adres (mag leeg)</span><input id="d-particulier" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Fam. Jansen, Dorpsweg 12, Spijkenisse"></label>
+      </div>
       <div class="d-rij" id="d-project-nieuw-rij" hidden>
         <label class="veld" id="d-project-nieuw-veld"><span>Naam van het nieuwe project</span><input id="d-project-nieuw" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dorpsweg 12"></label>
         <label class="veld" id="d-project-aannemer-veld"><span>Aannemer (mag leeg)</span><input id="d-project-aannemer" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dura"></label>

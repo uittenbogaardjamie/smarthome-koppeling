@@ -695,7 +695,9 @@ function projectGekozen(focus) {
   const nieuw = ps.value === 'nieuw';
   ps.classList.toggle('nog-kiezen', ps.value === '');
   $('d-project-nieuw-rij').hidden = !nieuw;
+  $('d-particulier-veld').hidden = ps.value !== PARTICULIER;  // naam of adres bij een particulier (0.4.39)
   if (nieuw && focus) $('d-project-nieuw').focus();
+  if (ps.value === PARTICULIER && focus) $('d-particulier').focus();
 }
 
 function wijsProjectAan() {
@@ -838,6 +840,10 @@ async function dagBewaren() {
   if (!klant) { meld('Kies voor wie.', 'fout'); return; }
   let project = $('d-project').value;
   if (!project) { meld('Kies een project (of Geen project).', 'fout'); wijsProjectAan(); return; }
+  // bij Particulier komt naam of adres vooraan in "wat erbij" (op de factuur: Particulier, naam/adres, wat erbij)
+  const notitie = [project === PARTICULIER ? $('d-particulier').value.trim() : '', $('d-notitie').value.trim()]
+    .filter(Boolean).join(', ');
+  if (notitie.length > 100) { meld('Naam/adres en "wat erbij" samen zijn te lang (hooguit 100 tekens).', 'fout'); return; }
   const nieuweNaam = $('d-project-nieuw').value.trim();
   if (project === 'nieuw' && !nieuweNaam) { meld('Vul de naam van het nieuwe project in.', 'fout'); $('d-project-nieuw').focus(); return; }
   staat.bezig = true;
@@ -861,7 +867,7 @@ async function dagBewaren() {
     }
     const r = await api('POST', 'api/dagboek', {
       datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: vrij ? null : staat.soortKeus,
-      aantal: $('d-aantal').value, notitie: $('d-notitie').value, project_id: project !== GEEN_PROJECT ? Number(project) : null,
+      aantal: $('d-aantal').value, notitie, project_id: project !== GEEN_PROJECT ? Number(project) : null,
       ...(vrij ? { omschrijving: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value,
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value) } : {}),
     });
@@ -870,6 +876,7 @@ async function dagBewaren() {
       (r.project_tekst ? ' op ' + r.project_tekst : '') + '.');
     $('d-aantal').value = '1';
     $('d-notitie').value = '';
+    $('d-particulier').value = '';
     $('d-vrij-naam').value = '';
     $('d-vrij-prijs').value = '';
     $('d-vrij-tarief').value = '';

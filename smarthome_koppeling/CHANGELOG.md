@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.39
+
+- **Facturen, dagboek:** kies je bij Project **Particulier**, dan verschijnt ernaast het veld **Naam of adres** (mag leeg), bijvoorbeeld "Fam. Jansen, Dorpsweg 12, Spijkenisse". Op de factuur: "(Particulier, Fam. Jansen, Dorpsweg 12, Spijkenisse)".
+
 ## 0.4.38
 
 - **Facturen, dagboek:** in de projectlijst staan nu drie vaste keuzes bovenaan: **Geen project**, **+ Nieuw project** en **Particulier**. Kies je Particulier, dan komt "(Particulier)" achter de regel op de factuur. Daarvoor maakt het kastje per klant vanzelf een project "Particulier" aan.
