@@ -650,10 +650,9 @@ async function naarControle() {
     doos.appendChild(el('p', 'klein', c.dagboek_aantal + (c.dagboek_aantal === 1 ? ' regel' : ' regels') +
       ' uit je dagboek komen op deze factuur en staan daarna niet meer open.'));
   }
-  // 0.4.44: voorbeeld van de pdf, met CONCEPT erover. Een gewone link, zodat hij op de iPad net zo opent als Pdf bekijken.
-  const concept = $('c-concept');
-  if (c.concept) concept.href = `pdf/concept/${encodeURIComponent(c.concept)}`;
-  concept.hidden = !c.concept;
+  // 0.4.44: voorbeeld van de factuur, met CONCEPT erover; 0.4.50: in de pagina zelf (kijker), ook op de iPad.
+  staat.concept = c.concept || null;
+  $('c-concept').hidden = !c.concept;
   if (!staat.aanvraag) staat.aanvraag = nieuweAanvraag();
   stapNieuw('controle');
 }
@@ -683,12 +682,64 @@ async function maakFactuur() {
 
 function pdfAdres(f) { return `pdf/${f.id}`; }
 
+// ---------- kijker (0.4.50) ----------
+// In de HA-app (iPad, ook via Nabu Casa) opent een nieuw venster buiten de sessie: daar alleen Delen, geen link.
+const IN_HA_APP = /Home ?Assistant\//i.test(navigator.userAgent);
+
+async function bekijk({ titel, beeld, pdf, naam }) {
+  const k = $('kijker');
+  const paginas = $('kijker-paginas');
+  leeg(paginas);
+  paginas.appendChild(el('p', 'laden', 'Even laden…'));
+  $('kijker-titel').textContent = titel;
+  const link = $('kijker-pdf');
+  link.href = pdf;
+  link.hidden = IN_HA_APP;
+  $('kijker-deel').hidden = !kanDelen();
+  $('kijker-deel').onclick = () => deelPdf(pdf, naam, titel);
+  k.hidden = false;
+  document.body.classList.add('kijker-open');
+  $('kijker-sluit').focus();
+  let uit;
+  try {
+    uit = await api('GET', beeld);
+  } catch (e) {
+    leeg(paginas);
+    paginas.appendChild(el('p', 'laden', e.message));
+    return;
+  }
+  leeg(paginas);
+  (uit.paginas || []).forEach((svg, i, alle) => {
+    const img = el('img');
+    img.alt = alle.length > 1 ? `${titel}, pagina ${i + 1} van ${alle.length}` : titel;
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    paginas.appendChild(img);
+  });
+}
+
+function sluitKijker() {
+  $('kijker').hidden = true;
+  document.body.classList.remove('kijker-open');
+  leeg($('kijker-paginas'));
+}
+
+function bekijkFactuur(f) {
+  const titel = (f.credit_bij ? 'Creditfactuur ' : 'Factuur ') + f.nummer;
+  return bekijk({ titel, beeld: `api/facturen/${f.id}/beeld`, pdf: pdfAdres(f), naam: f.nummer + '.pdf' });
+}
+
+function bekijkConcept() {
+  if (!staat.concept) return;
+  const s = encodeURIComponent(staat.concept);
+  return bekijk({ titel: 'Voorbeeld (concept)', beeld: `api/concept/${s}/beeld`, pdf: `pdf/concept/${s}`,
+    naam: 'concept-factuur.pdf' });
+}
+
 function toonKlaar(f, mailUit) {
   staat.laatste = f;
   $('k-titel').textContent = (f.credit_bij ? 'Creditfactuur ' : 'Factuur ') + f.nummer + ' is gemaakt.';
   $('k-mail').textContent = mailUit.melding;
   $('k-mail').className = mailUit.gelukt ? 'goed' : 'waarschuwing';
-  $('k-pdf').href = pdfAdres(f);
   $('k-mail-opnieuw').hidden = mailUit.gelukt;
   $('k-deel').hidden = !kanDelen();
   stapNieuw('klaar');
@@ -701,16 +752,19 @@ function kanDelen() {
   } catch (e) { return false; }
 }
 
-async function deel(f) {
+async function deel(f) { return deelPdf(pdfAdres(f), f.nummer + '.pdf', 'Factuur ' + f.nummer); }
+
+async function deelPdf(adres, naam, titel) {
   try {
-    const antwoord = await fetch(pdfAdres(f));
+    const antwoord = await fetch(adres);
     if (!antwoord.ok) throw new Error();
     const blob = await antwoord.blob();
-    const bestand = new File([blob], f.nummer + '.pdf', { type: 'application/pdf' });
-    await navigator.share({ files: [bestand], title: 'Factuur ' + f.nummer });
+    const bestand = new File([blob], naam, { type: 'application/pdf' });
+    await navigator.share({ files: [bestand], title: titel });
   } catch (e) {
     if (e && e.name === 'AbortError') return;
-    window.open(pdfAdres(f), '_blank', 'noopener');
+    if (IN_HA_APP) meld('Delen lukte niet. Probeer het nog eens.', 'fout');
+    else window.open(adres, '_blank', 'noopener');
   }
 }
 
@@ -1514,10 +1568,9 @@ function factuurItem(f) {
   betaald.appendChild(el('span', null, 'Betaald'));
   onder.appendChild(betaald);
 
-  const pdf = el('a', 'knop zacht', 'Pdf');
-  pdf.href = pdfAdres(f);
-  pdf.target = '_blank';
-  pdf.rel = 'noopener';
+  const pdf = el('button', 'knop zacht', 'Pdf');
+  pdf.type = 'button';
+  pdf.addEventListener('click', () => bekijkFactuur(f));
   onder.appendChild(pdf);
   if (kanDelen()) {
     const d = el('button', 'knop zacht', 'Delen');
@@ -1849,6 +1902,10 @@ function koppel() {
   $('c-maak').addEventListener('click', maakFactuur);
   $('k-nog-een').addEventListener('click', startNieuw);
   $('k-deel').addEventListener('click', () => staat.laatste && deel(staat.laatste));
+  $('k-pdf').addEventListener('click', () => staat.laatste && bekijkFactuur(staat.laatste));
+  $('c-concept').addEventListener('click', bekijkConcept);
+  $('kijker-sluit').addEventListener('click', sluitKijker);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('kijker').hidden) sluitKijker(); });
   $('k-mail-opnieuw').addEventListener('click', async () => {
     if (!staat.laatste) return;
     const uit = await mailOpnieuw(staat.laatste);

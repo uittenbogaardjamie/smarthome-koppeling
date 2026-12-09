@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.50
+
+- **Facturen, reparatie:** op de iPad in de Home Assistant-app (ook via Nabu Casa) gaven **Preview PDF** en **Pdf bekijken** een foutmelding (401), omdat de pdf in een nieuw venster buiten Home Assistant opende. Nu zie je de factuur in Facturen zelf, alle pagina's onder elkaar. Met **Delen of bewaren** krijg je de echte pdf (bewaren, printen, mailen).
+
 ## 0.4.49
 
 - **Facturen, Nu niet op deze factuur:** haal je op een nieuwe factuur een regel uit het dagboek weg, dan zie je hem onder de regels bij **Nu niet op deze factuur**. Met **Terug** zet je hem weer op de factuur, met **Uit dagboek** haal je hem helemaal weg. Bij **Maak factuur** worden alleen de regels die op de factuur staan als gefactureerd afgevinkt. De weggehaalde regels blijven open in je dagboek. Eerder werden die ook afgevinkt.

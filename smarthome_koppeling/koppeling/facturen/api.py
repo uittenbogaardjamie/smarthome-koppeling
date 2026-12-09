@@ -29,7 +29,7 @@ from urllib.parse import parse_qs
 
 from . import geld, mail
 from .db import Opslag, OpslagFout
-from .pdf import STANDAARD_STIJL, STIJLEN, jpeg_maten, maak_pdf, pdf_bestandsnaam, zonder_btw
+from .pdf import STANDAARD_STIJL, STIJLEN, jpeg_maten, maak_beeld, maak_pdf, pdf_bestandsnaam, zonder_btw
 
 log = logging.getLogger("koppeling.facturen")
 
@@ -548,6 +548,10 @@ class Facturen:
     def concept_pdf(self, sleutel: str) -> tuple[bytes, str]:
         """(inhoud, bestandsnaam) van het concept bij deze sleutel: de factuur zoals hij nu gemaakt zou worden, met
         CONCEPT erover en zonder nummer. Legt niets vast. Gooit Fout (404) als de sleutel onbekend of verlopen is."""
+        f = self._concept_factuur(sleutel)
+        return maak_pdf(f, self._logo_bytes(f["gegevens"].get("logo"))), "concept-factuur.pdf"
+
+    def _concept_factuur(self, sleutel) -> dict:
         if not isinstance(sleutel, str) or not CONCEPT_RE.match(sleutel):
             raise Fout(FOUT_CONCEPT, 404)
         with self._concept_slot:
@@ -560,7 +564,7 @@ class Facturen:
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
         f = {"nummer": "Concept", "datum": fi["datum"].isoformat(), "vervaldatum": verval.isoformat(),
              "gegevens": {**self._gegevens(inst, klant, goed), "concept": True}, "gemaakt": None}
-        return maak_pdf(f, self._logo_bytes(f["gegevens"].get("logo"))), "concept-factuur.pdf"
+        return f
 
     def _concept_bewaar(self, fi: dict) -> str:
         sleutel = secrets.token_urlsafe(18)
@@ -710,6 +714,13 @@ class Facturen:
             self._haal_factuur(_id(d[1], "factuur_id"))
             raise Fout("Een gemaakte factuur kan niet meer veranderd of weggegooid worden. "
                        "Klopt er iets niet? Maak dan een creditfactuur.", 409)
+        # 0.4.50: bekijken in de pagina zelf (svg per pagina), ook op de iPad in de HA-app
+        if n == 3 and d[0] == "facturen" and d[2] == "beeld" and m == "GET":
+            f = self._haal_factuur(_id(d[1], "factuur_id"))
+            return {"paginas": maak_beeld(f, self._logo_bytes(f["gegevens"].get("logo")))}
+        if n == 3 and d[0] == "concept" and d[2] == "beeld" and m == "GET":
+            f = self._concept_factuur(d[1])
+            return {"paginas": maak_beeld(f, self._logo_bytes(f["gegevens"].get("logo")))}
         if n == 3 and d[0] == "facturen" and d[2] == "betaald" and m == "PUT":
             factuur_id = _id(d[1], "factuur_id")
             b = _lees(BETAALD_IN, body)

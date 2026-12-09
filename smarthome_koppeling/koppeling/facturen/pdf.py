@@ -17,7 +17,9 @@ Maten in millimeters, net als in de proef; pas bij het schrijven omgerekend naar
 """
 from __future__ import annotations
 
+import base64
 import math
+from xml.sax.saxutils import escape as _xml
 import unicodedata
 import zlib
 from datetime import date, datetime
@@ -203,6 +205,10 @@ def _ontsnap(b: bytes) -> bytes:
     return b.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
 
 
+def _svg_kleur(rgb) -> str:
+    return "#%02x%02x%02x" % tuple(int(c) for c in rgb)
+
+
 def _kleur(rgb) -> str:
     return " ".join(f"{c / 255:.4f}" for c in rgb)
 
@@ -214,12 +220,17 @@ class _Doc:
 
     def __init__(self):
         self.paginas: list[list[bytes]] = []
+        self.beeld: list[list[str]] = []  # dezelfde pagina's als svg (0.4.50: bekijken in de pagina zelf)
         self.y = _BOVEN
         self.op: int | None = None   # schrijf op deze pagina (index) i.p.v. de laatste
 
     def nieuwe_pagina(self):
         self.paginas.append([])
+        self.beeld.append([])
         self.y = _BOVEN
+
+    def _svg(self, el: str):
+        self.beeld[-1 if self.op is None else self.op].append(el)
 
     def past(self, h: float) -> bool:
         return self.y + h <= _BREUK + 1e-9
@@ -232,6 +243,11 @@ class _Doc:
         self.paginas[-1 if self.op is None else self.op].append(
             f"{voor}/{'F2' if vet else 'F1'} {grootte:.2f} Tf {_kleur(kleur)} rg "
             f"{x * _K:.2f} {(_HOOGTE - basis) * _K:.2f} Td (".encode("ascii") + b + b") Tj" + na)
+        ls = f' letter-spacing="{spatie / _K:.3f}"' if spatie else ""
+        dik = ' font-weight="bold"' if vet else ""
+        inhoud = _xml(tekst.replace("\n", " "))
+        self._svg(f'<text x="{x:.2f}" y="{basis:.2f}" font-size="{grootte / _K:.3f}"{dik}{ls} '
+                  f'fill="{_svg_kleur(kleur)}">{inhoud}</text>')
 
     def cel(self, x: float, w: float, h: float, tekst: str, vet: bool, grootte: float, kleur,
             uitlijn: str = "L", marge: float = _CMARGE, y: float | None = None, spatie: float = 0.0):
@@ -253,9 +269,14 @@ class _Doc:
         self.paginas[-1 if self.op is None else self.op].append(
             f"{_kleur(kleur)} RG {x1 * _K:.2f} {(_HOOGTE - y1) * _K:.2f} m "
             f"{x2 * _K:.2f} {(_HOOGTE - y2) * _K:.2f} l S".encode("ascii"))
+        self._svg(f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="{_svg_kleur(kleur)}" '
+                  f'stroke-width="{0.57 / _K:.3f}" stroke-linecap="square"/>')
 
     def vlak(self, x: float, y: float, w: float, h: float, kleur, r: float = 0.0):
         """Gevuld vlak (mm), met r > 0 afgeronde hoeken."""
+        rm = min(r, w / 2, h / 2) if r > 0 else 0
+        rx = f' rx="{rm:.2f}"' if rm > 0 else ""
+        self._svg(f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}"{rx} fill="{_svg_kleur(kleur)}"/>')
         x0, y0, x1, y1 = x * _K, (_HOOGTE - y - h) * _K, (x + w) * _K, (_HOOGTE - y) * _K
         r = min(r * _K, (x1 - x0) / 2, (y1 - y0) / 2)
         if r <= 0:
@@ -273,6 +294,8 @@ class _Doc:
         """Het logo (/Im1) in een vak van w x h mm, linksboven op (x, y)."""
         self.paginas[-1 if self.op is None else self.op].append(
             f"q {w * _K:.2f} 0 0 {h * _K:.2f} {x * _K:.2f} {(_HOOGTE - y - h) * _K:.2f} cm /Im1 Do Q".encode("ascii"))
+        self._svg(f'<image x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" preserveAspectRatio="none" '
+                  f'href="__LOGO__"/>')
 
     def alinea(self, x: float, w: float, h: float, tekst: str, vet: bool, grootte: float, kleur):
         """Afgebroken tekst (zoals fpdf2 multi_cell); elke regel h hoog, verder op een nieuwe
@@ -316,11 +339,35 @@ def _concept_stempel(doc: _Doc):
           f"{x0:.2f} {y0:.2f} Tm (CONCEPT) Tj ET Q").encode("ascii")
     for pagina in doc.paginas:
         pagina.append(op)
+    graden = math.degrees(hoek)
+    for pagina in doc.beeld:
+        pagina.append(f'<text x="105" y="{_HOOGTE / 2 + hoogte / _K / 2:.2f}" text-anchor="middle" font-weight="bold" '
+                      f'font-size="{grootte / _K:.2f}" fill="{_svg_kleur(_CONCEPT_KLEUR)}" fill-opacity="0.16" '
+                      f'transform="rotate({-graden:.2f} 105 {_HOOGTE / 2:.2f})">CONCEPT</text>')
 
 
 def maak_pdf(f: dict, logo: bytes | None = None) -> bytes:
     """f: de bewaarde factuur (rij uit de database, met 'gegevens'). logo: de jpeg die bij deze factuur hoort
     (gegevens['logo']), of None. Een logo dat geen goede jpeg is, wordt overgeslagen."""
+    doc, titel, auteur, gemaakt, logo, maten, concept = _bouw(f, logo)
+    return _schrijf(doc.paginas, titel, auteur, gemaakt, logo, maten, doorzichtig=concept)
+
+
+def maak_beeld(f: dict, logo: bytes | None = None) -> list[str]:
+    """Dezelfde factuur als losse svg-pagina's (0.4.50), om in de pagina zelf te bekijken: een pdf in een nieuw
+    venster opent in de HA-app op de iPad buiten de sessie (401), en in een iframe toont de iPad alleen pagina 1."""
+    doc, _, _, _, logo, maten, _ = _bouw(f, logo)
+    href = ("data:image/jpeg;base64," + base64.b64encode(logo).decode("ascii")) if logo and maten else ""
+    uit = []
+    for pagina in doc.beeld:
+        inhoud = "".join(pagina).replace("__LOGO__", href)
+        uit.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" width="210mm" height="297mm" '
+                   'font-family="Helvetica, Arial, sans-serif" xml:space="preserve"><rect width="210" height="297" fill="#ffffff"/>'
+                   + inhoud + "</svg>")
+    return uit
+
+
+def _bouw(f: dict, logo: bytes | None):
     g = f["gegevens"]
     afz = g["afzender"]
     klant = g["klant"]
@@ -516,9 +563,8 @@ def maak_pdf(f: dict, logo: bytes | None = None) -> bytes:
         _concept_stempel(doc)
 
     titel = schoon(("Creditfactuur " if credit else "Factuur ") + f["nummer"])
-    return _schrijf(doc.paginas, titel, schoon(afz.get("bedrijfsnaam", "")),
-                    f.get("gemaakt") or g.get("gemaakt") or f.get("datum"), logo, maten,
-                    doorzichtig=bool(g.get("concept")))
+    return (doc, titel, schoon(afz.get("bedrijfsnaam", "")), f.get("gemaakt") or g.get("gemaakt") or f.get("datum"),
+            logo, maten, bool(g.get("concept")))
 
 
 # ---------------------------------------------------------------- pdf-bestand

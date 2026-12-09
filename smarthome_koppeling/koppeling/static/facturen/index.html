@@ -197,7 +197,7 @@
       <div class="knoppen">
         <button type="button" class="knop groot" id="c-maak">Maak factuur</button>
         <!-- 0.4.44: de pdf zoals hij wordt, met CONCEPT erover; legt niets vast, geen nummer -->
-        <a class="knop" id="c-concept" target="_blank" rel="noopener" hidden>Preview PDF</a>
+        <button type="button" class="knop" id="c-concept" hidden>Preview PDF</button>
         <button type="button" class="knop zacht" id="c-terug">Terug, aanpassen</button>
       </div>
     </div>
@@ -207,7 +207,7 @@
         <h2 id="k-titel"></h2>
         <p id="k-mail"></p>
         <div class="knoppen">
-          <a class="knop" id="k-pdf" target="_blank" rel="noopener">Pdf bekijken</a>
+          <button type="button" class="knop" id="k-pdf">Pdf bekijken</button>
           <button type="button" class="knop" id="k-deel" hidden>Delen</button>
           <button type="button" class="knop" id="k-mail-opnieuw" hidden>Mail opnieuw</button>
           <button type="button" class="knop zacht" id="k-nog-een">Nog een factuur</button>
@@ -368,6 +368,20 @@
 </main>
 
 <div id="melding" class="melding" role="status" aria-live="polite" hidden></div>
+
+<!-- 0.4.50: de factuur bekijken in de pagina zelf (svg per pagina). Een pdf in een nieuw venster opent in de
+     HA-app buiten de sessie (401 via Nabu Casa) en een pdf in een iframe toont op de iPad alleen pagina 1. -->
+<div id="kijker" class="kijker" hidden role="dialog" aria-modal="true" aria-labelledby="kijker-titel">
+  <div class="kijker-balk">
+    <h2 id="kijker-titel"></h2>
+    <div class="kijker-knoppen">
+      <button type="button" class="knop zacht" id="kijker-deel" hidden>Delen of bewaren</button>
+      <a class="knop zacht" id="kijker-pdf" target="_blank" rel="noopener" hidden>Pdf openen</a>
+      <button type="button" class="knop" id="kijker-sluit">Sluiten</button>
+    </div>
+  </div>
+  <div class="kijker-paginas" id="kijker-paginas"></div>
+</div>
 
 <dialog id="vraag" class="vraag">
   <h2 id="vraag-titel"></h2>
