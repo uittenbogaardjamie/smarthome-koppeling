@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.4.42
+
+- **Facturen, dagboek:** tik alles aan wat je op een dag gedaan hebt, met − en + op elke tegel. Onder de tegels zie je meteen het totaal, zodat je niets meer met de hand hoeft uit te rekenen. Standaard komt zo'n dag als één regel met het totaal op de factuur. Met het vinkje **Elke handeling apart** krijgt elk ding een eigen regel.
+- **Facturen, projecten:** een project kan **eigen prijzen** hebben (vinkje bij het project onder Klanten). Vul alleen in wat anders is; de rest houdt de gewone prijs.
+- Het formulier begint nu met Voor wie en Project, want de prijzen kunnen per project anders zijn.
+
 ## 0.4.41
 
 - **Facturen, reparatie:** kwam je vanuit het dagboek bij Nieuwe factuur en koos je daar een andere klant, dan bleven de regels van de vorige klant staan (sinds 0.4.37). Nu komen de open dagen van de nieuw gekozen klant erin. Staat er bij die klant niets open, dan begin je met een lege regel. Na **Los van het dagboek** blijven je regels gewoon staan.

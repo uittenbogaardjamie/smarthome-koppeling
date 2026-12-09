@@ -89,6 +89,10 @@ het als kopje in **Jouw slimme huis**. Een gemaakte factuur ligt vast; corrigere
   Een project (of Geen project of Particulier) kiezen is verplicht; bij een project kun je ook de **aannemer** zetten (0.4.37),
   die komt achter de projectnaam op de factuur. Staan er dagen uit meer weken open, dan kun je ook per week
   factureren met **Factuur week …** (0.4.38).
+  Meer dingen op een dag (0.4.42)? Tik ze allemaal aan, met − en + op de tegel; onder de tegels staat meteen het totaal.
+  Standaard komt de dag als één regel met het totaal op de factuur; met het vinkje **Elke handeling apart** krijgt elk
+  ding een eigen regel. Rekent een project andere prijzen? Zet bij **Klanten → project → Dit project heeft eigen
+  prijzen** de prijzen die anders zijn; leeg = de gewone prijs.
 - **Logo en stijl** (0.4.27). Bij **Instellingen → Uiterlijk van de factuur** kies je een logo (jpg of png, wordt
   vanzelf verkleind) en een stijl (kleuren). Een gemaakte factuur houdt zijn eigen logo en stijl.
 - **Btw verlegd** (0.4.27). Werk je als onderaannemer, kies dan bij **Btw** voor *Btw verlegd*. De factuur heeft dan

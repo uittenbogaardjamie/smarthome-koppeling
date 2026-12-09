@@ -291,10 +291,19 @@ p#k-mail.waarschuwing { background: var(--let-op-achter); margin: 0; }
 }
 .d-soort strong { font-size: 18px; }
 .d-soort span { font-size: 14px; color: var(--zacht); }
-.d-soort[aria-checked="true"] { background: var(--aan); color: var(--aan-ink); border-color: transparent; }
-.d-soort[aria-checked="true"] span { color: var(--aan-ink); }
-.d-soort:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.d-soort-vrij:not([aria-checked="true"]) { border-style: dashed; background: transparent; }
+.d-soort.gekozen { background: var(--aan); color: var(--aan-ink); border-color: transparent; }
+.d-soort.gekozen span { color: var(--aan-ink); }
+.d-soort:focus-visible, .d-soort-knop:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.d-soort-vrij:not(.gekozen) { border-style: dashed; background: transparent; }
+/* tegel met teller (0.4.42): de tegel zelf is een div, de knop erin vult hem */
+div.d-soort { padding: 0; display: flex; flex-direction: column; }
+.d-soort-knop { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px;
+  cursor: pointer; position: relative; min-height: 76px; border-radius: inherit; }
+.d-soort-teller { padding: 0 10px 10px; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 6px; }
+.d-soort-teller .knop, .d-soort-teller input { min-height: 52px; min-width: 0; width: 100%; padding: 0; }
+.d-soort.gekozen .d-soort-teller .knop, .d-soort.gekozen .d-soort-teller input {
+  background: rgba(0, 0, 0, .1); color: var(--aan-ink); border-color: transparent; }
+.pr-prijzen { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 12px; }
 #d-vrij { margin: 0 0 16px; }
 .d-datums { display: flex; align-items: center; gap: 8px; }
 .d-datums input { flex: 1 1 0; min-width: 0; }
@@ -331,7 +340,8 @@ details.kaart[open] > summary::after { content: "\2212"; }
 #n-uit-dagboek span { flex: 1 1 240px; }
 @media (max-width: 560px) {
   .d-rij { grid-template-columns: 1fr; }
-  .d-soorten { grid-template-columns: 1fr 1fr; }
+  .d-soorten { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .d-soort-teller { grid-template-columns: 40px minmax(0, 1fr) 40px; padding: 0 8px 8px; gap: 4px; }
 }
 
 /* uiterlijk van de factuur (0.4.27) */

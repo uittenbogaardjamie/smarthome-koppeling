@@ -40,16 +40,30 @@
     <p class="uitleg nadruk" id="d-geen-klant" hidden>Maak eerst een klant aan bij <a href="#klanten">Klanten</a>: voor wie werk je?</p>
 
     <div class="kaart" id="d-invullen" hidden>
+      <!-- 0.4.42: eerst voor wie en welk project (de prijzen kunnen per project anders zijn), dan de tegels -->
+      <h2>Voor wie?</h2>
+      <div class="d-rij">
+        <label class="veld" id="d-klant-veld"><span>Klant</span><select id="d-klant"></select></label>
+        <!-- project (0.4.37): eerst kiezen, ook "Geen project" is een keuze; zonder keuze geen Opschrijven -->
+        <label class="veld" id="d-project-veld"><span>Project</span><select id="d-project"></select></label>
+      </div>
+      <div class="d-rij" id="d-particulier-rij" hidden>
+        <label class="veld" id="d-particulier-veld"><span>Naam of adres (mag leeg)</span><input id="d-particulier" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Fam. Jansen, Dorpsweg 12, Spijkenisse"></label>
+      </div>
+      <div class="d-rij" id="d-project-nieuw-rij" hidden>
+        <label class="veld" id="d-project-nieuw-veld"><span>Naam van het nieuwe project</span><input id="d-project-nieuw" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dorpsweg 12"></label>
+        <label class="veld" id="d-project-aannemer-veld"><span>Aannemer (mag leeg)</span><input id="d-project-aannemer" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dura"></label>
+      </div>
+
       <h2>Wat heb je gedaan?</h2>
-      <div class="d-soorten" id="d-soorten" role="radiogroup" aria-label="Soort werk"></div>
+      <p class="uitleg" id="d-soorten-uitleg">Tik op wat je gedaan hebt. Nog een keer tikken is er één bij.</p>
+      <div class="d-soorten" id="d-soorten"></div>
       <div class="d-rij" id="d-vrij" hidden>
         <label class="veld breed"><span>Wat heb je gedaan? (komt op de factuur)</span><input id="d-vrij-naam" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Extra stopcontact verplaatsen"></label>
         <label class="veld"><span>Prijs per stuk, zonder btw</span><input id="d-vrij-prijs" inputmode="decimal" maxlength="30" autocomplete="off" placeholder="0,00"></label>
         <label class="veld" id="d-vrij-tarief-veld"><span>Btw</span>
           <select id="d-vrij-tarief"><option value="">Gewoon tarief</option><option value="21">21%</option><option value="9">9%</option><option value="0">0%</option></select>
         </label>
-      </div>
-      <div class="d-rij">
         <div class="veld">
           <span id="d-aantal-label">Hoeveel?</span>
           <div class="teller">
@@ -58,6 +72,8 @@
             <button type="button" class="knop zacht" id="d-plus" aria-label="Eén meer">+</button>
           </div>
         </div>
+      </div>
+      <div class="d-rij">
         <div class="veld">
           <span id="d-datum-label">Datum</span>
           <div class="d-datums">
@@ -66,21 +82,10 @@
           </div>
           <button type="button" class="knop zacht klein-knop d-meer-dagen" id="d-meer-dagen">+ Meer dagen</button>
         </div>
-      </div>
-      <div class="d-rij">
-        <label class="veld" id="d-klant-veld"><span>Voor wie</span><select id="d-klant"></select></label>
         <label class="veld"><span>Wat erbij (mag leeg)</span><input id="d-notitie" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: zolder"></label>
       </div>
-      <!-- project (0.4.37): eerst kiezen, ook "Geen project" is een keuze; zonder keuze geen Opschrijven -->
-      <div class="d-rij">
-        <label class="veld" id="d-project-veld"><span>Project</span><select id="d-project"></select></label>
-        <label class="veld" id="d-particulier-veld" hidden><span>Naam of adres (mag leeg)</span><input id="d-particulier" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Fam. Jansen, Dorpsweg 12, Spijkenisse"></label>
-      </div>
-      <div class="d-rij" id="d-project-nieuw-rij" hidden>
-        <label class="veld" id="d-project-nieuw-veld"><span>Naam van het nieuwe project</span><input id="d-project-nieuw" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dorpsweg 12"></label>
-        <label class="veld" id="d-project-aannemer-veld"><span>Aannemer (mag leeg)</span><input id="d-project-aannemer" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dura"></label>
-      </div>
       <p class="d-bedrag" id="d-bedrag" aria-live="polite"></p>
+      <label class="vink" id="d-apart-veld" hidden><input type="checkbox" id="d-apart"><span>Elke handeling apart op de factuur (uit: één regel met het totaal)</span></label>
       <div class="knoppen">
         <button type="button" class="knop groot" id="d-bewaar">Opschrijven</button>
       </div>
@@ -237,6 +242,11 @@
         <h3 id="pr-titel">Project wijzigen</h3>
         <label class="veld"><span>Naam (komt op de factuur)</span><input id="pr-naam" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dorpsweg 12"></label>
         <label class="veld"><span>Aannemer (mag leeg, komt er ook bij)</span><input id="pr-aannemer" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dura"></label>
+        <label class="vink"><input type="checkbox" id="pr-eigen"><span>Dit project heeft eigen prijzen</span></label>
+        <div id="pr-prijzen" hidden>
+          <p class="uitleg">Vul alleen in wat anders is. Leeg = de gewone prijs.</p>
+          <div class="pr-prijzen" id="pr-prijzen-lijst"></div>
+        </div>
         <label class="vink" id="pr-klaar-veld"><input type="checkbox" id="pr-klaar"><span>Klaar (niet meer in de keuzelijst)</span></label>
         <div class="knoppen">
           <button type="button" class="knop" id="pr-bewaar">Bewaren</button>
