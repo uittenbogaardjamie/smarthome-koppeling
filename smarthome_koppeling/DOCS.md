@@ -97,6 +97,8 @@ het als kopje in **Jouw slimme huis**. Een gemaakte factuur ligt vast; corrigere
   project bewaren**, of kies bij **Soorten werk en prijzen** bij welk project het hoort. Die knop zie je alleen bij dat project.
   Eenheden (0.4.45): een soort werk rekent **per stuk, per meter, per m² of per uur** (kies bij **Per**); 12,5 m kan
   ook. De tegel **Meerwerk** werkt als Iets anders met "Meerwerk:" vooraan.
+  Korting (0.4.46): de tegel **Korting** in het dagboek haalt een bedrag eraf; op een nieuwe factuur zet **+ Korting**
+  een kortingsregel erbij (bedrag of percentage over de regels die er staan).
 - **Logo en stijl** (0.4.27). Bij **Instellingen → Uiterlijk van de factuur** kies je een logo (jpg of png, wordt
   vanzelf verkleind) en een stijl (kleuren). Een gemaakte factuur houdt zijn eigen logo en stijl.
 - **Btw verlegd** (0.4.27). Werk je als onderaannemer, kies dan bij **Btw** voor *Btw verlegd*. De factuur heeft dan

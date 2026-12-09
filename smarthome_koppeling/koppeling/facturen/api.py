@@ -431,6 +431,16 @@ def _project_naar_buiten(p: dict, prijzen: dict[int, int] | None = None) -> dict
             "klaar": bool(p["klaar"]), "gebruikt": p.get("gebruikt", 0), "open": p.get("open", 0)}
 
 
+def _is_korting(omschrijving: str) -> bool:
+    """'Korting', 'Korting: trouwe klant', 'korting 10%' (0.4.46): een min-regel in het dagboek."""
+    return str(omschrijving or "").strip().lower().startswith("korting")
+
+
+def _geen_korting_knop(body) -> None:
+    if isinstance(body, dict) and _is_korting(body.get("naam")):
+        raise Fout("Korting is geen vaste knop: gebruik de tegel Korting in het dagboek, of + Korting op de factuur.")
+
+
 def _werksoort_lezen(w: dict) -> dict:
     try:
         prijs = geld.lees_bedrag(w["prijs"])
@@ -712,10 +722,12 @@ class Facturen:
         if d == ["werksoorten"] and m == "GET":
             return [_werksoort_naar_buiten(w) for w in self.opslag.werksoorten()]
         if d == ["werksoorten"] and m == "POST":
+            _geen_korting_knop(body)
             wid = self.opslag.nieuwe_werksoort(_werksoort_lezen(_lees(WERKSOORT_IN, body)))
             return _werksoort_naar_buiten(self.opslag.werksoort(wid))
         if n == 2 and d[0] == "werksoorten" and m == "PUT":
             wid = _id(d[1], "werksoort_id")
+            _geen_korting_knop(body)
             self.opslag.wijzig_werksoort(wid, _werksoort_lezen(_lees(WERKSOORT_IN, body)))
             return _werksoort_naar_buiten(self.opslag.werksoort(wid))
         if n == 2 and d[0] == "werksoorten" and m == "DELETE":
@@ -797,8 +809,18 @@ class Facturen:
                 raise Fout("Vul in wat je gedaan hebt.")
             if not r["prijs"].strip():
                 raise Fout("Vul de prijs in.")
-            w = _werksoort_lezen({"id": None, "naam": r["omschrijving"], "prijs": r["prijs"], "tarief": r["tarief"],
-                                  "eenheid": r["eenheid"]})
+            if _is_korting(r["omschrijving"]):  # korting (0.4.46): altijd een min-bedrag, wat er ook getypt is
+                try:
+                    korting = abs(geld.lees_bedrag(r["prijs"]))
+                except geld.GeldFout as e:
+                    raise Fout(str(e)) from None
+                if not korting:
+                    raise Fout("Vul het bedrag van de korting in.")
+                naam = r["omschrijving"].strip().rstrip(":").strip() or "Korting"  # "Korting: " zonder reden
+                w = {"id": None, "naam": naam, "prijs": -korting, "tarief": r["tarief"], "eenheid": "stuk"}
+            else:
+                w = _werksoort_lezen({"id": None, "naam": r["omschrijving"], "prijs": r["prijs"], "tarief": r["tarief"],
+                                      "eenheid": r["eenheid"]})
         try:
             aantal = geld.lees_aantal(r["aantal"])
         except geld.GeldFout as e:

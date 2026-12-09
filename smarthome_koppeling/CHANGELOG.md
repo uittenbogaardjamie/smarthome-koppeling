@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.46
+
+- **Facturen, korting:** in het dagboek staat een nieuwe tegel **Korting**. Vul het bedrag in, dan gaat het er altijd af (een min-bedrag), ook als je geen min typt. Op een nieuwe factuur zet **+ Korting** er een kortingsregel bij: typ een bedrag (50) of een percentage (10%). Het percentage wordt berekend over de regels die er al staan. Korting kan geen vaste knop zijn.
+- **WhatsApp-werkbon:** typ je "10% korting" of "50 euro eraf", dan komt de korting in het voorstel en daarna als min-regel in je dagboek.
+
 ## 0.4.45
 
 - **Facturen, eenheden:** een soort werk heeft nu een prijs **per stuk, per meter, per m² of per uur** (kies bij **Soorten werk en prijzen** onder **Per**). Kommagetallen kunnen ook, bijvoorbeeld 12,5 m. Op de tegel, in het totaal en op de factuur staat de eenheid erbij ("12,5 m Blad monteren", "Blad monteren per m"). Oude soorten werk blijven per stuk.

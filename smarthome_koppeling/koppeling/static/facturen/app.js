@@ -296,6 +296,40 @@ function regelErbij(waarden) {
   return t;
 }
 
+// Korting op de factuur (0.4.46): een regel met een min-bedrag. "10%" rekent over de regels die er nu staan.
+function kortingVak() {
+  $('n-korting-vak').hidden = !$('n-korting-vak').hidden;
+  if (!$('n-korting-vak').hidden) $('n-korting-invoer').focus();
+}
+
+function kortingErbij() {
+  const t = $('n-korting-invoer').value.trim();
+  if (!t) { $('n-korting-invoer').focus(); return; }
+  let centen;
+  let oms = 'Korting';
+  if (t.endsWith('%')) {
+    const pct = Number(t.slice(0, -1).replace(',', '.').trim());
+    if (!(pct > 0 && pct <= 100)) { meld('Dat percentage kan niet.', 'fout'); return; }
+    let sub = 0;
+    for (const r of regelsUitScherm()) {
+      const p = prijsCenten(r.prijs);
+      const a = Number(String(r.aantal || '1').replace(/\./g, '').replace(',', '.'));
+      if (p > 0 && a > 0 && !/^\s*korting/i.test(r.omschrijving)) sub += Math.round(a * p);
+    }
+    if (!sub) { meld('Zet eerst de regels erin, dan reken ik het percentage uit.', 'fout'); return; }
+    centen = Math.round(sub * pct / 100);
+    oms = 'Korting ' + String(pct).replace('.', ',') + '%';
+  } else {
+    centen = Math.abs(prijsCenten(t));
+    if (!(centen > 0)) { meld('Dat bedrag kan niet.', 'fout'); return; }
+  }
+  $('n-korting-invoer').value = '';
+  $('n-korting-vak').hidden = true;
+  const r = regelErbij({ omschrijving: oms, aantal: '1', prijs: '-' + euroTekst(centen).slice(2) });
+  r.querySelector('.r-omschrijving').focus();
+  herbereken();
+}
+
 function pijlenBijwerken() {
   const rijen = [...$('n-regels').children];
   rijen.forEach((r, i) => {
@@ -934,6 +968,23 @@ function toonTegels() {
     n.setSelectionRange(n.value.length, n.value.length);
   });
   s.appendChild(meer);
+  // Korting (0.4.46): iets anders met 'Korting: ' ervoor; het kastje maakt er altijd een min-bedrag van
+  const kort = el('button', 'd-soort d-soort-vrij');
+  kort.type = 'button';
+  kort.appendChild(el('strong', null, 'Korting'));
+  kort.appendChild(el('span', null, 'bedrag eraf'));
+  kort.addEventListener('click', () => {
+    staat.vrij = true;
+    staat.tellers = {};
+    toonTegels();
+    const n = $('d-vrij-naam');
+    n.value = 'Korting: ' + n.value.replace(/^(Meerwerk|Korting):\s*/i, '');
+    $('d-vrij-eenheid').value = 'stuk';
+    dagBedrag();
+    n.focus();
+    n.setSelectionRange(n.value.length, n.value.length);
+  });
+  s.appendChild(kort);
   $('d-vrij').hidden = !staat.vrij;
   const pv = $('d-project').value;
   $('d-vrij-bewaar-veld').hidden = !pv || pv === GEEN_PROJECT;  // bij Nieuw project en Particulier kan het ook
@@ -968,7 +1019,13 @@ function dagBedrag() {
   $('d-apart-veld').hidden = !!staat.vrij || Object.keys(tellers).length < 2;
   if (staat.vrij) {
     const n = dagAantal();
-    const prijs = prijsCenten($('d-vrij-prijs').value);
+    const isKorting = /^\s*korting/i.test($('d-vrij-naam').value);
+    $('d-vrij-bewaar-veld').hidden = isKorting || $('d-vrij-bewaar-veld').hidden;
+    const prijs = Math.abs(prijsCenten($('d-vrij-prijs').value));
+    if (isKorting) {
+      uit.textContent = prijs > 0 ? 'Korting: ' + euroTekst(-Math.round(Math.max(n, 1) * prijs)) + ' (zonder btw)' : '';
+      return;
+    }
     uit.textContent = prijs > 0 && n > 0
       ? aantalTekst(n) + (EENHEID_KORT[$('d-vrij-eenheid').value] ? ' ' + EENHEID_KORT[$('d-vrij-eenheid').value] : '') + ' × ' + euroTekst(prijs) + ' = ' + euroTekst(Math.round(n * prijs)) + ' (zonder btw)' : '';
     return;
@@ -1036,7 +1093,7 @@ async function dagBewaren() {
       $('d-project-aannemer').value = '';
     }
     let vrijSoort = null;
-    if (vrij && $('d-vrij-bewaar').checked && project !== GEEN_PROJECT) {
+    if (vrij && $('d-vrij-bewaar').checked && project !== GEEN_PROJECT && !/^\s*korting/i.test($('d-vrij-naam').value)) {
       // eerst de nieuwe knop bij dit project, dan de dag met die knop
       vrijSoort = await api('POST', 'api/werksoorten', { naam: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value,
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value), project_id: Number(project),
@@ -1618,6 +1675,7 @@ function koppel() {
   $('d-plus').addEventListener('click', () => telAantal(1));
   $('d-aantal').addEventListener('input', dagBedrag);
   $('d-vrij-prijs').addEventListener('input', dagBedrag);
+  $('d-vrij-naam').addEventListener('input', dagBedrag);
   $('d-vrij-eenheid').addEventListener('change', dagBedrag);
   $('d-datum').addEventListener('change', () => { staat.datumZelf = true; });
   $('d-meer-dagen').addEventListener('click', () => zetMeerDagen($('d-tot-veld').hidden));
@@ -1643,6 +1701,9 @@ function koppel() {
     r.querySelector('.r-omschrijving').focus();
     herbereken();
   });
+  $('n-korting').addEventListener('click', kortingVak);
+  $('n-korting-ok').addEventListener('click', kortingErbij);
+  $('n-korting-invoer').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); kortingErbij(); } });
   $('n-regels').addEventListener('input', herbereken);
   $('n-regels').addEventListener('change', herbereken);
   $('n-verder').addEventListener('click', naarControle);
