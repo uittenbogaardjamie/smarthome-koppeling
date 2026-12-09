@@ -651,16 +651,21 @@ async function toonDagboek() {
   toonSoortenLijst();
 }
 
-// ----- projecten (0.4.24): per klant. Sinds 0.4.37 als knoppen die altijd open staan; standaard Geen project
-// (niet meer het vorige project onthouden: dat ging te vaak mis). Andere klant = weer Geen project en de knoppen
-// lichten even op, zodat je ziet dat je daar kiest.
+// ----- projecten (0.4.24): per klant. Sinds 0.4.37 begint de lijst op "Kies een project…" en moet je kiezen
+// (ook "Geen project" is een keuze) voor je kunt opschrijven; het vorige project wordt niet meer onthouden (dat ging
+// te vaak mis). Andere klant = weer kiezen; de lijst licht op en klapt open waar de browser dat toestaat.
+const GEEN_PROJECT = 'geen';
 function vulProjectKeuze(kies) {
   const klant = $('d-klant').value;
   const ps = $('d-project');
   const vorige = kies !== undefined ? kies : (ps.dataset.klant === klant && ps.value !== 'nieuw' ? ps.value : '');
   leeg(ps);
+  const kiesOptie = el('option', null, 'Kies een project…');
+  kiesOptie.value = '';
+  kiesOptie.disabled = true;
+  ps.appendChild(kiesOptie);
   const geen = el('option', null, 'Geen project');
-  geen.value = '';
+  geen.value = GEEN_PROJECT;
   ps.appendChild(geen);
   for (const p of (staat.projecten || []).filter((x) => String(x.klant_id) === klant && !x.klaar)) {
     const o = el('option', null, p.naam + (p.aannemer ? ' (' + p.aannemer + ')' : ''));
@@ -672,41 +677,29 @@ function vulProjectKeuze(kies) {
   ps.appendChild(nieuw);
   ps.value = [...ps.options].some((o) => o.value === vorige) ? vorige : '';
   ps.dataset.klant = klant;
-  toonProjectKnoppen();
   projectGekozen(false);
 }
 
-function toonProjectKnoppen() {
-  const ps = $('d-project');
-  const doos = $('d-projecten');
-  leeg(doos);
-  for (const o of ps.options) {
-    const b = el('button', 'd-soort d-proj' + (o.value === 'nieuw' ? ' d-soort-vrij' : ''));
-    b.type = 'button';
-    b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', o.value === ps.value ? 'true' : 'false');
-    b.appendChild(el('strong', null, o.textContent));
-    b.addEventListener('click', () => {
-      ps.value = o.value;
-      for (const x of doos.children) x.setAttribute('aria-checked', x === b ? 'true' : 'false');
-      projectGekozen(true);
-    });
-    doos.appendChild(b);
-  }
-}
-
 function projectGekozen(focus) {
-  const nieuw = $('d-project').value === 'nieuw';
+  const ps = $('d-project');
+  const nieuw = ps.value === 'nieuw';
+  ps.classList.toggle('nog-kiezen', ps.value === '');
   $('d-project-nieuw-rij').hidden = !nieuw;
   if (nieuw && focus) $('d-project-nieuw').focus();
 }
 
+function wijsProjectAan() {
+  const ps = $('d-project');
+  ps.classList.remove('let-op');
+  void ps.offsetWidth;  // animatie opnieuw starten
+  ps.classList.add('let-op');
+  ps.focus();
+  try { if (ps.showPicker) ps.showPicker(); } catch (e) { /* niet overal toegestaan: dan alleen oplichten */ }
+}
+
 function klantGekozen() {
   vulProjectKeuze('');
-  const doos = $('d-projecten');
-  doos.classList.remove('let-op');
-  void doos.offsetWidth;  // animatie opnieuw starten
-  doos.classList.add('let-op');
+  wijsProjectAan();
 }
 
 // ----- projecten beheren: onder Klanten, bij de klant zelf (0.4.30)
@@ -834,6 +827,7 @@ async function dagBewaren() {
   if (vrij && !$('d-vrij-prijs').value.trim()) { meld('Vul de prijs per stuk in.', 'fout'); $('d-vrij-prijs').focus(); return; }
   if (!klant) { meld('Kies voor wie.', 'fout'); return; }
   let project = $('d-project').value;
+  if (!project) { meld('Kies een project (of Geen project).', 'fout'); wijsProjectAan(); return; }
   const nieuweNaam = $('d-project-nieuw').value.trim();
   if (project === 'nieuw' && !nieuweNaam) { meld('Vul de naam van het nieuwe project in.', 'fout'); $('d-project-nieuw').focus(); return; }
   staat.bezig = true;
@@ -852,7 +846,7 @@ async function dagBewaren() {
     }
     const r = await api('POST', 'api/dagboek', {
       datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: vrij ? null : staat.soortKeus,
-      aantal: $('d-aantal').value, notitie: $('d-notitie').value, project_id: project ? Number(project) : null,
+      aantal: $('d-aantal').value, notitie: $('d-notitie').value, project_id: project !== GEEN_PROJECT ? Number(project) : null,
       ...(vrij ? { omschrijving: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value,
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value) } : {}),
     });
@@ -1367,6 +1361,7 @@ function koppel() {
   $('d-datum').addEventListener('change', () => { staat.datumZelf = true; });
   $('d-bewaar').addEventListener('click', dagBewaren);
   $('d-klant').addEventListener('change', klantGekozen);
+  $('d-project').addEventListener('change', () => projectGekozen(true));
   $('pr-bewaar').addEventListener('click', bewaarProject);
   $('pr-annuleer').addEventListener('click', toonProjectenLijst);
   $('pr-nieuw').addEventListener('click', () => bewerkProject(null));

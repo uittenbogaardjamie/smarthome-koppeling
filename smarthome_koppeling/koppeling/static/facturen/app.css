@@ -296,12 +296,11 @@ p#k-mail.waarschuwing { background: var(--let-op-achter); margin: 0; }
 .d-soort:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .d-soort-vrij:not([aria-checked="true"]) { border-style: dashed; background: transparent; }
 #d-vrij { margin: 0 0 16px; }
-.d-projecten { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; border-radius: 18px; }
-.d-proj { min-height: 52px; justify-content: center; }
-.d-proj strong { font-size: 16px; }
-.d-projecten.let-op { animation: let-op 1.4s ease-out; }
+#d-project-veld { max-width: calc(50% - 8px); }
+#d-project.nog-kiezen { border-color: var(--aan); color: var(--zacht); }
+#d-project.let-op { animation: let-op 1.4s ease-out; }
 @keyframes let-op { 0%, 40% { box-shadow: 0 0 0 4px var(--aan); } 100% { box-shadow: 0 0 0 4px transparent; } }
-@media (prefers-reduced-motion: reduce) { .d-projecten.let-op { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #d-project.let-op { animation: none; } }
 .d-rij { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .teller { display: grid; grid-template-columns: 58px 1fr 58px; gap: 8px; }
 .teller .knop { min-height: 58px; padding: 0; font-size: 26px; }
@@ -327,7 +326,8 @@ details.kaart[open] > summary::after { content: "\2212"; }
 #n-uit-dagboek span { flex: 1 1 240px; }
 @media (max-width: 560px) {
   .d-rij { grid-template-columns: 1fr; }
-  .d-soorten, .d-projecten { grid-template-columns: 1fr 1fr; }
+  .d-soorten { grid-template-columns: 1fr 1fr; }
+  #d-project-veld { max-width: none; }
 }
 
 /* uiterlijk van de factuur (0.4.27) */

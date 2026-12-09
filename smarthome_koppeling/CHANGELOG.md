@@ -3,7 +3,7 @@
 ## 0.4.37
 
 - **Facturen, projecten:** bij een project kun je nu ook de **aannemer** invullen (bijvoorbeeld Dura), bij "+ Nieuw project" in het dagboek of later bij Klanten → het project. Die staat dan achter de projectnaam, op het scherm en op de factuurregel: "ma 7 dec: Keuken plaatsen (Nieuwbouw De Weide, Dura)".
-- **Project kiezen gaat nu met knoppen** die altijd openstaan, net als de soorten werk. Het begint altijd op **Geen project** (ook na elke keer opschrijven). Kies je een andere klant, dan lichten de projectknoppen even op.
+- **Project moet je nu kiezen:** de lijst begint op "Kies een project…" (ook na elke keer opschrijven). Opschrijven kan pas als je een project of **Geen project** gekozen hebt. Kies je een andere klant, dan licht de projectlijst op en klapt hij open als de iPad dat toelaat. Het vorige project wordt niet meer onthouden.
 
 ## 0.4.36
 

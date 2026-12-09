@@ -64,12 +64,8 @@
         <label class="veld" id="d-klant-veld"><span>Voor wie</span><select id="d-klant"></select></label>
         <label class="veld"><span>Wat erbij (mag leeg)</span><input id="d-notitie" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: zolder"></label>
       </div>
-      <!-- project als knoppen (0.4.37): altijd open, standaard Geen project; de select houdt alleen de keuze vast -->
-      <div class="veld" id="d-project-veld">
-        <span id="d-project-label">Project</span>
-        <div class="d-projecten" id="d-projecten" role="radiogroup" aria-labelledby="d-project-label"></div>
-        <select id="d-project" hidden tabindex="-1" aria-hidden="true"></select>
-      </div>
+      <!-- project (0.4.37): eerst kiezen, ook "Geen project" is een keuze; zonder keuze geen Opschrijven -->
+      <label class="veld" id="d-project-veld"><span>Project</span><select id="d-project"></select></label>
       <div class="d-rij" id="d-project-nieuw-rij" hidden>
         <label class="veld" id="d-project-nieuw-veld"><span>Naam van het nieuwe project</span><input id="d-project-nieuw" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dorpsweg 12"></label>
         <label class="veld" id="d-project-aannemer-veld"><span>Aannemer (mag leeg)</span><input id="d-project-aannemer" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Dura"></label>
