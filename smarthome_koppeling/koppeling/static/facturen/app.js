@@ -651,19 +651,19 @@ async function toonDagboek() {
   toonSoortenLijst();
 }
 
-// ----- projecten (0.4.24): per klant; het laatst gekozen project per klant blijft staan
-const LAATSTE_PROJECT = 'facturen.dagboek.project.';
-
+// ----- projecten (0.4.24): per klant. Sinds 0.4.37 als knoppen die altijd open staan; standaard Geen project
+// (niet meer het vorige project onthouden: dat ging te vaak mis). Andere klant = weer Geen project en de knoppen
+// lichten even op, zodat je ziet dat je daar kiest.
 function vulProjectKeuze(kies) {
   const klant = $('d-klant').value;
   const ps = $('d-project');
-  const vorige = kies !== undefined ? kies : (ps.dataset.klant === klant && ps.value !== 'nieuw' ? ps.value : herinner(LAATSTE_PROJECT + klant) || '');
+  const vorige = kies !== undefined ? kies : (ps.dataset.klant === klant && ps.value !== 'nieuw' ? ps.value : '');
   leeg(ps);
   const geen = el('option', null, 'Geen project');
   geen.value = '';
   ps.appendChild(geen);
   for (const p of (staat.projecten || []).filter((x) => String(x.klant_id) === klant && !x.klaar)) {
-    const o = el('option', null, p.naam);
+    const o = el('option', null, p.naam + (p.aannemer ? ' (' + p.aannemer + ')' : ''));
     o.value = String(p.id);
     ps.appendChild(o);
   }
@@ -672,13 +672,41 @@ function vulProjectKeuze(kies) {
   ps.appendChild(nieuw);
   ps.value = [...ps.options].some((o) => o.value === vorige) ? vorige : '';
   ps.dataset.klant = klant;
-  projectGekozen();
+  toonProjectKnoppen();
+  projectGekozen(false);
 }
 
-function projectGekozen() {
+function toonProjectKnoppen() {
+  const ps = $('d-project');
+  const doos = $('d-projecten');
+  leeg(doos);
+  for (const o of ps.options) {
+    const b = el('button', 'd-soort d-proj' + (o.value === 'nieuw' ? ' d-soort-vrij' : ''));
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', o.value === ps.value ? 'true' : 'false');
+    b.appendChild(el('strong', null, o.textContent));
+    b.addEventListener('click', () => {
+      ps.value = o.value;
+      for (const x of doos.children) x.setAttribute('aria-checked', x === b ? 'true' : 'false');
+      projectGekozen(true);
+    });
+    doos.appendChild(b);
+  }
+}
+
+function projectGekozen(focus) {
   const nieuw = $('d-project').value === 'nieuw';
-  $('d-project-nieuw-veld').hidden = !nieuw;
-  if (nieuw) $('d-project-nieuw').focus();
+  $('d-project-nieuw-rij').hidden = !nieuw;
+  if (nieuw && focus) $('d-project-nieuw').focus();
+}
+
+function klantGekozen() {
+  vulProjectKeuze('');
+  const doos = $('d-projecten');
+  doos.classList.remove('let-op');
+  void doos.offsetWidth;  // animatie opnieuw starten
+  doos.classList.add('let-op');
 }
 
 // ----- projecten beheren: onder Klanten, bij de klant zelf (0.4.30)
@@ -698,6 +726,7 @@ function toonProjectenLijst() {
     const k = el('button', 'klantknop');
     k.type = 'button';
     k.appendChild(el('strong', null, p.naam));
+    if (p.aannemer) k.appendChild(el('span', 'klein', 'Aannemer: ' + p.aannemer));
     if (p.open) k.appendChild(el('span', 'klein', p.open + (p.open === 1 ? ' dag' : ' dagen') + ' nog niet gefactureerd'));
     if (p.klaar) k.appendChild(el('span', 'label', 'klaar'));
     k.addEventListener('click', () => bewerkProject(p));
@@ -712,6 +741,7 @@ function bewerkProject(p) {
   staat.projectBewerk = p || null;
   $('pr-titel').textContent = p ? 'Project wijzigen' : 'Nieuw project';
   $('pr-naam').value = p ? p.naam : '';
+  $('pr-aannemer').value = p ? p.aannemer : '';
   $('pr-klaar').checked = !!(p && p.klaar);
   $('pr-klaar-veld').hidden = !p;
   // weg kan zolang niets van dit project op een factuur staat; open dagen blijven staan, zonder project
@@ -724,8 +754,9 @@ function bewerkProject(p) {
 async function bewaarProject() {
   const p = staat.projectBewerk;
   try {
-    if (p) await api('PUT', 'api/projecten/' + p.id, { naam: $('pr-naam').value, klaar: $('pr-klaar').checked });
-    else await api('POST', 'api/projecten', { klant_id: staat.klantBewerk, naam: $('pr-naam').value });
+    const aannemer = $('pr-aannemer').value;
+    if (p) await api('PUT', 'api/projecten/' + p.id, { naam: $('pr-naam').value, klaar: $('pr-klaar').checked, aannemer });
+    else await api('POST', 'api/projecten', { klant_id: staat.klantBewerk, naam: $('pr-naam').value, aannemer });
     meld('Project bewaard.');
     await laadProjectenVanKlant();
   } catch (e) { meld(e.message, 'fout'); }
@@ -811,11 +842,13 @@ async function dagBewaren() {
   try {
     if (project === 'nieuw') {
       // eerst het project; bestaat de naam al bij deze klant, dan krijg je dat project terug
-      const p = await api('POST', 'api/projecten', { klant_id: Number(klant), naam: nieuweNaam });
+      const p = await api('POST', 'api/projecten', { klant_id: Number(klant), naam: nieuweNaam,
+        aannemer: $('d-project-aannemer').value });
       project = String(p.id);
       staat.projecten = (staat.projecten || []).filter((x) => x.id !== p.id).concat([p]);
       vulProjectKeuze(project);
       $('d-project-nieuw').value = '';
+      $('d-project-aannemer').value = '';
     }
     const r = await api('POST', 'api/dagboek', {
       datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: vrij ? null : staat.soortKeus,
@@ -824,14 +857,14 @@ async function dagBewaren() {
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value) } : {}),
     });
     onthoud(LAATSTE_KLANT, klant);
-    onthoud(LAATSTE_PROJECT + klant, project);
     meld('Opgeschreven: ' + r.dag_tekst + ', ' + r.aantal_tekst + ' × ' + r.omschrijving +
-      (r.project_naam ? ' op ' + r.project_naam : '') + '.');
+      (r.project_tekst ? ' op ' + r.project_tekst : '') + '.');
     $('d-aantal').value = '1';
     $('d-notitie').value = '';
     $('d-vrij-naam').value = '';
     $('d-vrij-prijs').value = '';
     $('d-vrij-tarief').value = '';
+    $('d-project').value = '';  // volgende keer weer Geen project
     await toonDagboek();
   } catch (e) {
     meld(e.message, 'fout');
@@ -866,7 +899,7 @@ function toonOpen(open) {
     let totaal = 0;
     for (const [pid, groep] of groepen) {
       let sub = 0;
-      if (metKoppen) kaart.appendChild(el('h3', 'd-project-kop', pid ? groep[0].project_naam : 'Zonder project'));
+      if (metKoppen) kaart.appendChild(el('h3', 'd-project-kop', pid ? groep[0].project_tekst : 'Zonder project'));
       const ul = el('ul', 'lijst dagen');
       for (const r of groep) {
         sub += r.bedrag;
@@ -885,7 +918,7 @@ function toonOpen(open) {
       totaal += sub;
       if (metKoppen && groepen.length > 1) {
         const rij = el('div', 'totaalrij d-project-sub');
-        rij.appendChild(el('span', null, (pid ? groep[0].project_naam : 'Zonder project') + ' samen'));
+        rij.appendChild(el('span', null, (pid ? groep[0].project_tekst : 'Zonder project') + ' samen'));
         rij.appendChild(el('span', 'bedrag', euroTekst(sub)));
         if (pid) {
           const alleen = el('button', 'knop zacht klein-knop', 'Factuur van dit project');
@@ -918,7 +951,7 @@ function toonOud(rijen) {
     const li = el('li', 'dag');
     const links = el('div', 'dag-tekst');
     links.appendChild(el('strong', null, r.dag_tekst));
-    links.appendChild(el('span', null, r.aantal_tekst + ' × ' + r.omschrijving + ' · ' + (r.project_naam || r.klant_naam)));
+    links.appendChild(el('span', null, r.aantal_tekst + ' × ' + r.omschrijving + ' · ' + (r.project_tekst || r.klant_naam)));
     li.appendChild(links);
     li.appendChild(el('span', 'label', r.factuur_nummer));
     ul.appendChild(li);
@@ -1333,8 +1366,7 @@ function koppel() {
   $('d-vrij-prijs').addEventListener('input', dagBedrag);
   $('d-datum').addEventListener('change', () => { staat.datumZelf = true; });
   $('d-bewaar').addEventListener('click', dagBewaren);
-  $('d-klant').addEventListener('change', () => vulProjectKeuze());
-  $('d-project').addEventListener('change', projectGekozen);
+  $('d-klant').addEventListener('change', klantGekozen);
   $('pr-bewaar').addEventListener('click', bewaarProject);
   $('pr-annuleer').addEventListener('click', toonProjectenLijst);
   $('pr-nieuw').addEventListener('click', () => bewerkProject(null));

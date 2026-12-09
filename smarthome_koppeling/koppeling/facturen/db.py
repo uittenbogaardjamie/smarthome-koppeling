@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS projecten (
     id       INTEGER PRIMARY KEY,
     klant_id INTEGER NOT NULL REFERENCES klanten(id),
     naam     TEXT NOT NULL,
+    aannemer TEXT NOT NULL DEFAULT '',
     klaar    INTEGER NOT NULL DEFAULT 0,
     gemaakt  TEXT NOT NULL
 );
@@ -117,6 +118,9 @@ class Opslag:
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(dagboek)").fetchall()}
             if "project_id" not in kolommen:  # dagboek van voor de projecten
                 con.execute("ALTER TABLE dagboek ADD COLUMN project_id INTEGER REFERENCES projecten(id)")
+            kolommen = {r["name"] for r in con.execute("PRAGMA table_info(projecten)").fetchall()}
+            if "aannemer" not in kolommen:  # aannemer per project (0.4.37), bijvoorbeeld Dura
+                con.execute("ALTER TABLE projecten ADD COLUMN aannemer TEXT NOT NULL DEFAULT ''")
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(klanten)").fetchall()}
             if "btw_id" not in kolommen:  # nodig bij btw verlegd (0.4.27)
                 con.execute("ALTER TABLE klanten ADD COLUMN btw_id TEXT NOT NULL DEFAULT ''")
@@ -332,7 +336,7 @@ class Opslag:
             if con.execute("DELETE FROM werksoorten WHERE id = ?", (wid,)).rowcount == 0:
                 raise OpslagFout("Dit soort werk bestaat niet (meer).", 404)
 
-    _DAG_SQL = ("SELECT d.*, k.naam AS klant_naam, f.nummer AS factuur_nummer, p.naam AS project_naam "
+    _DAG_SQL = ("SELECT d.*, k.naam AS klant_naam, f.nummer AS factuur_nummer, p.naam AS project_naam, p.aannemer AS project_aannemer "
                 "FROM dagboek d JOIN klanten k ON k.id = d.klant_id LEFT JOIN facturen f ON f.id = d.factuur_id "
                 "LEFT JOIN projecten p ON p.id = d.project_id")
 
@@ -392,9 +396,9 @@ class Opslag:
             r = con.execute(self._PROJECT_SQL + " WHERE p.id = ?", (pid,)).fetchone()
         return dict(r) if r else None
 
-    def nieuw_project(self, klant_id: int, naam: str) -> int:
+    def nieuw_project(self, klant_id: int, naam: str, aannemer: str = "") -> int:
         """Bestaat er bij deze klant al een project met deze naam (hoofdletters tellen niet), dan dat project
-        (weer uit 'klaar' gehaald) in plaats van een tweede."""
+        (weer uit 'klaar' gehaald) in plaats van een tweede; een ingevulde aannemer komt er dan bij."""
         with self._schrijf() as con:
             if not con.execute("SELECT 1 FROM klanten WHERE id = ?", (klant_id,)).fetchone():
                 raise OpslagFout("Kies een klant.", 422)
@@ -402,13 +406,16 @@ class Opslag:
                             (klant_id, naam)).fetchone()
             if r:
                 con.execute("UPDATE projecten SET klaar = 0 WHERE id = ?", (r["id"],))
+                if aannemer:
+                    con.execute("UPDATE projecten SET aannemer = ? WHERE id = ?", (aannemer, r["id"]))
                 return r["id"]
             if con.execute("SELECT COUNT(*) FROM projecten").fetchone()[0] >= MAX_PROJECTEN:
                 raise OpslagFout("Er kunnen geen projecten meer bij. Haal eerst oude projecten weg.")
-            return con.execute("INSERT INTO projecten (klant_id, naam, klaar, gemaakt) VALUES (?, ?, 0, ?)",
-                               (klant_id, naam, datetime.now().isoformat(timespec="seconds"))).lastrowid
+            return con.execute("INSERT INTO projecten (klant_id, naam, aannemer, klaar, gemaakt) VALUES (?, ?, ?, 0, ?)",
+                               (klant_id, naam, aannemer, datetime.now().isoformat(timespec="seconds"))).lastrowid
 
-    def wijzig_project(self, pid: int, naam: str, klaar: bool) -> None:
+    def wijzig_project(self, pid: int, naam: str, klaar: bool, aannemer: str | None = None) -> None:
+        """aannemer None = laten zoals hij is."""
         with self._schrijf() as con:
             r = con.execute("SELECT klant_id FROM projecten WHERE id = ?", (pid,)).fetchone()
             if not r:
@@ -417,6 +424,8 @@ class Opslag:
                            (r["klant_id"], naam, pid)).fetchone():
                 raise OpslagFout("Deze klant heeft al een project met die naam.")
             con.execute("UPDATE projecten SET naam = ?, klaar = ? WHERE id = ?", (naam, 1 if klaar else 0, pid))
+            if aannemer is not None:
+                con.execute("UPDATE projecten SET aannemer = ? WHERE id = ?", (aannemer, pid))
 
     def verwijder_project(self, pid: int) -> None:
         with self._schrijf() as con:

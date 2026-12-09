@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.37
+
+- **Facturen, projecten:** bij een project kun je nu ook de **aannemer** invullen (bijvoorbeeld Dura), bij "+ Nieuw project" in het dagboek of later bij Klanten → het project. Die staat dan achter de projectnaam, op het scherm en op de factuurregel: "ma 7 dec: Keuken plaatsen (Nieuwbouw De Weide, Dura)".
+- **Project kiezen gaat nu met knoppen** die altijd openstaan, net als de soorten werk. Het begint altijd op **Geen project** (ook na elke keer opschrijven). Kies je een andere klant, dan lichten de projectknoppen even op.
+
 ## 0.4.36
 
 - **Facturen, werkdagboek:** naast je soorten werk staat nu de knop **Iets anders**. Daar vul je zelf in wat je gedaan hebt en de prijs per stuk, voor die ene keer (handig voor afwijkend werk). Het komt gewoon op de factuur van die klant.
