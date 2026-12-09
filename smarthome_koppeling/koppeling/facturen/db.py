@@ -136,6 +136,11 @@ class Opslag:
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(werksoorten)").fetchall()}
             if "project_id" not in kolommen:  # soort werk alleen bij één project (0.4.43); leeg = overal
                 con.execute("ALTER TABLE werksoorten ADD COLUMN project_id INTEGER REFERENCES projecten(id)")
+            if "eenheid" not in kolommen:  # eenheid (0.4.45): stuk, m, m2 of uur
+                con.execute("ALTER TABLE werksoorten ADD COLUMN eenheid TEXT NOT NULL DEFAULT 'stuk'")
+            kolommen = {r["name"] for r in con.execute("PRAGMA table_info(dagboek)").fetchall()}
+            if "eenheid" not in kolommen:  # eenheid van de soort werk bij het opschrijven (0.4.45)
+                con.execute("ALTER TABLE dagboek ADD COLUMN eenheid TEXT NOT NULL DEFAULT 'stuk'")
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(klanten)").fetchall()}
             if "btw_id" not in kolommen:  # nodig bij btw verlegd (0.4.27)
                 con.execute("ALTER TABLE klanten ADD COLUMN btw_id TEXT NOT NULL DEFAULT ''")
@@ -337,16 +342,17 @@ class Opslag:
             if con.execute("SELECT COUNT(*) FROM werksoorten").fetchone()[0] >= 200:
                 raise OpslagFout("Er kunnen geen soorten werk meer bij.")
             self._project_bestaat(con, w.get("project_id"))
-            return con.execute("INSERT INTO werksoorten (naam, prijs, tarief, verborgen, project_id) VALUES (?, ?, ?, ?, ?)",
+            return con.execute("INSERT INTO werksoorten (naam, prijs, tarief, verborgen, project_id, eenheid) "
+                               "VALUES (?, ?, ?, ?, ?, ?)",
                                (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0,
-                                w.get("project_id"))).lastrowid
+                                w.get("project_id"), w.get("eenheid") or "stuk")).lastrowid
 
     def wijzig_werksoort(self, wid: int, w: dict) -> None:
         with self._schrijf() as con:
             self._project_bestaat(con, w.get("project_id"))
-            c = con.execute("UPDATE werksoorten SET naam = ?, prijs = ?, tarief = ?, verborgen = ?, project_id = ? "
-                            "WHERE id = ?", (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0,
-                                             w.get("project_id"), wid))
+            c = con.execute("UPDATE werksoorten SET naam = ?, prijs = ?, tarief = ?, verborgen = ?, project_id = ?, "
+                            "eenheid = ? WHERE id = ?", (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0,
+                                                         w.get("project_id"), w.get("eenheid") or "stuk", wid))
             if c.rowcount == 0:
                 raise OpslagFout("Dit soort werk bestaat niet (meer).", 404)
             if w.get("project_id") is not None:  # alleen bij één project: geen eigen prijzen bij andere projecten
@@ -410,9 +416,10 @@ class Opslag:
             nu = datetime.now().isoformat(timespec="seconds")
             return [con.execute(
                 "INSERT INTO dagboek (datum, klant_id, werksoort_id, omschrijving, aantal, prijs, tarief, notitie, "
-                "project_id, tot, gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "project_id, tot, eenheid, gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (r["datum"], r["klant_id"], r["werksoort_id"], r["omschrijving"], r["aantal"], r["prijs"],
-                 r["tarief"], r["notitie"], r.get("project_id"), r.get("tot"), nu)).lastrowid for r in rijen]
+                 r["tarief"], r["notitie"], r.get("project_id"), r.get("tot"), r.get("eenheid") or "stuk",
+                 nu)).lastrowid for r in rijen]
 
     def verwijder_dagregel(self, did: int) -> None:
         with self._schrijf() as con:

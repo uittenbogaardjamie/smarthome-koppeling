@@ -60,7 +60,10 @@
       <div class="d-soorten" id="d-soorten"></div>
       <div class="d-rij" id="d-vrij" hidden>
         <label class="veld breed"><span>Wat heb je gedaan? (komt op de factuur)</span><input id="d-vrij-naam" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Extra stopcontact verplaatsen"></label>
-        <label class="veld"><span>Prijs per stuk, zonder btw</span><input id="d-vrij-prijs" inputmode="decimal" maxlength="30" autocomplete="off" placeholder="0,00"></label>
+        <label class="veld"><span>Prijs, zonder btw</span><input id="d-vrij-prijs" inputmode="decimal" maxlength="30" autocomplete="off" placeholder="0,00"></label>
+        <label class="veld"><span>Per</span>
+          <select id="d-vrij-eenheid"><option value="stuk">stuk</option><option value="m">meter</option><option value="m2">m²</option><option value="uur">uur</option></select>
+        </label>
         <label class="veld" id="d-vrij-tarief-veld"><span>Btw</span>
           <select id="d-vrij-tarief"><option value="">Gewoon tarief</option><option value="21">21%</option><option value="9">9%</option><option value="0">0%</option></select>
         </label>
@@ -97,13 +100,16 @@
 
     <details class="kaart" id="d-soorten-beheer">
       <summary><h2>Soorten werk en prijzen</h2></summary>
-      <p class="uitleg">Wat je doet en wat je er per stuk voor rekent, zonder btw. Een nieuwe prijs geldt alleen voor wat je daarna opschrijft.</p>
+      <p class="uitleg">Wat je doet en wat je ervoor rekent (per stuk, meter, m² of uur), zonder btw. Een nieuwe prijs geldt alleen voor wat je daarna opschrijft.</p>
       <ul class="lijst" id="ws-lijst"></ul>
       <div class="ingesprongen" id="ws-bewerk" hidden>
         <h3 id="ws-titel">Soort werk erbij</h3>
         <div class="raster2">
           <label class="veld breed"><span>Naam (komt op de factuur)</span><input id="ws-naam" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Blokjes plaatsen"></label>
-          <label class="veld"><span>Prijs per stuk</span><input id="ws-prijs" inputmode="decimal" maxlength="30" autocomplete="off" placeholder="0,00"></label>
+          <label class="veld"><span>Prijs</span><input id="ws-prijs" inputmode="decimal" maxlength="30" autocomplete="off" placeholder="0,00"></label>
+          <label class="veld"><span>Per</span>
+            <select id="ws-eenheid"><option value="stuk">stuk</option><option value="m">meter</option><option value="m2">m²</option><option value="uur">uur</option></select>
+          </label>
           <label class="veld" id="ws-tarief-veld"><span>Btw</span>
             <select id="ws-tarief"><option value="">Gewoon tarief</option><option value="21">21%</option><option value="9">9%</option><option value="0">0%</option></select>
           </label>

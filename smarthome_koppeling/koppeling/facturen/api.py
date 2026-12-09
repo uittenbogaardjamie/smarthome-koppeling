@@ -213,9 +213,28 @@ BEREKEN_IN = (("regels", _lijst(REGEL_IN, 0, 50), []),)
 FACTUUR_IN = (("klant_id", _geheel(), VERPLICHT), ("datum", _datum, VERPLICHT),
               ("regels", _lijst(REGEL_IN, 1, 50), VERPLICHT), ("ook_naar_klant", _janee, False),
               ("aanvraag", _aanvraag, None), ("dagboek", _ids(), None))
+# eenheid van een soort werk (0.4.45): de prijs geldt per stuk, per meter, per m² of per uur
+EENHEDEN = ("stuk", "m", "m2", "uur")
+EENHEID_KORT = {"stuk": "", "m": "m", "m2": "m²", "uur": "uur"}
+
+
+def _per(eenheid: str | None) -> str:
+    """'per stuk', 'per m', 'per m²', 'per uur'."""
+    return "per " + (EENHEID_KORT.get(eenheid or "stuk") or "stuk")
+
+
+def _met_eenheid(aantal: int, naam: str, eenheid: str | None) -> str:
+    """Voor een samengevoegde regel: '12,5 m Blad', '3 uur Montage', '2 × Kast', 'Kast' (één stuk)."""
+    kort = EENHEID_KORT.get(eenheid or "stuk")
+    if kort:
+        return f"{geld.aantal_tekst(aantal)} {kort} {naam}"
+    return naam if aantal == 1000 else f"{geld.aantal_tekst(aantal)} × {naam}"
+
+
 WERKSOORT_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("prijs", _tekst(30, kaal=True), VERPLICHT),
                 ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("verborgen", _janee, False),
-                ("project_id", _of_niets(_geheel()), None))  # alleen bij dit project (0.4.43); leeg = overal
+                ("project_id", _of_niets(_geheel()), None),  # alleen bij dit project (0.4.43); leeg = overal
+                ("eenheid", _keuze(*EENHEDEN), "stuk"))  # 0.4.45
 def _prijslijst(v, loc):
     """{"<werksoort_id>": "<prijs>"} voor eigen prijzen per project (0.4.42); None = laten staan."""
     if v is None:
@@ -239,7 +258,8 @@ DAGREGEL_IN = (("datum", _datum, VERPLICHT), ("klant_id", _geheel(), VERPLICHT),
                ("notitie", _tekst(100), ""), ("project_id", _of_niets(_geheel()), None),
                ("omschrijving", _tekst(100), ""), ("prijs", _tekst(30, kaal=True), ""),
                ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("tot", _of_niets(_datum), None),
-               ("items", _of_niets(_lijst(ITEM_IN, 1, 50)), None), ("apart", _janee, False))  # meer handelingen op een dag (0.4.42)
+               ("items", _of_niets(_lijst(ITEM_IN, 1, 50)), None), ("apart", _janee, False),
+               ("eenheid", _keuze(*EENHEDEN), "stuk"))  # bij iets anders (0.4.45)  # meer handelingen op een dag (0.4.42)
 # van/tot (0.4.38): alleen de open regels in die periode, bijvoorbeeld één week (maandag t/m zondag)
 VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geheel()), None),
                ("van", _of_niets(_datum), None), ("tot", _of_niets(_datum), None))
@@ -381,7 +401,8 @@ def _dagen_kort(van: str, tot: str | None) -> str:
 def _werksoort_naar_buiten(w: dict) -> dict:
     return {"id": w["id"], "naam": w["naam"], "prijs_tekst": geld.euro(w["prijs"]),
             "prijs_kaal": geld.bedrag_kaal(w["prijs"]), "tarief": w["tarief"],
-            "verborgen": bool(w["verborgen"]), "gebruikt": w.get("gebruikt", 0), "project_id": w.get("project_id")}
+            "verborgen": bool(w["verborgen"]), "gebruikt": w.get("gebruikt", 0), "project_id": w.get("project_id"),
+            "eenheid": w.get("eenheid") or "stuk", "per": _per(w.get("eenheid"))}
 
 
 def _dagregel_naar_buiten(r: dict) -> dict:
@@ -390,6 +411,7 @@ def _dagregel_naar_buiten(r: dict) -> dict:
             "klant_id": r["klant_id"],
             "klant_naam": r["klant_naam"], "werksoort_id": r["werksoort_id"], "omschrijving": r["omschrijving"],
             "aantal_tekst": geld.aantal_tekst(r["aantal"]), "prijs_tekst": geld.euro(r["prijs"]),
+            "eenheid": r.get("eenheid") or "stuk", "per": _per(r.get("eenheid")),
             "bedrag": b, "bedrag_tekst": geld.euro(b), "notitie": r["notitie"],
             "project_id": r.get("project_id"), "project_naam": r.get("project_naam") or "",
             "project_aannemer": r.get("project_aannemer") or "", "project_tekst": _project_tekst(r),
@@ -419,6 +441,11 @@ def _werksoort_lezen(w: dict) -> dict:
     return dict(w, prijs=prijs)
 
 
+def _per_erbij(r: dict) -> str:
+    """' per m' achter de omschrijving op de factuur; niets bij per stuk (zoals voor 0.4.45)."""
+    return f" {_per(r.get('eenheid'))}" if EENHEID_KORT.get(r.get("eenheid") or "stuk") else ""
+
+
 def _voorstel_regels(rijen: list[dict]) -> list[dict]:
     """Open dagregels -> regels voor een nieuwe factuur. Eén regel per dag ('ma 30 nov: Blokjes plaatsen (Project X)');
     zijn het er meer dan 50, dan één regel per soort werk, project en prijs ('Blokjes plaatsen, Project X (30 nov t/m
@@ -432,12 +459,13 @@ def _voorstel_regels(rijen: list[dict]) -> list[dict]:
         extra = ", ".join(x for x in (r.get("project_aannemer") or "", r.get("project_naam") or "", r["notitie"]) if x)
         return f" ({extra})" if extra else ""
     if len(rijen) <= 50:
-        return [regel(f"{_dagen_kort(r['datum'], r.get('tot'))}: {r['omschrijving']}{erbij(r)}", r["aantal"], r["prijs"],
-                      r["tarief"])
+        return [regel(f"{_dagen_kort(r['datum'], r.get('tot'))}: {r['omschrijving']}{_per_erbij(r)}{erbij(r)}",
+                      r["aantal"], r["prijs"], r["tarief"])
                 for r in rijen]
     groepen: dict[tuple, dict] = {}
     for r in rijen:
-        oms = ", ".join(x for x in (r["omschrijving"], r.get("project_aannemer") or "", r.get("project_naam") or "") if x)
+        oms = ", ".join(x for x in (r["omschrijving"] + _per_erbij(r), r.get("project_aannemer") or "",
+                                    r.get("project_naam") or "") if x)
         g = groepen.setdefault((oms, r["prijs"], r["tarief"]),
                                {"aantal": 0, "van": r["datum"], "tot": r["datum"]})
         g["aantal"] += r["aantal"]
@@ -768,8 +796,9 @@ class Facturen:
             if not r["omschrijving"]:
                 raise Fout("Vul in wat je gedaan hebt.")
             if not r["prijs"].strip():
-                raise Fout("Vul de prijs per stuk in.")
-            w = _werksoort_lezen({"id": None, "naam": r["omschrijving"], "prijs": r["prijs"], "tarief": r["tarief"]})
+                raise Fout("Vul de prijs in.")
+            w = _werksoort_lezen({"id": None, "naam": r["omschrijving"], "prijs": r["prijs"], "tarief": r["tarief"],
+                                  "eenheid": r["eenheid"]})
         try:
             aantal = geld.lees_aantal(r["aantal"])
         except geld.GeldFout as e:
@@ -777,7 +806,7 @@ class Facturen:
         if aantal < 0:
             raise Fout("Het aantal moet meer dan 0 zijn.")
         did = self.opslag.nieuwe_dagregel(dict(basis, werksoort_id=w["id"], omschrijving=w["naam"], aantal=aantal,
-                                               prijs=w["prijs"], tarief=w["tarief"]))
+                                               prijs=w["prijs"], tarief=w["tarief"], eenheid=w.get("eenheid")))
         rij = next((x for x in self.opslag.dagregels(True, r["klant_id"], max_=1000) if x["id"] == did), None)
         return _dagregel_naar_buiten(rij)
 
@@ -814,10 +843,9 @@ class Facturen:
             if len(lijst) == 1 or r["apart"]:
                 for w, aantal, prijs in lijst:
                     rijen.append(dict(basis, werksoort_id=w["id"], omschrijving=w["naam"], aantal=aantal, prijs=prijs,
-                                      tarief=tarief))
+                                      tarief=tarief, eenheid=w.get("eenheid")))
                 continue
-            oms = ", ".join(w["naam"] if aantal == 1000 else f"{geld.aantal_tekst(aantal)} × {w['naam']}"
-                            for w, aantal, _ in lijst)
+            oms = ", ".join(_met_eenheid(aantal, w["naam"], w.get("eenheid")) for w, aantal, _ in lijst)
             if len(oms) > 180:
                 raise Fout("Te veel verschillende dingen voor één regel. Schrijf het in twee keer op.")
             totaal = sum(geld.regel_bedrag(aantal, prijs) for _, aantal, prijs in lijst)

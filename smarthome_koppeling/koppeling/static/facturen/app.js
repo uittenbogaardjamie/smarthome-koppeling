@@ -829,6 +829,20 @@ function projectPrijs(w) {
     : { kaal: w.prijs_kaal, tekst: w.prijs_tekst, eigen: false };
 }
 
+// eenheid (0.4.45): '12,5 m Blad', '3 uur Montage', '2 × Kast', 'Kast'
+const EENHEID_KORT = { stuk: '', m: 'm', m2: 'm²', uur: 'uur' };
+function metEenheid(n, naam, eenheid) {
+  const kort = EENHEID_KORT[eenheid || 'stuk'];
+  if (kort) return aantalTekst(n) + ' ' + kort + ' ' + naam;
+  return n === 1 ? naam : aantalTekst(n) + ' × ' + naam;
+}
+const perTekst = (w) => w.per || 'per stuk';
+// dagregel op het scherm: '12,5 m Blad' of, zoals altijd, '1 × Kast'
+function regelTekst(r) {
+  const kort = EENHEID_KORT[r.eenheid || 'stuk'];
+  return r.aantal_tekst + (kort ? ' ' + kort + ' ' : ' × ') + r.omschrijving;
+}
+
 function leesAantal(tekst) {
   const t = String(tekst || '').replace(/\s/g, '').replace(',', '.');
   return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
@@ -862,10 +876,10 @@ function toonTegels() {
     const tegel = el('div', 'd-soort' + (n > 0 ? ' gekozen' : ''));
     const b = el('button', 'd-soort-knop');
     b.type = 'button';
-    b.setAttribute('aria-label', w.naam + ', ' + pr.tekst + ' per stuk' + (n > 0 ? ', ' + aantalTekst(n) + ' gekozen' : '') +
+    b.setAttribute('aria-label', w.naam + ', ' + pr.tekst + ' ' + perTekst(w) + (n > 0 ? ', ' + aantalTekst(n) + ' gekozen' : '') +
       '. Tik voor één meer.');
     b.appendChild(el('strong', null, w.naam));
-    b.appendChild(el('span', null, pr.tekst + ' per stuk' + (pr.eigen ? ' (dit project)' : '') +
+    b.appendChild(el('span', null, pr.tekst + ' ' + perTekst(w) + (pr.eigen ? ' (dit project)' : '') +
       (w.project_id !== null && w.project_id !== undefined ? ' · alleen dit project' : '')));
     b.addEventListener('click', () => zetTeller(w.id, (staat.tellers[w.id] || 0) + 1));
     tegel.appendChild(b);
@@ -904,6 +918,22 @@ function toonTegels() {
     if (staat.vrij) $('d-vrij-naam').focus();
   });
   s.appendChild(vrij);
+  // Meerwerk (0.4.45): iets anders met 'Meerwerk: ' ervoor, zodat het op de factuur herkenbaar is
+  const meer = el('button', 'd-soort d-soort-vrij');
+  meer.type = 'button';
+  meer.appendChild(el('strong', null, 'Meerwerk'));
+  meer.appendChild(el('span', null, 'zelf invullen'));
+  meer.addEventListener('click', () => {
+    staat.vrij = true;
+    staat.tellers = {};
+    toonTegels();
+    dagBedrag();
+    const n = $('d-vrij-naam');
+    if (!/^Meerwerk:/i.test(n.value)) n.value = 'Meerwerk: ' + n.value;
+    n.focus();
+    n.setSelectionRange(n.value.length, n.value.length);
+  });
+  s.appendChild(meer);
   $('d-vrij').hidden = !staat.vrij;
   const pv = $('d-project').value;
   $('d-vrij-bewaar-veld').hidden = !pv || pv === GEEN_PROJECT;  // bij Nieuw project en Particulier kan het ook
@@ -940,7 +970,7 @@ function dagBedrag() {
     const n = dagAantal();
     const prijs = prijsCenten($('d-vrij-prijs').value);
     uit.textContent = prijs > 0 && n > 0
-      ? aantalTekst(n) + ' × ' + euroTekst(prijs) + ' = ' + euroTekst(Math.round(n * prijs)) + ' (zonder btw)' : '';
+      ? aantalTekst(n) + (EENHEID_KORT[$('d-vrij-eenheid').value] ? ' ' + EENHEID_KORT[$('d-vrij-eenheid').value] : '') + ' × ' + euroTekst(prijs) + ' = ' + euroTekst(Math.round(n * prijs)) + ' (zonder btw)' : '';
     return;
   }
   let totaal = 0;
@@ -949,7 +979,7 @@ function dagBedrag() {
     const n = tellers[w.id];
     if (!n) continue;
     totaal += Math.round(n * prijsCenten(projectPrijs(w).kaal));
-    delen.push(n === 1 ? w.naam : aantalTekst(n) + ' × ' + w.naam);
+    delen.push(metEenheid(n, w.naam, w.eenheid));
   }
   uit.textContent = delen.length ? 'Totaal: ' + euroTekst(totaal) + ' zonder btw (' + delen.join(', ') + ')' : '';
 }
@@ -974,7 +1004,7 @@ async function dagBewaren() {
   const items = Object.entries(staat.tellers || {}).map(([id, n]) => ({ werksoort_id: Number(id), aantal: aantalTekst(n) }));
   if (!vrij && !items.length) { meld('Tik aan wat je gedaan hebt.', 'fout'); return; }
   if (vrij && !$('d-vrij-naam').value.trim()) { meld('Vul in wat je gedaan hebt.', 'fout'); $('d-vrij-naam').focus(); return; }
-  if (vrij && !$('d-vrij-prijs').value.trim()) { meld('Vul de prijs per stuk in.', 'fout'); $('d-vrij-prijs').focus(); return; }
+  if (vrij && !$('d-vrij-prijs').value.trim()) { meld('Vul de prijs in.', 'fout'); $('d-vrij-prijs').focus(); return; }
   if (!klant) { meld('Kies voor wie.', 'fout'); return; }
   let project = $('d-project').value;
   if (!project) { meld('Kies een project (of Geen project).', 'fout'); wijsProjectAan(); return; }
@@ -1009,19 +1039,20 @@ async function dagBewaren() {
     if (vrij && $('d-vrij-bewaar').checked && project !== GEEN_PROJECT) {
       // eerst de nieuwe knop bij dit project, dan de dag met die knop
       vrijSoort = await api('POST', 'api/werksoorten', { naam: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value,
-        tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value), project_id: Number(project) });
+        tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value), project_id: Number(project),
+        eenheid: $('d-vrij-eenheid').value });
     }
     const r = await api('POST', 'api/dagboek', {
       datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: null, notitie, tot,
       project_id: project !== GEEN_PROJECT ? Number(project) : null,
       ...(vrijSoort ? { aantal: $('d-aantal').value, werksoort_id: vrijSoort.id } : vrij ? { aantal: $('d-aantal').value,
-        omschrijving: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value,
+        omschrijving: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value, eenheid: $('d-vrij-eenheid').value,
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value) }
         : { aantal: '1', items, apart: $('d-apart').checked }),
     });
     onthoud(LAATSTE_KLANT, klant);
     if (!vrij) onthoud(APART, $('d-apart').checked ? '1' : '');
-    meld('Opgeschreven: ' + r.dag_tekst + ', ' + (vrij ? r.aantal_tekst + ' × ' + r.omschrijving : r.totaal_tekst) +
+    meld('Opgeschreven: ' + r.dag_tekst + ', ' + (vrij ? regelTekst(r) : (r.totaal_tekst || r.bedrag_tekst)) +
       (r.project_tekst ? ' op ' + r.project_tekst : '') + '.');
     staat.tellers = {};
     staat.vrij = false;
@@ -1032,6 +1063,7 @@ async function dagBewaren() {
     $('d-particulier').value = '';
     zetMeerDagen(false);
     $('d-vrij-naam').value = '';
+    $('d-vrij-eenheid').value = 'stuk';
     $('d-vrij-prijs').value = '';
     $('d-vrij-tarief').value = '';
     $('d-project').value = '';  // volgende keer weer Geen project
@@ -1076,7 +1108,7 @@ function toonOpen(open) {
         const li = el('li', 'dag');
         const links = el('div', 'dag-tekst');
         links.appendChild(el('strong', null, r.dag_tekst));
-        links.appendChild(el('span', null, r.aantal_tekst + ' × ' + r.omschrijving + (r.notitie ? ' (' + r.notitie + ')' : '')));
+        links.appendChild(el('span', null, regelTekst(r) + (r.notitie ? ' (' + r.notitie + ')' : '')));
         li.appendChild(links);
         li.appendChild(el('span', 'dag-bedrag', r.bedrag_tekst));
         li.appendChild(zekerKnop('Weg', async () => {
@@ -1155,7 +1187,7 @@ function toonOud(rijen) {
     const li = el('li', 'dag');
     const links = el('div', 'dag-tekst');
     links.appendChild(el('strong', null, r.dag_tekst));
-    links.appendChild(el('span', null, r.aantal_tekst + ' × ' + r.omschrijving + ' · ' + (r.project_tekst || r.klant_naam)));
+    links.appendChild(el('span', null, regelTekst(r) + ' · ' + (r.project_tekst || r.klant_naam)));
     li.appendChild(links);
     li.appendChild(el('span', 'label', r.factuur_nummer));
     ul.appendChild(li);
@@ -1180,7 +1212,7 @@ function toonSoortenLijst() {
     const k = el('button', 'klantknop');
     k.type = 'button';
     k.appendChild(el('strong', null, w.naam));
-    k.appendChild(el('span', 'klein', w.prijs_tekst + ' per stuk' + (w.tarief !== null && !zonderBtw(staat.inst.btw_regeling) ? ', btw ' + w.tarief + '%' : '')));
+    k.appendChild(el('span', 'klein', w.prijs_tekst + ' ' + perTekst(w) + (w.tarief !== null && !zonderBtw(staat.inst.btw_regeling) ? ', btw ' + w.tarief + '%' : '')));
     if (w.project_id !== null && w.project_id !== undefined) {
       const pr = (staat.projecten || []).find((x) => x.id === w.project_id);
       k.appendChild(el('span', 'label', 'alleen ' + (pr ? pr.naam : 'één project')));
@@ -1199,6 +1231,7 @@ function bewerkSoort(w) {
   $('ws-titel').textContent = w ? 'Soort werk wijzigen' : 'Soort werk erbij';
   $('ws-naam').value = w ? w.naam : '';
   $('ws-prijs').value = w ? w.prijs_kaal : '';
+  $('ws-eenheid').value = w ? (w.eenheid || 'stuk') : 'stuk';
   $('ws-tarief').value = w && w.tarief !== null ? String(w.tarief) : '';
   $('ws-verborgen').checked = !!(w && w.verborgen);
   // bij welk project (0.4.43): alle projecten, of één open project (met de klant erbij)
@@ -1223,7 +1256,7 @@ function bewerkSoort(w) {
 
 async function bewaarSoort() {
   const t = $('ws-tarief').value;
-  const data = { naam: $('ws-naam').value, prijs: $('ws-prijs').value, tarief: t === '' ? null : Number(t),
+  const data = { naam: $('ws-naam').value, prijs: $('ws-prijs').value, eenheid: $('ws-eenheid').value, tarief: t === '' ? null : Number(t),
     verborgen: $('ws-verborgen').checked, project_id: $('ws-project').value ? Number($('ws-project').value) : null };
   try {
     const w = staat.soortBewerk === 'nieuw'
@@ -1585,6 +1618,7 @@ function koppel() {
   $('d-plus').addEventListener('click', () => telAantal(1));
   $('d-aantal').addEventListener('input', dagBedrag);
   $('d-vrij-prijs').addEventListener('input', dagBedrag);
+  $('d-vrij-eenheid').addEventListener('change', dagBedrag);
   $('d-datum').addEventListener('change', () => { staat.datumZelf = true; });
   $('d-meer-dagen').addEventListener('click', () => zetMeerDagen($('d-tot-veld').hidden));
   $('d-bewaar').addEventListener('click', dagBewaren);

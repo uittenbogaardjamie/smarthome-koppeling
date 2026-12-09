@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.45
+
+- **Facturen, eenheden:** een soort werk heeft nu een prijs **per stuk, per meter, per m² of per uur** (kies bij **Soorten werk en prijzen** onder **Per**). Kommagetallen kunnen ook, bijvoorbeeld 12,5 m. Op de tegel, in het totaal en op de factuur staat de eenheid erbij ("12,5 m Blad monteren", "Blad monteren per m"). Oude soorten werk blijven per stuk.
+- **Facturen, Meerwerk:** nieuwe tegel **Meerwerk** in het dagboek. Die werkt als Iets anders, met "Meerwerk:" vooraan, zodat het op de factuur herkenbaar is. Ook bij Iets anders kies je nu per stuk, meter, m² of uur.
+
 ## 0.4.44
 
 - **Facturen, Klopt dit?:** nieuwe knop **Preview PDF**. Je ziet de factuur zoals hij eruit gaat zien, met groot CONCEPT erover. Er wordt dan nog niets vastgelegd en er gaat geen nummer af; dat gebeurt pas bij **Maak factuur**.
