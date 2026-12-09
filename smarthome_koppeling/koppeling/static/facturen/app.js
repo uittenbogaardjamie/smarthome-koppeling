@@ -1092,11 +1092,18 @@ function zichtbareSoorten() {
 
 function toonTegels() {
   staat.tellers = staat.tellers || {};
-  const zichtbaar = zichtbareSoorten();
+  // Dienst of product (0.4.50): eerst het werk, dan wat je levert; met een kopje als er producten zijn
+  const alleZichtbaar = zichtbareSoorten();
+  const zichtbaar = alleZichtbaar.filter((w) => w.soort !== 'product').concat(alleZichtbaar.filter((w) => w.soort === 'product'));
+  const metKopjes = zichtbaar.some((w) => w.soort === 'product');
   for (const id of Object.keys(staat.tellers)) if (!zichtbaar.some((w) => String(w.id) === id)) delete staat.tellers[id];
   const s = $('d-soorten');
   leeg(s);
+  let vorigeSoort = null;
   for (const w of zichtbaar) {
+    const soort = w.soort === 'product' ? 'product' : 'dienst';
+    if (metKopjes && soort !== vorigeSoort) s.appendChild(el('h3', 'd-soorten-kop', soort === 'product' ? 'Producten' : 'Werk'));
+    vorigeSoort = soort;
     const n = staat.tellers[w.id] || 0;
     const pr = projectPrijs(w);
     const tegel = el('div', 'd-soort' + (n > 0 ? ' gekozen' : ''));
@@ -1131,6 +1138,7 @@ function toonTegels() {
     }
     s.appendChild(tegel);
   }
+  if (metKopjes) s.appendChild(el('h3', 'd-soorten-kop', 'Iets anders'));
   const vrij = el('button', 'd-soort d-soort-vrij' + (staat.vrij ? ' gekozen' : ''));
   vrij.type = 'button';
   vrij.setAttribute('aria-pressed', staat.vrij ? 'true' : 'false');
@@ -1461,7 +1469,7 @@ function toonSoortenLijst() {
     const k = el('button', 'klantknop');
     k.type = 'button';
     k.appendChild(el('strong', null, w.naam));
-    k.appendChild(el('span', 'klein', w.prijs_tekst + ' ' + perTekst(w) + (w.tarief !== null && !zonderBtw(staat.inst.btw_regeling) ? ', btw ' + w.tarief + '%' : '')));
+    k.appendChild(el('span', 'klein', (w.soort === 'product' ? 'Product · ' : '') + w.prijs_tekst + ' ' + perTekst(w) + (w.tarief !== null && !zonderBtw(staat.inst.btw_regeling) ? ', btw ' + w.tarief + '%' : '')));
     if (w.project_id !== null && w.project_id !== undefined) {
       const pr = (staat.projecten || []).find((x) => x.id === w.project_id);
       k.appendChild(el('span', 'label', 'alleen ' + (pr ? pr.naam : 'één project')));
@@ -1481,6 +1489,7 @@ function bewerkSoort(w) {
   $('ws-naam').value = w ? w.naam : '';
   $('ws-prijs').value = w ? w.prijs_kaal : '';
   $('ws-eenheid').value = w ? (w.eenheid || 'stuk') : 'stuk';
+  $('ws-soort').value = w ? (w.soort || 'dienst') : 'dienst';
   $('ws-tarief').value = w && w.tarief !== null ? String(w.tarief) : '';
   $('ws-verborgen').checked = !!(w && w.verborgen);
   // bij welk project (0.4.43): alle projecten, of één open project (met de klant erbij)
@@ -1505,7 +1514,7 @@ function bewerkSoort(w) {
 
 async function bewaarSoort() {
   const t = $('ws-tarief').value;
-  const data = { naam: $('ws-naam').value, prijs: $('ws-prijs').value, eenheid: $('ws-eenheid').value, tarief: t === '' ? null : Number(t),
+  const data = { naam: $('ws-naam').value, prijs: $('ws-prijs').value, eenheid: $('ws-eenheid').value, soort: $('ws-soort').value, tarief: t === '' ? null : Number(t),
     verborgen: $('ws-verborgen').checked, project_id: $('ws-project').value ? Number($('ws-project').value) : null };
   try {
     const w = staat.soortBewerk === 'nieuw'

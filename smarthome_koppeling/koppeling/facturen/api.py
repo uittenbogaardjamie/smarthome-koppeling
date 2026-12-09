@@ -235,7 +235,8 @@ def _met_eenheid(aantal: int, naam: str, eenheid: str | None) -> str:
 WERKSOORT_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("prijs", _tekst(30, kaal=True), VERPLICHT),
                 ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("verborgen", _janee, False),
                 ("project_id", _of_niets(_geheel()), None),  # alleen bij dit project (0.4.43); leeg = overal
-                ("eenheid", _keuze(*EENHEDEN), "stuk"))  # 0.4.45
+                ("eenheid", _keuze(*EENHEDEN), "stuk"),  # 0.4.45
+                ("soort", _keuze("dienst", "product"), "dienst"))  # 0.4.50: werk of iets dat je levert
 def _prijslijst(v, loc):
     """{"<werksoort_id>": "<prijs>"} voor eigen prijzen per project (0.4.42); None = laten staan."""
     if v is None:
@@ -403,7 +404,7 @@ def _werksoort_naar_buiten(w: dict) -> dict:
     return {"id": w["id"], "naam": w["naam"], "prijs_tekst": geld.euro(w["prijs"]),
             "prijs_kaal": geld.bedrag_kaal(w["prijs"]), "tarief": w["tarief"],
             "verborgen": bool(w["verborgen"]), "gebruikt": w.get("gebruikt", 0), "project_id": w.get("project_id"),
-            "eenheid": w.get("eenheid") or "stuk", "per": _per(w.get("eenheid"))}
+            "eenheid": w.get("eenheid") or "stuk", "per": _per(w.get("eenheid")), "soort": w.get("soort") or "dienst"}
 
 
 def _dagregel_naar_buiten(r: dict) -> dict:

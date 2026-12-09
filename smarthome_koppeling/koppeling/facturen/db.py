@@ -138,6 +138,8 @@ class Opslag:
                 con.execute("ALTER TABLE werksoorten ADD COLUMN project_id INTEGER REFERENCES projecten(id)")
             if "eenheid" not in kolommen:  # eenheid (0.4.45): stuk, m, m2 of uur
                 con.execute("ALTER TABLE werksoorten ADD COLUMN eenheid TEXT NOT NULL DEFAULT 'stuk'")
+            if "soort" not in kolommen:  # dienst of product (0.4.50)
+                con.execute("ALTER TABLE werksoorten ADD COLUMN soort TEXT NOT NULL DEFAULT 'dienst'")
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(dagboek)").fetchall()}
             if "eenheid" not in kolommen:  # eenheid van de soort werk bij het opschrijven (0.4.45)
                 con.execute("ALTER TABLE dagboek ADD COLUMN eenheid TEXT NOT NULL DEFAULT 'stuk'")
@@ -342,17 +344,18 @@ class Opslag:
             if con.execute("SELECT COUNT(*) FROM werksoorten").fetchone()[0] >= 200:
                 raise OpslagFout("Er kunnen geen soorten werk meer bij.")
             self._project_bestaat(con, w.get("project_id"))
-            return con.execute("INSERT INTO werksoorten (naam, prijs, tarief, verborgen, project_id, eenheid) "
-                               "VALUES (?, ?, ?, ?, ?, ?)",
+            return con.execute("INSERT INTO werksoorten (naam, prijs, tarief, verborgen, project_id, eenheid, soort) "
+                               "VALUES (?, ?, ?, ?, ?, ?, ?)",
                                (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0,
-                                w.get("project_id"), w.get("eenheid") or "stuk")).lastrowid
+                                w.get("project_id"), w.get("eenheid") or "stuk", w.get("soort") or "dienst")).lastrowid
 
     def wijzig_werksoort(self, wid: int, w: dict) -> None:
         with self._schrijf() as con:
             self._project_bestaat(con, w.get("project_id"))
             c = con.execute("UPDATE werksoorten SET naam = ?, prijs = ?, tarief = ?, verborgen = ?, project_id = ?, "
-                            "eenheid = ? WHERE id = ?", (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0,
-                                                         w.get("project_id"), w.get("eenheid") or "stuk", wid))
+                            "eenheid = ?, soort = ? WHERE id = ?",
+                            (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0, w.get("project_id"),
+                             w.get("eenheid") or "stuk", w.get("soort") or "dienst", wid))
             if c.rowcount == 0:
                 raise OpslagFout("Dit soort werk bestaat niet (meer).", 404)
             if w.get("project_id") is not None:  # alleen bij één project: geen eigen prijzen bij andere projecten

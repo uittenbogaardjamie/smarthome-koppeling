@@ -2,6 +2,10 @@
 
 ## 0.4.50
 
+- **Facturen, dienst of product:** bij **Soorten werk en prijzen** kies je nu per soort **Dienst (werk)** of **Product (geleverd)**. Zo'n product kan bijvoorbeeld een mini-pc zijn. In het dagboek staan de knoppen dan in groepjes: **Werk**, **Producten** en **Iets anders**. Bestaande soorten zijn een dienst.
+
+## 0.4.50
+
 - **Facturen, reparatie:** op de iPad in de Home Assistant-app (ook via Nabu Casa) gaven **Preview PDF** en **Pdf bekijken** een foutmelding (401), omdat de pdf in een nieuw venster buiten Home Assistant opende. Nu zie je de factuur in Facturen zelf, alle pagina's onder elkaar. Met **Delen of bewaren** krijg je de echte pdf (bewaren, printen, mailen).
 
 ## 0.4.49
