@@ -947,9 +947,43 @@ function toonOpen(open) {
     maak.type = 'button';
     maak.addEventListener('click', () => factuurUitDagboek(klantId, groepen.length === 1 && metKoppen ? groepen[0][0] : null));
     knoppen.appendChild(maak);
+    // staan er dagen uit meer weken open, dan per week een knop (veel opdrachtgevers willen één factuur per week)
+    const weken = weekenVan(rijen);
+    if (weken.length > 1) {
+      maak.textContent = 'Factuur van alles';
+      for (const w of weken) {
+        const b = el('button', 'knop zacht', 'Factuur week ' + w.nr);
+        b.type = 'button';
+        b.title = w.tekst;
+        b.addEventListener('click', () => factuurUitDagboek(klantId, null, w));
+        knoppen.appendChild(b);
+      }
+    }
     kaart.appendChild(knoppen);
     doos.appendChild(kaart);
   }
+}
+
+const MAANDEN_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+
+// ISO-week (maandag t/m zondag) van een datum 'jjjj-mm-dd'; geeft de weken van de rijen, oudste eerst
+function isoWeek(iso) {
+  const d = new Date(iso + 'T12:00:00Z');
+  const dag = (d.getUTCDay() + 6) % 7;  // maandag = 0
+  const maandag = new Date(d); maandag.setUTCDate(d.getUTCDate() - dag);
+  const zondag = new Date(maandag); zondag.setUTCDate(maandag.getUTCDate() + 6);
+  const donderdag = new Date(maandag); donderdag.setUTCDate(maandag.getUTCDate() + 3);
+  const jan1 = new Date(Date.UTC(donderdag.getUTCFullYear(), 0, 1));
+  const nr = Math.floor((donderdag - jan1) / 86400000 / 7) + 1;
+  const kort = (x) => x.getUTCDate() + ' ' + MAANDEN_KORT[x.getUTCMonth()];
+  return { sleutel: donderdag.getUTCFullYear() + '-' + nr, nr, van: maandag.toISOString().slice(0, 10),
+    tot: zondag.toISOString().slice(0, 10), tekst: kort(maandag) + ' t/m ' + kort(zondag) };
+}
+
+function weekenVan(rijen) {
+  const weken = new Map();
+  for (const r of rijen) { const w = isoWeek(r.datum); if (!weken.has(w.sleutel)) weken.set(w.sleutel, w); }
+  return [...weken.values()].sort((a, b) => a.van.localeCompare(b.van));
 }
 
 function toonOud(rijen) {
@@ -967,10 +1001,11 @@ function toonOud(rijen) {
   }
 }
 
-async function factuurUitDagboek(klantId, projectId) {
+async function factuurUitDagboek(klantId, projectId, week) {
   if (!staat.status.ingesteld) { location.hash = '#instellingen'; return; }
   try {
-    staat.voorstel = await api('POST', 'api/dagboek/voorstel', { klant_id: klantId, project_id: projectId || null });
+    staat.voorstel = await api('POST', 'api/dagboek/voorstel', { klant_id: klantId, project_id: projectId || null,
+      ...(week ? { van: week.van, tot: week.tot } : {}) });
   } catch (e) { meld(e.message, 'fout'); return; }
   if (huidige() === 'nieuw') await toon(); else location.hash = '#nieuw';
 }

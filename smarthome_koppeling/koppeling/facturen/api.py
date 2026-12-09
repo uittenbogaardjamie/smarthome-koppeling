@@ -211,7 +211,9 @@ DAGREGEL_IN = (("datum", _datum, VERPLICHT), ("klant_id", _geheel(), VERPLICHT),
                ("notitie", _tekst(100), ""), ("project_id", _of_niets(_geheel()), None),
                ("omschrijving", _tekst(100), ""), ("prijs", _tekst(30, kaal=True), ""),
                ("tarief", _keuze(21, 9, 0, of_niets=True), None))
-VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geheel()), None))
+# van/tot (0.4.38): alleen de open regels in die periode, bijvoorbeeld één week (maandag t/m zondag)
+VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geheel()), None),
+               ("van", _of_niets(_datum), None), ("tot", _of_niets(_datum), None))
 PROJECT_IN = (("klant_id", _geheel(), VERPLICHT), ("naam", _tekst(100, min_lengte=1), VERPLICHT),
               ("aannemer", _tekst(100), ""))
 PROJECT_WIJZIG_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("klaar", _janee, False),
@@ -233,7 +235,7 @@ VELDNAMEN = {
     "datum": "Datum", "regels": "Regels", "omschrijving": "Omschrijving", "aantal": "Aantal",
     "prijs": "Prijs", "tarief": "Btw-tarief", "jaar": "Jaar", "volgnr": "Nummer",
     "werksoort_id": "Soort werk", "notitie": "Notitie", "dagboek": "Werkdagboek",
-    "project_id": "Project", "aannemer": "Aannemer", "klaar": "Klaar", "stijl": "Stijl", "data": "Logo",
+    "project_id": "Project", "aannemer": "Aannemer", "van": "Van", "tot": "Tot", "klaar": "Klaar", "stijl": "Stijl", "data": "Logo",
 }
 DAGEN = ("ma", "di", "wo", "do", "vr", "za", "zo")
 MAANDEN_KORT = ("jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec")
@@ -687,6 +689,14 @@ class Facturen:
             raise Fout("Kies een klant.")
         p = self._project_van_klant(v["project_id"], klant["id"])
         rijen = self.opslag.dagregels(True, klant["id"], max_=1000, project_id=p["id"] if p else None)
+        if v["van"] and v["tot"] and v["van"] > v["tot"]:
+            raise Fout("De begindatum ligt na de einddatum.")
+        if v["van"] or v["tot"]:
+            van = v["van"].isoformat() if v["van"] else "0000"
+            tot = v["tot"].isoformat() if v["tot"] else "9999"
+            rijen = [r for r in rijen if van <= r["datum"] <= tot]
+            if not rijen:
+                raise Fout("In die periode staat niets open in het dagboek.")
         if not rijen:
             raise Fout("Voor dit project staat niets open in het dagboek." if p
                        else "Voor deze klant staat niets open in het dagboek.")

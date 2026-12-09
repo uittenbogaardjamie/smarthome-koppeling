@@ -3,6 +3,7 @@
 ## 0.4.38
 
 - **Facturen, dagboek:** in de projectlijst staan nu drie vaste keuzes bovenaan: **Geen project**, **+ Nieuw project** en **Particulier**. Kies je Particulier, dan komt "(Particulier)" achter de regel op de factuur. Daarvoor maakt het kastje per klant vanzelf een project "Particulier" aan.
+- **Factuur per week:** staan er bij een klant dagen uit meer weken open, dan komt er per week een knop **Factuur week 50** (maandag t/m zondag) naast **Factuur van alles**. Op die factuur komen alleen de dagen uit die week; de rest blijft open staan.
 - Op de factuurregel staat nu altijd eerst de **aannemer**, dan het **project** en dan wat je erbij schreef: "wo 9 dec: Keuken plaatsen (Dura, Zuiderhagen, 12)".
 
 ## 0.4.37
