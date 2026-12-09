@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.47
+
+- **Facturen, korting per regel:** elke regel op een nieuwe factuur heeft nu een vakje **Korting**. Typ een bedrag (25) of een percentage (10%). Op de regel zie je meteen wat er overblijft. Op de factuur komt de korting als eigen regel direct onder die regel, met hetzelfde btw-tarief. Een korting uit het dagboek komt vanzelf in het vakje van de regel erboven. De knop voor korting over de hele factuur heet nu **+ Korting op alles**.
+
 ## 0.4.46
 
 - **Facturen, korting:** in het dagboek staat een nieuwe tegel **Korting**. Vul het bedrag in, dan gaat het er altijd af (een min-bedrag), ook als je geen min typt. Op een nieuwe factuur zet **+ Korting** er een kortingsregel bij: typ een bedrag (50) of een percentage (10%). Het percentage wordt berekend over de regels die er al staan. Korting kan geen vaste knop zijn.

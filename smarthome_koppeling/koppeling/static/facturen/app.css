@@ -169,12 +169,12 @@ input[type="date"] { min-width: 0; -webkit-appearance: none; appearance: none; t
 .r-bedrag { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .r-fout { color: var(--fout); font-size: 15px; font-weight: 600; }
 @media (min-width: 760px) {
-  .regel { grid-template-columns: 1fr 120px 150px 110px; }
+  .regel { grid-template-columns: 1fr 100px 140px 130px 110px; }
   .regel .omschrijving { grid-column: 1 / 2; }
   .regel .r-uitkomst { grid-column: 1 / 2; }
-  .regel .r-knoppen { grid-column: 2 / 5; justify-self: end; }
-  .regel:has(.r-tarief-veld[hidden]) .r-knoppen { grid-column: 2 / 4; }
-  .regel:has(.r-tarief-veld[hidden]) { grid-template-columns: 1fr 120px 150px; }
+  .regel .r-knoppen { grid-column: 2 / 6; justify-self: end; }
+  .regel:has(.r-tarief-veld[hidden]) .r-knoppen { grid-column: 2 / 5; }
+  .regel:has(.r-tarief-veld[hidden]) { grid-template-columns: 1fr 100px 140px 130px; }
   .regel:has(.r-tarief-veld[hidden]) .r-uitkomst { grid-column: 1 / 2; }
 }
 

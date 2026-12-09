@@ -268,6 +268,7 @@ function regelErbij(waarden) {
   const kor = staat.inst && zonderBtw(staat.inst.btw_regeling);
   t.querySelector('.r-tarief-veld').hidden = kor;
   t.querySelector('.r-tarief').value = String(staat.inst ? staat.inst.standaard_tarief : 21);
+  t.querySelector('.r-korting').value = '';
   if (waarden) {
     t.querySelector('.r-omschrijving').value = waarden.omschrijving || '';
     t.querySelector('.r-aantal').value = waarden.aantal || '1';
@@ -338,14 +339,74 @@ function pijlenBijwerken() {
   });
 }
 
-function regelsUitScherm() {
+// Korting per regel (0.4.47): het vakje Korting (bedrag of %) wordt op de factuur een min-regel direct eronder,
+// met hetzelfde btw-tarief. Zo blijven de bedragen en de btw kloppen zonder dat de factuur anders opgeslagen wordt.
+function regelKorting(r) {
+  const t = r.querySelector('.r-korting').value.trim();
+  if (!t) return { centen: 0 };
+  const aantal = Number(String(r.querySelector('.r-aantal').value || '1').replace(/\./g, '').replace(',', '.'));
+  const bruto = Math.round((aantal > 0 ? aantal : 0) * prijsCenten(r.querySelector('.r-prijs').value));
+  let centen;
+  let oms = 'Korting';
+  if (t.endsWith('%')) {
+    const pct = Number(t.slice(0, -1).replace(',', '.').trim());
+    if (!(pct > 0 && pct <= 100)) return { fout: 'Die korting kan niet: 1% tot 100%.' };
+    centen = Math.round(bruto * pct / 100);
+    oms = 'Korting ' + String(pct).replace('.', ',') + '%';
+  } else {
+    centen = Math.abs(prijsCenten(t));
+    if (!(centen > 0)) return { fout: 'Die korting kan niet.' };
+  }
+  if (bruto > 0 && centen > bruto) return { fout: 'De korting is meer dan de regel.' };
+  return { centen, oms };
+}
+
+function regelsMetRij() {
   const kor = staat.inst && zonderBtw(staat.inst.btw_regeling);
-  return [...$('n-regels').children].map((r) => ({
-    omschrijving: r.querySelector('.r-omschrijving').value,
-    aantal: r.querySelector('.r-aantal').value,
-    prijs: r.querySelector('.r-prijs').value,
-    tarief: kor ? null : Number(r.querySelector('.r-tarief').value),
-  }));
+  const uit = [];
+  [...$('n-regels').children].forEach((r, i) => {
+    const regel = {
+      omschrijving: r.querySelector('.r-omschrijving').value,
+      aantal: r.querySelector('.r-aantal').value,
+      prijs: r.querySelector('.r-prijs').value,
+      tarief: kor ? null : Number(r.querySelector('.r-tarief').value),
+    };
+    uit.push({ regel, rij: i });
+    const k = regelKorting(r);
+    if (k.centen > 0) {
+      uit.push({ rij: i, korting: k.centen, regel: { omschrijving: k.oms, aantal: '1',
+        prijs: '-' + euroTekst(k.centen).slice(2), tarief: regel.tarief } });
+    }
+  });
+  return uit;
+}
+
+// prijsCenten kent geen min; hier wel ('-25,00', '€ -25,00')
+function centenMetTeken(tekst) {
+  const t = String(tekst || '').replace(/[€\s]/g, '');
+  return t.startsWith('-') ? -prijsCenten(t.slice(1)) : prijsCenten(t);
+}
+
+function regelsUitScherm() { return regelsMetRij().map((x) => x.regel); }
+
+// Een kortingsregel uit het dagboek (min-bedrag) komt in het vakje Korting van de regel erboven,
+// als dat past (zelfde btw, niet meer dan die regel); anders blijft hij een eigen regel.
+function regelsNaarScherm(regels) {
+  let vorige = null;
+  for (const w of regels) {
+    const bedrag = Math.round(Number(String(w.aantal || '1').replace(/\./g, '').replace(',', '.')) * centenMetTeken(w.prijs));
+    const isKorting = /(^|:\s*)korting\b/i.test(String(w.omschrijving || '')) && bedrag < 0;
+    if (isKorting && vorige && !vorige.querySelector('.r-korting').value
+        && String(vorige.querySelector('.r-tarief').value) === String(w.tarief ?? vorige.querySelector('.r-tarief').value)) {
+      const brutoVorige = Math.round(Number(String(vorige.querySelector('.r-aantal').value || '1').replace(/\./g, '').replace(',', '.'))
+        * prijsCenten(vorige.querySelector('.r-prijs').value));
+      if (-bedrag <= brutoVorige) {
+        vorige.querySelector('.r-korting').value = euroTekst(-bedrag).slice(2);
+        continue;
+      }
+    }
+    vorige = regelErbij(w);
+  }
 }
 
 let rekenTimer = null;
@@ -362,12 +423,23 @@ async function rekenNu() {
     uit = await api('POST', 'api/berekenen', { regels: regelsUitScherm() });
   } catch (e) { return; }
   const rijen = [...$('n-regels').children];
+  const kaart = regelsMetRij();
+  for (const r of rijen) { r.querySelector('.r-bedrag').textContent = ''; r.querySelector('.r-fout').textContent = ''; }
   uit.regels.forEach((u, i) => {
-    const r = rijen[i];
+    const x = kaart[i];
+    const r = x && rijen[x.rij];
     if (!r) return;
+    if (x.korting) {
+      const bruto = centenMetTeken(r.querySelector('.r-bedrag').textContent);
+      if (r.querySelector('.r-bedrag').textContent) {
+        r.querySelector('.r-bedrag').textContent = euroTekst(bruto - x.korting) + ' (na ' + euroTekst(x.korting) + ' korting)';
+      }
+      return;
+    }
     r.querySelector('.r-bedrag').textContent = u.bedrag_tekst || '';
     r.querySelector('.r-fout').textContent = u.fout || '';
   });
+  rijen.forEach((r) => { const k = regelKorting(r); if (k.fout) r.querySelector('.r-fout').textContent = k.fout; });
   toonTotalen($('n-totalen'), uit.totalen, uit.regeling);
 }
 
@@ -427,7 +499,7 @@ async function dagboekVanAndereKlant() {
     if ($('n-klant').value !== id) return;  // intussen weer een andere klant gekozen
     staat.dagboek = { klant_id: v.klant_id, ids: v.dagboek, van: v.van, tot: v.tot, project: v.project };
     leeg($('n-regels'));
-    for (const r of v.regels) regelErbij(r);
+    regelsNaarScherm(v.regels);
     meld('De open dagen van deze klant staan erin.');
   } catch (e) {
     if ($('n-klant').value !== id) return;
@@ -600,7 +672,7 @@ async function startNieuw(voorstel) {
     project: voorstel.project } : null;
   staat.dagboekVolgen = !!voorstel;
   leeg($('n-regels'));
-  if (voorstel) for (const r of voorstel.regels) regelErbij(r);
+  if (voorstel) regelsNaarScherm(voorstel.regels);
   else regelErbij();
   $('n-datum').value = staat.status ? staat.status.vandaag : '';
   $('n-klant').value = voorstel ? String(voorstel.klant_id) : '';
