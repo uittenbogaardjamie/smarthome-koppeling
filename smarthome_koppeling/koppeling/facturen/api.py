@@ -204,7 +204,8 @@ FACTUUR_IN = (("klant_id", _geheel(), VERPLICHT), ("datum", _datum, VERPLICHT),
               ("regels", _lijst(REGEL_IN, 1, 50), VERPLICHT), ("ook_naar_klant", _janee, False),
               ("aanvraag", _aanvraag, None), ("dagboek", _ids(), None))
 WERKSOORT_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("prijs", _tekst(30, kaal=True), VERPLICHT),
-                ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("verborgen", _janee, False))
+                ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("verborgen", _janee, False),
+                ("project_id", _of_niets(_geheel()), None))  # alleen bij dit project (0.4.43); leeg = overal
 def _prijslijst(v, loc):
     """{"<werksoort_id>": "<prijs>"} voor eigen prijzen per project (0.4.42); None = laten staan."""
     if v is None:
@@ -370,7 +371,7 @@ def _dagen_kort(van: str, tot: str | None) -> str:
 def _werksoort_naar_buiten(w: dict) -> dict:
     return {"id": w["id"], "naam": w["naam"], "prijs_tekst": geld.euro(w["prijs"]),
             "prijs_kaal": geld.bedrag_kaal(w["prijs"]), "tarief": w["tarief"],
-            "verborgen": bool(w["verborgen"]), "gebruikt": w.get("gebruikt", 0)}
+            "verborgen": bool(w["verborgen"]), "gebruikt": w.get("gebruikt", 0), "project_id": w.get("project_id")}
 
 
 def _dagregel_naar_buiten(r: dict) -> dict:
@@ -712,11 +713,12 @@ class Facturen:
         basis = {"datum": r["datum"].isoformat(), "klant_id": r["klant_id"], "notitie": r["notitie"],
                  "project_id": p["id"] if p else None, "tot": tot.isoformat() if tot else None}
         if r["items"]:
-            return self._dag_met_handelingen(r, basis, eigen)
+            return self._dag_met_handelingen(dict(r, _project=p), basis, eigen)
         if r["werksoort_id"] is not None:
             w = self.opslag.werksoort(r["werksoort_id"])
             if not w:
                 raise Fout("Kies wat je gedaan hebt.")
+            self._soort_past(w, p)
             if w["id"] in eigen:
                 w = dict(w, prijs=eigen[w["id"]])  # prijs van dit project
         else:  # iets anders: zelf ingevuld, alleen voor deze ene regel
@@ -736,6 +738,11 @@ class Facturen:
         rij = next((x for x in self.opslag.dagregels(True, r["klant_id"], max_=1000) if x["id"] == did), None)
         return _dagregel_naar_buiten(rij)
 
+    @staticmethod
+    def _soort_past(w: dict, p: dict | None) -> None:
+        if w.get("project_id") is not None and (not p or p["id"] != w["project_id"]):
+            raise Fout(f"{w['naam']} hoort bij een ander project.")
+
     def _dag_met_handelingen(self, r: dict, basis: dict, eigen: dict[int, int]) -> dict:
         """Meer handelingen op een dag (0.4.42): één dagregel ('Keuken plaatsen, 3 × Extra kast') met het totaal als
         prijs; bij verschillende btw-tarieven één regel per tarief. Eén handeling: gewoon een gewone dagregel.
@@ -748,6 +755,7 @@ class Facturen:
             w = self.opslag.werksoort(it["werksoort_id"])
             if not w:
                 raise Fout("Kies wat je gedaan hebt.")
+            self._soort_past(w, r["_project"])
             if w["id"] in gezien:
                 raise Fout("Een soort werk staat er twee keer in.")
             gezien.add(w["id"])

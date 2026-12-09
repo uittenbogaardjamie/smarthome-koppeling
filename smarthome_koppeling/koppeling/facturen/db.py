@@ -133,6 +133,9 @@ class Opslag:
                 con.execute("ALTER TABLE projecten ADD COLUMN aannemer TEXT NOT NULL DEFAULT ''")
             if "eigen_prijzen" not in kolommen:  # eigen prijzen per project (0.4.42)
                 con.execute("ALTER TABLE projecten ADD COLUMN eigen_prijzen INTEGER NOT NULL DEFAULT 0")
+            kolommen = {r["name"] for r in con.execute("PRAGMA table_info(werksoorten)").fetchall()}
+            if "project_id" not in kolommen:  # soort werk alleen bij één project (0.4.43); leeg = overal
+                con.execute("ALTER TABLE werksoorten ADD COLUMN project_id INTEGER REFERENCES projecten(id)")
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(klanten)").fetchall()}
             if "btw_id" not in kolommen:  # nodig bij btw verlegd (0.4.27)
                 con.execute("ALTER TABLE klanten ADD COLUMN btw_id TEXT NOT NULL DEFAULT ''")
@@ -256,6 +259,7 @@ class Opslag:
             if n:
                 raise OpslagFout("Deze klant staat in het werkdagboek en kan daarom niet weg. "
                                  "Je kunt hem wel verbergen.")
+            self._ruim_projectsoorten(con, "SELECT id FROM projecten WHERE klant_id = ?", (klant_id,))
             con.execute("DELETE FROM project_prijzen WHERE project_id IN (SELECT id FROM projecten WHERE klant_id = ?)",
                         (klant_id,))
             con.execute("DELETE FROM projecten WHERE klant_id = ?", (klant_id,))
@@ -332,15 +336,37 @@ class Opslag:
         with self._schrijf() as con:
             if con.execute("SELECT COUNT(*) FROM werksoorten").fetchone()[0] >= 200:
                 raise OpslagFout("Er kunnen geen soorten werk meer bij.")
-            return con.execute("INSERT INTO werksoorten (naam, prijs, tarief, verborgen) VALUES (?, ?, ?, ?)",
-                               (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0)).lastrowid
+            self._project_bestaat(con, w.get("project_id"))
+            return con.execute("INSERT INTO werksoorten (naam, prijs, tarief, verborgen, project_id) VALUES (?, ?, ?, ?, ?)",
+                               (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0,
+                                w.get("project_id"))).lastrowid
 
     def wijzig_werksoort(self, wid: int, w: dict) -> None:
         with self._schrijf() as con:
-            c = con.execute("UPDATE werksoorten SET naam = ?, prijs = ?, tarief = ?, verborgen = ? WHERE id = ?",
-                            (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0, wid))
+            self._project_bestaat(con, w.get("project_id"))
+            c = con.execute("UPDATE werksoorten SET naam = ?, prijs = ?, tarief = ?, verborgen = ?, project_id = ? "
+                            "WHERE id = ?", (w["naam"], w["prijs"], w["tarief"], 1 if w["verborgen"] else 0,
+                                             w.get("project_id"), wid))
             if c.rowcount == 0:
                 raise OpslagFout("Dit soort werk bestaat niet (meer).", 404)
+            if w.get("project_id") is not None:  # alleen bij één project: geen eigen prijzen bij andere projecten
+                con.execute("DELETE FROM project_prijzen WHERE werksoort_id = ?", (wid,))
+
+    @staticmethod
+    def _project_bestaat(con, pid) -> None:
+        if pid is not None and not con.execute("SELECT 1 FROM projecten WHERE id = ?", (pid,)).fetchone():
+            raise OpslagFout("Dit project bestaat niet (meer).", 422)
+
+    @staticmethod
+    def _ruim_projectsoorten(con, waar: str, args: tuple) -> None:
+        """Project weg: zijn eigen soorten werk ook. Staat er een in het dagboek, dan blijft hij, verborgen en los."""
+        ids = [r[0] for r in con.execute(f"SELECT id FROM werksoorten WHERE project_id IN ({waar})", args)]
+        for wid in ids:
+            if con.execute("SELECT 1 FROM dagboek WHERE werksoort_id = ?", (wid,)).fetchone():
+                con.execute("UPDATE werksoorten SET verborgen = 1, project_id = NULL WHERE id = ?", (wid,))
+            else:
+                con.execute("DELETE FROM project_prijzen WHERE werksoort_id = ?", (wid,))
+                con.execute("DELETE FROM werksoorten WHERE id = ?", (wid,))
 
     def verwijder_werksoort(self, wid: int) -> None:
         with self._schrijf() as con:
@@ -484,6 +510,7 @@ class Opslag:
             if not con.execute("SELECT 1 FROM projecten WHERE id = ?", (pid,)).fetchone():
                 raise OpslagFout("Dit project bestaat niet (meer).", 404)
             con.execute("UPDATE dagboek SET project_id = NULL WHERE project_id = ? AND factuur_id IS NULL", (pid,))
+            self._ruim_projectsoorten(con, "?", (pid,))
             con.execute("DELETE FROM project_prijzen WHERE project_id = ?", (pid,))
             if con.execute("DELETE FROM projecten WHERE id = ?", (pid,)).rowcount == 0:
                 raise OpslagFout("Dit project bestaat niet (meer).", 404)

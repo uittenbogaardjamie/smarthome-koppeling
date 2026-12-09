@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.43
+
+- **Facturen, projecten:** een soort werk kan nu bij één project horen. Die knop zie je alleen als je dat project kiest. Je maakt zo'n knop met **Iets anders** en het vinkje **Als vaste knop bij dit project bewaren**, of bij **Soorten werk en prijzen** onder **Bij welk project?**.
+
 ## 0.4.42
 
 - **Facturen, dagboek:** tik alles aan wat je op een dag gedaan hebt, met − en + op elke tegel. Onder de tegels zie je meteen het totaal, zodat je niets meer met de hand hoeft uit te rekenen. Standaard komt zo'n dag als één regel met het totaal op de factuur. Met het vinkje **Elke handeling apart** krijgt elk ding een eigen regel.

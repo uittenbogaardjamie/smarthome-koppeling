@@ -72,6 +72,8 @@
             <button type="button" class="knop zacht" id="d-plus" aria-label="Eén meer">+</button>
           </div>
         </div>
+        <!-- 0.4.43: iets anders meteen als vaste knop bij dit project bewaren -->
+        <label class="vink breed" id="d-vrij-bewaar-veld" hidden><input type="checkbox" id="d-vrij-bewaar"><span>Als vaste knop bij dit project bewaren</span></label>
       </div>
       <div class="d-rij">
         <div class="veld">
@@ -106,6 +108,7 @@
             <select id="ws-tarief"><option value="">Gewoon tarief</option><option value="21">21%</option><option value="9">9%</option><option value="0">0%</option></select>
           </label>
         </div>
+        <label class="veld" id="ws-project-veld"><span>Bij welk project?</span><select id="ws-project"></select></label>
         <label class="vink" id="ws-verborgen-label"><input type="checkbox" id="ws-verborgen"><span>Verbergen (niet meer als knop)</span></label>
         <div class="knoppen">
           <button type="button" class="knop" id="ws-bewaar">Bewaren</button>
