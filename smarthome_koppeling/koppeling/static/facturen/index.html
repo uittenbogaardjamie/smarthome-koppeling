@@ -42,6 +42,13 @@
     <div class="kaart" id="d-invullen" hidden>
       <h2>Wat heb je gedaan?</h2>
       <div class="d-soorten" id="d-soorten" role="radiogroup" aria-label="Soort werk"></div>
+      <div class="d-rij" id="d-vrij" hidden>
+        <label class="veld breed"><span>Wat heb je gedaan? (komt op de factuur)</span><input id="d-vrij-naam" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Extra stopcontact verplaatsen"></label>
+        <label class="veld"><span>Prijs per stuk, zonder btw</span><input id="d-vrij-prijs" inputmode="decimal" maxlength="30" autocomplete="off" placeholder="0,00"></label>
+        <label class="veld" id="d-vrij-tarief-veld"><span>Btw</span>
+          <select id="d-vrij-tarief"><option value="">Gewoon tarief</option><option value="21">21%</option><option value="9">9%</option><option value="0">0%</option></select>
+        </label>
+      </div>
       <div class="d-rij">
         <div class="veld">
           <span id="d-aantal-label">Hoeveel?</span>

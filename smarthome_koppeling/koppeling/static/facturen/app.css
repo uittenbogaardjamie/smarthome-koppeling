@@ -294,6 +294,8 @@ p#k-mail.waarschuwing { background: var(--let-op-achter); margin: 0; }
 .d-soort[aria-checked="true"] { background: var(--aan); color: var(--aan-ink); border-color: transparent; }
 .d-soort[aria-checked="true"] span { color: var(--aan-ink); }
 .d-soort:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.d-soort-vrij:not([aria-checked="true"]) { border-style: dashed; background: transparent; }
+#d-vrij { margin: 0 0 16px; }
 .d-rij { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .teller { display: grid; grid-template-columns: 58px 1fr 58px; gap: 8px; }
 .teller .knop { min-height: 58px; padding: 0; font-size: 26px; }

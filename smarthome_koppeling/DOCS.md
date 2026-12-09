@@ -84,7 +84,8 @@ het als kopje in **Jouw slimme huis**. Een gemaakte factuur ligt vast; corrigere
 - **Werkdagboek** (0.4.24). Zet bij **Dagboek → Soorten werk en prijzen** neer wat je doet en wat je per stuk rekent.
   Daarna schrijf je elke dag op wat je gedaan hebt (soort werk, hoeveel, en als je wilt waar). Met **Factuur maken**
   komen alle open dagen van die klant als regels op een nieuwe factuur, die je nog kunt nakijken. Wat op een factuur
-  staat kan niet meer uit het dagboek weg; een creditfactuur maakt die dagen weer vrij.
+  staat kan niet meer uit het dagboek weg; een creditfactuur maakt die dagen weer vrij. Afwijkend werk? Tik op
+  **Iets anders** (0.4.36) en vul zelf in wat je gedaan hebt en de prijs per stuk, alleen voor die ene keer.
 - **Logo en stijl** (0.4.27). Bij **Instellingen → Uiterlijk van de factuur** kies je een logo (jpg of png, wordt
   vanzelf verkleind) en een stijl (kleuren). Een gemaakte factuur houdt zijn eigen logo en stijl.
 - **Btw verlegd** (0.4.27). Werk je als onderaannemer, kies dan bij **Btw** voor *Btw verlegd*. De factuur heeft dan

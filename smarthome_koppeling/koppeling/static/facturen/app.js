@@ -604,8 +604,9 @@ async function toonDagboek() {
   if (!zichtbaar.length) $('d-soorten-beheer').open = true;
   $('ws-tarief-veld').hidden = zonderBtw(staat.inst.btw_regeling);
 
-  // knoppen per soort werk; de vorige keuze blijft staan
-  const gekozen = staat.soortKeus && zichtbaar.some((w) => w.id === staat.soortKeus) ? staat.soortKeus : (zichtbaar[0] || {}).id;
+  // knoppen per soort werk; de vorige keuze blijft staan. Laatste knop: "Iets anders" (zelf invullen, 0.4.36)
+  const gekozen = staat.soortKeus === VRIJ || (staat.soortKeus && zichtbaar.some((w) => w.id === staat.soortKeus))
+    ? staat.soortKeus : (zichtbaar[0] || {}).id;
   staat.soortKeus = gekozen;
   const s = $('d-soorten');
   leeg(s);
@@ -616,13 +617,19 @@ async function toonDagboek() {
     b.setAttribute('aria-checked', w.id === gekozen ? 'true' : 'false');
     b.appendChild(el('strong', null, w.naam));
     b.appendChild(el('span', null, w.prijs_tekst + ' per stuk'));
-    b.addEventListener('click', () => {
-      staat.soortKeus = w.id;
-      for (const x of s.children) x.setAttribute('aria-checked', x === b ? 'true' : 'false');
-      dagBedrag();
-    });
+    b.addEventListener('click', () => kiesSoort(w.id, b));
     s.appendChild(b);
   }
+  const vrij = el('button', 'd-soort d-soort-vrij');
+  vrij.type = 'button';
+  vrij.setAttribute('role', 'radio');
+  vrij.setAttribute('aria-checked', gekozen === VRIJ ? 'true' : 'false');
+  vrij.appendChild(el('strong', null, 'Iets anders'));
+  vrij.appendChild(el('span', null, 'zelf invullen'));
+  vrij.addEventListener('click', () => { kiesSoort(VRIJ, vrij); $('d-vrij-naam').focus(); });
+  s.appendChild(vrij);
+  $('d-vrij').hidden = gekozen !== VRIJ;
+  $('d-vrij-tarief-veld').hidden = zonderBtw(staat.inst.btw_regeling);
 
   // voor wie: alleen laten kiezen als er meer dan één klant is
   const ks = $('d-klant');
@@ -634,7 +641,7 @@ async function toonDagboek() {
     ks.appendChild(o);
   }
   if ([...ks.options].some((o) => o.value === vorige)) ks.value = vorige;
-  $('d-klant-veld').hidden = klanten.length <= 1;
+  $('d-klant-veld').hidden = false;  // altijd zichtbaar, ook bij één klant: dan zie je voor wie het is (Jamie 9-12)
   vulProjectKeuze();
   if (!staat.datumZelf || !$('d-datum').value) $('d-datum').value = boek.vandaag;  // blijft de iPad dagen open: vandaag
   dagBedrag();
@@ -738,17 +745,40 @@ async function verwijderProject() {
   } catch (e) { meld(e.message, 'fout'); }
 }
 
+const VRIJ = 'vrij';  // staat.soortKeus voor "Iets anders"
+
+function kiesSoort(id, knop) {
+  staat.soortKeus = id;
+  for (const x of $('d-soorten').children) x.setAttribute('aria-checked', x === knop ? 'true' : 'false');
+  $('d-vrij').hidden = id !== VRIJ;
+  dagBedrag();
+}
+
+// prijs zoals hij getypt wordt, in centen (alleen voor de som onder het formulier; het kastje leest hem zelf na)
+function prijsCenten(tekst) {
+  let t = String(tekst || '').replace(/[€\s]/g, '');
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (!/^\d+\.\d{1,2}$/.test(t)) t = t.replace(/\./g, '');
+  return /^\d+(\.\d+)?$/.test(t) ? Math.round(Number(t) * 100) : NaN;
+}
+
 function dagAantal() {
   const t = $('d-aantal').value.replace(/\s/g, '').replace(',', '.');
   return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
 }
 
 function dagBedrag() {
-  const w = (staat.soorten || []).find((x) => x.id === staat.soortKeus);
   const n = dagAantal();
-  if (!w || !(n > 0)) { $('d-bedrag').textContent = ''; return; }
-  const centen = Math.round(n * Math.round(Number(w.prijs_kaal.replace(/\./g, '').replace(',', '.')) * 100));
-  $('d-bedrag').textContent = String(n).replace('.', ',') + ' × ' + w.prijs_tekst + ' = ' + euroTekst(centen) + ' (zonder btw)';
+  let prijs;
+  if (staat.soortKeus === VRIJ) {
+    prijs = prijsCenten($('d-vrij-prijs').value);
+  } else {
+    const w = (staat.soorten || []).find((x) => x.id === staat.soortKeus);
+    prijs = w ? prijsCenten(w.prijs_kaal) : NaN;
+  }
+  if (!(prijs > 0) || !(n > 0)) { $('d-bedrag').textContent = ''; return; }
+  const centen = Math.round(n * prijs);
+  $('d-bedrag').textContent = String(n).replace('.', ',') + ' × ' + euroTekst(prijs) + ' = ' + euroTekst(centen) + ' (zonder btw)';
 }
 
 function euroTekst(centen) {
@@ -767,7 +797,10 @@ function telAantal(stap) {
 async function dagBewaren() {
   if (staat.bezig) return;
   const klant = $('d-klant').value;
+  const vrij = staat.soortKeus === VRIJ;
   if (!staat.soortKeus) { meld('Kies wat je gedaan hebt.', 'fout'); return; }
+  if (vrij && !$('d-vrij-naam').value.trim()) { meld('Vul in wat je gedaan hebt.', 'fout'); $('d-vrij-naam').focus(); return; }
+  if (vrij && !$('d-vrij-prijs').value.trim()) { meld('Vul de prijs per stuk in.', 'fout'); $('d-vrij-prijs').focus(); return; }
   if (!klant) { meld('Kies voor wie.', 'fout'); return; }
   let project = $('d-project').value;
   const nieuweNaam = $('d-project-nieuw').value.trim();
@@ -785,8 +818,10 @@ async function dagBewaren() {
       $('d-project-nieuw').value = '';
     }
     const r = await api('POST', 'api/dagboek', {
-      datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: staat.soortKeus,
+      datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: vrij ? null : staat.soortKeus,
       aantal: $('d-aantal').value, notitie: $('d-notitie').value, project_id: project ? Number(project) : null,
+      ...(vrij ? { omschrijving: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value,
+        tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value) } : {}),
     });
     onthoud(LAATSTE_KLANT, klant);
     onthoud(LAATSTE_PROJECT + klant, project);
@@ -794,6 +829,9 @@ async function dagBewaren() {
       (r.project_naam ? ' op ' + r.project_naam : '') + '.');
     $('d-aantal').value = '1';
     $('d-notitie').value = '';
+    $('d-vrij-naam').value = '';
+    $('d-vrij-prijs').value = '';
+    $('d-vrij-tarief').value = '';
     await toonDagboek();
   } catch (e) {
     meld(e.message, 'fout');
@@ -814,7 +852,7 @@ function toonOpen(open) {
   }
   for (const [klantId, rijen] of perKlant) {
     const kaart = el('div', 'kaart');
-    kaart.appendChild(el('h2', null, perKlant.size > 1 ? 'Nog niet gefactureerd: ' + rijen[0].klant_naam : 'Nog niet gefactureerd'));
+    kaart.appendChild(el('h2', null, 'Nog niet gefactureerd: ' + rijen[0].klant_naam));
     // per project een blokje (op naam, zonder project als laatste); zonder projecten blijft het één lijst
     const perProject = new Map();
     for (const r of rijen) {
@@ -1292,6 +1330,7 @@ function koppel() {
   $('d-min').addEventListener('click', () => telAantal(-1));
   $('d-plus').addEventListener('click', () => telAantal(1));
   $('d-aantal').addEventListener('input', dagBedrag);
+  $('d-vrij-prijs').addEventListener('input', dagBedrag);
   $('d-datum').addEventListener('change', () => { staat.datumZelf = true; });
   $('d-bewaar').addEventListener('click', dagBewaren);
   $('d-klant').addEventListener('change', () => vulProjectKeuze());

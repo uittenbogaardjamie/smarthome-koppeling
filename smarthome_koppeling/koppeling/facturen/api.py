@@ -205,9 +205,12 @@ FACTUUR_IN = (("klant_id", _geheel(), VERPLICHT), ("datum", _datum, VERPLICHT),
               ("aanvraag", _aanvraag, None), ("dagboek", _ids(), None))
 WERKSOORT_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("prijs", _tekst(30, kaal=True), VERPLICHT),
                 ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("verborgen", _janee, False))
+# werksoort_id None = iets anders (0.4.36): dan zelf omschrijving en prijs per stuk (en eventueel btw-tarief)
 DAGREGEL_IN = (("datum", _datum, VERPLICHT), ("klant_id", _geheel(), VERPLICHT),
-               ("werksoort_id", _geheel(), VERPLICHT), ("aantal", _tekst(30, kaal=True), VERPLICHT),
-               ("notitie", _tekst(100), ""), ("project_id", _of_niets(_geheel()), None))
+               ("werksoort_id", _of_niets(_geheel()), VERPLICHT), ("aantal", _tekst(30, kaal=True), VERPLICHT),
+               ("notitie", _tekst(100), ""), ("project_id", _of_niets(_geheel()), None),
+               ("omschrijving", _tekst(100), ""), ("prijs", _tekst(30, kaal=True), ""),
+               ("tarief", _keuze(21, 9, 0, of_niets=True), None))
 VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geheel()), None))
 PROJECT_IN = (("klant_id", _geheel(), VERPLICHT), ("naam", _tekst(100, min_lengte=1), VERPLICHT))
 PROJECT_WIJZIG_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("klaar", _janee, False))
@@ -642,9 +645,16 @@ class Facturen:
             raise Fout("Die datum kan niet.")
         if not self.opslag.klant(r["klant_id"]):
             raise Fout("Kies een klant.")
-        w = self.opslag.werksoort(r["werksoort_id"])
-        if not w:
-            raise Fout("Kies wat je gedaan hebt.")
+        if r["werksoort_id"] is not None:
+            w = self.opslag.werksoort(r["werksoort_id"])
+            if not w:
+                raise Fout("Kies wat je gedaan hebt.")
+        else:  # iets anders: zelf ingevuld, alleen voor deze ene regel
+            if not r["omschrijving"]:
+                raise Fout("Vul in wat je gedaan hebt.")
+            if not r["prijs"].strip():
+                raise Fout("Vul de prijs per stuk in.")
+            w = _werksoort_lezen({"id": None, "naam": r["omschrijving"], "prijs": r["prijs"], "tarief": r["tarief"]})
         try:
             aantal = geld.lees_aantal(r["aantal"])
         except geld.GeldFout as e:

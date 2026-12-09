@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.36
+
+- **Facturen, werkdagboek:** naast je soorten werk staat nu de knop **Iets anders**. Daar vul je zelf in wat je gedaan hebt en de prijs per stuk, voor die ene keer (handig voor afwijkend werk). Het komt gewoon op de factuur van die klant.
+- Bij het opschrijven zie je nu altijd **voor welke klant** het is, ook als je maar één klant hebt. Bij "Nog niet gefactureerd" staat de naam van de klant er altijd bij.
+
 ## 0.4.35
 
 - Een automatisering of script mag nu een **Spotify-afspeellijst** of een eigen mediabestand afspelen (`spotify://…`, `media-source://…`). Die telden eerst als "nieuwe link" en werden geweigerd. Gewone webadressen (http, www) blijven geweigerd.
