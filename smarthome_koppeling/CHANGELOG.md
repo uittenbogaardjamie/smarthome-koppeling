@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.48
+
+- **Facturen, regels uit het dagboek weghalen:** haal je op een nieuwe factuur een regel uit het dagboek weg, dan staat er nu bij dat die alleen van de factuur af gaat en in je dagboek blijft staan. Haal je alle regels weg, dan kun je ze daar met **Ook uit het dagboek halen** in één keer uit je dagboek halen. Je drukt dan twee keer, voor de zekerheid.
+
 ## 0.4.47
 
 - **Facturen, korting per regel:** elke regel op een nieuwe factuur heeft nu een vakje **Korting**. Typ een bedrag (25) of een percentage (10%). Op de regel zie je meteen wat er overblijft. Op de factuur komt de korting als eigen regel direct onder die regel, met hetzelfde btw-tarief. Een korting uit het dagboek komt vanzelf in het vakje van de regel erboven. De knop voor korting over de hele factuur heet nu **+ Korting op alles**.

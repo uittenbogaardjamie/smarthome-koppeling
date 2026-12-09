@@ -338,6 +338,8 @@ details.kaart[open] > summary { margin-bottom: 12px; }
 details.kaart[open] > summary::after { content: "\2212"; }
 #n-uit-dagboek { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 #n-uit-dagboek span { flex: 1 1 240px; }
+#n-dagboek-weg { flex: 1 1 100%; margin: 0; }
+#n-dagboek-weg .klein-knop { margin-top: 8px; }
 @media (max-width: 560px) {
   .d-rij { grid-template-columns: 1fr; }
   .d-soorten { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

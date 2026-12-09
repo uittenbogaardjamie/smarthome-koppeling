@@ -278,6 +278,7 @@ function regelErbij(waarden) {
   t.querySelector('.r-weg').addEventListener('click', () => {
     if ($('n-regels').children.length > 1) t.remove();
     else for (const i of t.querySelectorAll('input')) i.value = i.classList.contains('r-aantal') ? '1' : '';
+    if (staat.dagboek) { staat.dagboekWeg = true; dagboekWegUitleg(); }
     herbereken();
   });
   // Volgorde: de regels staan op de factuur zoals op het scherm
@@ -476,11 +477,39 @@ function factuurVerzoek() {
 // Factuur uit het dagboek: de dagen staan als regels klaar; na "Maak factuur" staan die dagen op deze factuur.
 function toonDagboekBand() {
   const d = staat.dagboek;
+  staat.dagboekWeg = false;
+  dagboekWegUitleg();
   $('n-uit-dagboek').hidden = !d;
   if (!d) return;
   const n = d.ids.length;
   $('n-uit-dagboek-tekst').textContent = 'Uit je dagboek' + (d.project ? ', ' + d.project : '') + ': ' + n + (n === 1 ? ' regel' : ' regels') + ' (' +
     datumTekst(d.van) + (d.van === d.tot ? '' : ' t/m ' + datumTekst(d.tot)) + '). Je kunt de regels nog aanpassen. ';
+}
+
+// Weg op een regel uit het dagboek (0.4.48): die gaat alleen van de factuur af, het dagboek blijft zoals het is.
+// Zeg dat erbij; zijn alle regels weg, dan kun je ze hier ook uit het dagboek halen.
+function dagboekWegUitleg() {
+  const doos = $('n-dagboek-weg');
+  leeg(doos);
+  const d = staat.dagboek;
+  doos.hidden = !(d && staat.dagboekWeg);
+  if (doos.hidden) return;
+  const alles = regelsUitScherm().every((r) => !r.omschrijving.trim() && !r.prijs.trim());
+  const n = d.ids.length;
+  doos.appendChild(el('span', null, alles
+    ? 'Alle regels zijn van de factuur af. In je dagboek staan ze nog als niet gefactureerd. '
+    : 'Weg haalt een regel alleen van deze factuur. In je dagboek blijft hij staan. '));
+  if (alles) {
+    doos.appendChild(zekerKnop('Ook uit het dagboek halen (' + n + (n === 1 ? ' regel)' : ' regels)'), async () => {
+      try {
+        for (const id of d.ids) await api('DELETE', 'api/dagboek/' + id);
+        staat.dagboekVolgen = false;
+        staat.dagboek = null;
+        toonDagboekBand();
+        meld('Uit je dagboek gehaald.');
+      } catch (e) { meld(e.message, 'fout'); }
+    }));
+  }
 }
 
 // Andere klant gekozen terwijl de regels uit het dagboek komen (0.4.41): de regels van de vorige klant gaan eruit
