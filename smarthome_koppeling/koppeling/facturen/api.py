@@ -384,14 +384,15 @@ def _voorstel_regels(rijen: list[dict]) -> list[dict]:
                 "tarief": tarief}
 
     def erbij(r):
-        extra = ", ".join(x for x in (r.get("project_naam") or "", r.get("project_aannemer") or "", r["notitie"]) if x)
+        # vaste volgorde op de factuur (Jamie 9-12): aannemer, project, extra informatie
+        extra = ", ".join(x for x in (r.get("project_aannemer") or "", r.get("project_naam") or "", r["notitie"]) if x)
         return f" ({extra})" if extra else ""
     if len(rijen) <= 50:
         return [regel(f"{_dag_kort(r['datum'])}: {r['omschrijving']}{erbij(r)}", r["aantal"], r["prijs"], r["tarief"])
                 for r in rijen]
     groepen: dict[tuple, dict] = {}
     for r in rijen:
-        oms = r["omschrijving"] + (f", {_project_tekst(r)}" if r.get("project_naam") else "")
+        oms = ", ".join(x for x in (r["omschrijving"], r.get("project_aannemer") or "", r.get("project_naam") or "") if x)
         g = groepen.setdefault((oms, r["prijs"], r["tarief"]),
                                {"aantal": 0, "van": r["datum"], "tot": r["datum"]})
         g["aantal"] += r["aantal"]

@@ -3,6 +3,7 @@
 ## 0.4.38
 
 - **Facturen, dagboek:** in de projectlijst staan nu drie vaste keuzes bovenaan: **Geen project**, **+ Nieuw project** en **Particulier**. Kies je Particulier, dan komt "(Particulier)" achter de regel op de factuur. Daarvoor maakt het kastje per klant vanzelf een project "Particulier" aan.
+- Op de factuurregel staat nu altijd eerst de **aannemer**, dan het **project** en dan wat je erbij schreef: "wo 9 dec: Keuken plaatsen (Dura, Zuiderhagen, 12)".
 
 ## 0.4.37
 
