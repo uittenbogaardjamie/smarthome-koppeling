@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.38
+
+- **Facturen, dagboek:** in de projectlijst staan nu drie vaste keuzes bovenaan: **Geen project**, **+ Nieuw project** en **Particulier**. Kies je Particulier, dan komt "(Particulier)" achter de regel op de factuur. Daarvoor maakt het kastje per klant vanzelf een project "Particulier" aan.
+
 ## 0.4.37
 
 - **Facturen, projecten:** bij een project kun je nu ook de **aannemer** invullen (bijvoorbeeld Dura), bij "+ Nieuw project" in het dagboek of later bij Klanten → het project. Die staat dan achter de projectnaam, op het scherm en op de factuurregel: "ma 7 dec: Keuken plaatsen (Nieuwbouw De Weide, Dura)".

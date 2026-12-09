@@ -655,6 +655,10 @@ async function toonDagboek() {
 // (ook "Geen project" is een keuze) voor je kunt opschrijven; het vorige project wordt niet meer onthouden (dat ging
 // te vaak mis). Andere klant = weer kiezen; de lijst licht op en klapt open waar de browser dat toestaat.
 const GEEN_PROJECT = 'geen';
+// Particulier (0.4.38): vaste keuze; bij opschrijven het project "Particulier" van die klant (wordt vanzelf gemaakt)
+const PARTICULIER = 'particulier';
+const PARTICULIER_NAAM = 'Particulier';
+const isParticulier = (p) => p.naam.trim().toLowerCase() === PARTICULIER_NAAM.toLowerCase();
 function vulProjectKeuze(kies) {
   const klant = $('d-klant').value;
   const ps = $('d-project');
@@ -664,17 +668,23 @@ function vulProjectKeuze(kies) {
   kiesOptie.value = '';
   kiesOptie.disabled = true;
   ps.appendChild(kiesOptie);
-  const geen = el('option', null, 'Geen project');
-  geen.value = GEEN_PROJECT;
-  ps.appendChild(geen);
-  for (const p of (staat.projecten || []).filter((x) => String(x.klant_id) === klant && !x.klaar)) {
-    const o = el('option', null, p.naam + (p.aannemer ? ' (' + p.aannemer + ')' : ''));
-    o.value = String(p.id);
+  // eerst de vaste keuzes, daarna de projecten van deze klant
+  for (const [waarde, tekst] of [[GEEN_PROJECT, 'Geen project'], ['nieuw', '+ Nieuw project…'], [PARTICULIER, PARTICULIER_NAAM]]) {
+    const o = el('option', null, tekst);
+    o.value = waarde;
     ps.appendChild(o);
   }
-  const nieuw = el('option', null, '+ Nieuw project…');
-  nieuw.value = 'nieuw';
-  ps.appendChild(nieuw);
+  const eigen = (staat.projecten || []).filter((x) => String(x.klant_id) === klant && !x.klaar && !isParticulier(x));
+  if (eigen.length) {
+    const groep = el('optgroup');
+    groep.label = 'Projecten';
+    for (const p of eigen) {
+      const o = el('option', null, p.naam + (p.aannemer ? ' (' + p.aannemer + ')' : ''));
+      o.value = String(p.id);
+      groep.appendChild(o);
+    }
+    ps.appendChild(groep);
+  }
   ps.value = [...ps.options].some((o) => o.value === vorige) ? vorige : '';
   ps.dataset.klant = klant;
   projectGekozen(false);
@@ -834,7 +844,12 @@ async function dagBewaren() {
   const knop = $('d-bewaar');
   knop.disabled = true;
   try {
-    if (project === 'nieuw') {
+    if (project === PARTICULIER) {
+      // het project Particulier van deze klant; bestaat hij al, dan geeft het kastje die terug
+      const p = await api('POST', 'api/projecten', { klant_id: Number(klant), naam: PARTICULIER_NAAM });
+      staat.projecten = (staat.projecten || []).filter((x) => x.id !== p.id).concat([p]);
+      project = String(p.id);
+    } else if (project === 'nieuw') {
       // eerst het project; bestaat de naam al bij deze klant, dan krijg je dat project terug
       const p = await api('POST', 'api/projecten', { klant_id: Number(klant), naam: nieuweNaam,
         aannemer: $('d-project-aannemer').value });
