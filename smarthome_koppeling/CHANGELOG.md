@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.41
+
+- **Facturen, reparatie:** kwam je vanuit het dagboek bij Nieuwe factuur en koos je daar een andere klant, dan bleven de regels van de vorige klant staan (sinds 0.4.37). Nu komen de open dagen van de nieuw gekozen klant erin. Staat er bij die klant niets open, dan begin je met een lege regel. Na **Los van het dagboek** blijven je regels gewoon staan.
+
 ## 0.4.40
 
 - **Facturen, dagboek:** werk dat **meer dagen** duurt (bijvoorbeeld één keuken in twee dagen) schrijf je in één keer op: tik onder Datum op **+ Meer dagen** en kies de laatste dag. Op de factuur staat dan "ma 7 t/m di 8 dec: Keuken plaatsen". Bij factureren per week telt de eerste dag.

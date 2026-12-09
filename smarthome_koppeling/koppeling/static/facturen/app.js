@@ -226,7 +226,8 @@ function gekozenKlant() {
 }
 
 function klantGekozen() {
-  if (staat.dagboek && String(staat.dagboek.klant_id) !== $('n-klant').value) losVanDagboek();
+  // kwam je uit het dagboek, dan volgt het dagboek de gekozen klant (tot je zelf "Los van het dagboek" kiest)
+  if (staat.dagboekVolgen && (!staat.dagboek || String(staat.dagboek.klant_id) !== $('n-klant').value)) dagboekVanAndereKlant();
   const nieuw = $('n-klant').value === 'nieuw';
   $('n-nieuwe-klant').hidden = !nieuw;
   if (nieuw) {
@@ -376,7 +377,34 @@ function toonDagboekBand() {
     datumTekst(d.van) + (d.van === d.tot ? '' : ' t/m ' + datumTekst(d.tot)) + '). Je kunt de regels nog aanpassen. ';
 }
 
+// Andere klant gekozen terwijl de regels uit het dagboek komen (0.4.41): de regels van de vorige klant gaan eruit
+// en de open dagen van de nieuwe klant komen erin; staat daar niets open, dan begin je met een lege regel.
+async function dagboekVanAndereKlant() {
+  const id = $('n-klant').value;
+  const hadDagboek = !!staat.dagboek;
+  // zelf getypte regels (niet uit het dagboek) blijven staan
+  const zelfGetypt = !hadDagboek && regelsUitScherm().some((r) => r.omschrijving.trim() || r.prijs.trim());
+  staat.dagboek = null;
+  toonDagboekBand();
+  if (hadDagboek) { leeg($('n-regels')); regelErbij(); herbereken(); }
+  if (!id || id === 'nieuw' || zelfGetypt) return;
+  try {
+    const v = await api('POST', 'api/dagboek/voorstel', { klant_id: Number(id) });
+    if ($('n-klant').value !== id) return;  // intussen weer een andere klant gekozen
+    staat.dagboek = { klant_id: v.klant_id, ids: v.dagboek, van: v.van, tot: v.tot, project: v.project };
+    leeg($('n-regels'));
+    for (const r of v.regels) regelErbij(r);
+    meld('De open dagen van deze klant staan erin.');
+  } catch (e) {
+    if ($('n-klant').value !== id) return;
+    if (hadDagboek) meld('Voor deze klant staat niets open in het dagboek. Vul de regels zelf in.');
+  }
+  toonDagboekBand();
+  herbereken();
+}
+
 function losVanDagboek() {
+  staat.dagboekVolgen = false;
   staat.dagboek = null;
   toonDagboekBand();
 }
@@ -532,6 +560,7 @@ async function startNieuw(voorstel) {
   staat.aanvraag = null;
   staat.dagboek = voorstel ? { klant_id: voorstel.klant_id, ids: voorstel.dagboek, van: voorstel.van, tot: voorstel.tot,
     project: voorstel.project } : null;
+  staat.dagboekVolgen = !!voorstel;
   leeg($('n-regels'));
   if (voorstel) for (const r of voorstel.regels) regelErbij(r);
   else regelErbij();
@@ -709,7 +738,7 @@ function wijsProjectAan() {
   try { if (ps.showPicker) ps.showPicker(); } catch (e) { /* niet overal toegestaan: dan alleen oplichten */ }
 }
 
-function klantGekozen() {
+function dagKlantGekozen() {  // eigen naam: klantGekozen is van Nieuwe factuur (0.4.37 overschreef hem per ongeluk)
   vulProjectKeuze('');
   wijsProjectAan();
 }
@@ -1434,7 +1463,7 @@ function koppel() {
   $('d-datum').addEventListener('change', () => { staat.datumZelf = true; });
   $('d-meer-dagen').addEventListener('click', () => zetMeerDagen($('d-tot-veld').hidden));
   $('d-bewaar').addEventListener('click', dagBewaren);
-  $('d-klant').addEventListener('change', klantGekozen);
+  $('d-klant').addEventListener('change', dagKlantGekozen);
   $('d-project').addEventListener('change', () => projectGekozen(true));
   $('pr-bewaar').addEventListener('click', bewaarProject);
   $('pr-annuleer').addEventListener('click', toonProjectenLijst);
