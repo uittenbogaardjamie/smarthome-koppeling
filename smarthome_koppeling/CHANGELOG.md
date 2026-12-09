@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.44
+
+- **Facturen, Klopt dit?:** nieuwe knop **Preview PDF**. Je ziet de factuur zoals hij eruit gaat zien, met groot CONCEPT erover. Er wordt dan nog niets vastgelegd en er gaat geen nummer af; dat gebeurt pas bij **Maak factuur**.
+
 ## 0.4.43
 
 - **Facturen, projecten:** een soort werk kan nu bij één project horen. Die knop zie je alleen als je dat project kiest. Je maakt zo'n knop met **Iets anders** en het vinkje **Als vaste knop bij dit project bewaren**, of bij **Soorten werk en prijzen** onder **Bij welk project?**.

@@ -181,9 +181,11 @@
     <div id="n-controle" hidden>
       <h2 class="tussenkop">Klopt dit?</h2>
       <div class="kaart" id="c-inhoud"></div>
-      <p class="uitleg">Na "Maak factuur" ligt de factuur vast en krijgt hij zijn nummer. Je kunt hem daarna niet meer veranderen.</p>
+      <p class="uitleg">Na "Maak factuur" ligt de factuur vast en krijgt hij zijn nummer. Je kunt hem daarna niet meer veranderen. Met "Preview PDF" zie je hem eerst, met CONCEPT erover; dan wordt er nog niets vastgelegd.</p>
       <div class="knoppen">
         <button type="button" class="knop groot" id="c-maak">Maak factuur</button>
+        <!-- 0.4.44: de pdf zoals hij wordt, met CONCEPT erover; legt niets vast, geen nummer -->
+        <a class="knop" id="c-concept" target="_blank" rel="noopener" hidden>Preview PDF</a>
         <button type="button" class="knop zacht" id="c-terug">Terug, aanpassen</button>
       </div>
     </div>

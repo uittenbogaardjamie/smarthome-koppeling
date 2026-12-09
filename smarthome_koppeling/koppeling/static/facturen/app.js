@@ -478,6 +478,10 @@ async function naarControle() {
     doos.appendChild(el('p', 'klein', c.dagboek_aantal + (c.dagboek_aantal === 1 ? ' regel' : ' regels') +
       ' uit je dagboek komen op deze factuur en staan daarna niet meer open.'));
   }
+  // 0.4.44: voorbeeld van de pdf, met CONCEPT erover. Een gewone link, zodat hij op de iPad net zo opent als Pdf bekijken.
+  const concept = $('c-concept');
+  if (c.concept) concept.href = `pdf/concept/${encodeURIComponent(c.concept)}`;
+  concept.hidden = !c.concept;
   if (!staat.aanvraag) staat.aanvraag = nieuweAanvraag();
   stapNieuw('controle');
 }

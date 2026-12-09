@@ -4,6 +4,9 @@ Vervangt de FastAPI-app van de proef (facturen/app/main.py): dezelfde paden ("ap
 dezelfde Nederlandse foutzinnen. De controle van de invoer die pydantic deed, staat hier met de hand en is minstens
 zo streng: onbekende velden geweigerd, lengtes, stuurtekens, e-mail, hooguit 50 regels, alleen echte getallen en
 echte ja/nee-waarden. De pdf gaat niet via verwerk maar via pdf_voor (chat.py: GET lokaal/facturen/pdf/<id>).
+Concept (0.4.44): "Klopt dit?" (api/facturen/controle) geeft een sleutel mee; GET pdf/concept/<sleutel> (concept_pdf)
+toont de factuur zoals hij wordt, met CONCEPT erover, zonder nummer en zonder iets vast te leggen. De sleutels staan
+alleen in het geheugen (hooguit 20, een uur geldig).
 
 Wie dit mag aanroepen, bepaalt chat.py (slot van het portaal + HA-beheerder die geen tablet is). Hier draait alles
 synchroon (chat.py roept het aan in asyncio.to_thread). De log noemt nooit klantnamen, bedragen of mailadressen.
@@ -16,6 +19,9 @@ import hashlib
 import logging
 import os
 import re
+import secrets
+import threading
+import time
 import traceback
 from datetime import date, timedelta
 from pathlib import Path
@@ -38,8 +44,12 @@ MAX_GETAL = 2 ** 53  # groter is altijd een fout (en past niet in SQLite)
 FOUT_ALGEMEEN = "Er klopt iets niet aan de ingevulde gegevens."
 FOUT_ONVERWACHT = "Er ging iets mis. Probeer het nog eens."
 FOUT_ADRES = "Dit adres bestaat niet."
+FOUT_CONCEPT = "Dit voorbeeld is verlopen. Ga terug en druk nog eens op Verder: controleren."
 LOGO_MAX = 68_000  # bytes; als base64 past het dan in één bericht van 100 KB (HA en website)
 LOGO_RE = re.compile(r"^[0-9a-f]{20}$")
+CONCEPT_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+CONCEPT_MAX = 20       # zoveel concepten tegelijk in het geheugen; het oudste gaat eruit
+CONCEPT_SEC = 3600     # zo lang blijft een concept te openen
 
 
 class Fout(Exception):
@@ -464,6 +474,8 @@ class Facturen:
         self.opslag = Opslag(self.datamap)
         self.verzender = verzender or mail.SmtpVerzender()
         mail.zet_wachtwoord_bron(wachtwoord)
+        self._concepten: dict[str, tuple[float, dict]] = {}  # sleutel -> (tijd, gelezen invoer); alleen geheugen
+        self._concept_slot = threading.Lock()
 
     # ----- ingang
     def verwerk(self, methode: str, pad: str, query: str = "", body=None) -> tuple[int, object]:
@@ -490,6 +502,37 @@ class Facturen:
             raise Fout("Deze factuur bestaat niet.", 404)
         f = self._haal_factuur(factuur_id)
         return self._zorg_voor_pdf(f).read_bytes(), pdf_bestandsnaam(f["nummer"])
+
+    def concept_pdf(self, sleutel: str) -> tuple[bytes, str]:
+        """(inhoud, bestandsnaam) van het concept bij deze sleutel: de factuur zoals hij nu gemaakt zou worden, met
+        CONCEPT erover en zonder nummer. Legt niets vast. Gooit Fout (404) als de sleutel onbekend of verlopen is."""
+        if not isinstance(sleutel, str) or not CONCEPT_RE.match(sleutel):
+            raise Fout(FOUT_CONCEPT, 404)
+        with self._concept_slot:
+            self._concepten_opruimen()
+            gevonden = self._concepten.get(sleutel)
+        if gevonden is None:
+            raise Fout(FOUT_CONCEPT, 404)
+        fi = gevonden[1]
+        inst, klant, kor, goed = self._controleer(fi)  # opnieuw: de klant of instellingen kunnen veranderd zijn
+        verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
+        f = {"nummer": "Concept", "datum": fi["datum"].isoformat(), "vervaldatum": verval.isoformat(),
+             "gegevens": {**self._gegevens(inst, klant, goed), "concept": True}, "gemaakt": None}
+        return maak_pdf(f, self._logo_bytes(f["gegevens"].get("logo"))), "concept-factuur.pdf"
+
+    def _concept_bewaar(self, fi: dict) -> str:
+        sleutel = secrets.token_urlsafe(18)
+        with self._concept_slot:
+            self._concepten_opruimen()
+            while len(self._concepten) >= CONCEPT_MAX:
+                del self._concepten[min(self._concepten, key=lambda k: self._concepten[k][0])]
+            self._concepten[sleutel] = (time.monotonic(), fi)
+        return sleutel
+
+    def _concepten_opruimen(self) -> None:
+        grens = time.monotonic() - CONCEPT_SEC
+        for k in [k for k, (t, _) in self._concepten.items() if t < grens]:
+            del self._concepten[k]
 
     # ----- intern
     def _instellingen(self) -> dict:
@@ -901,7 +944,8 @@ class Facturen:
                            for r in goed],
                 "totalen": _totalen_tekst(geld.totalen(goed, kor)),
                 "verwacht_nummer": f"{nf['jaar']}-{nf['volgnr']:04d}",
-                "dagboek_aantal": len(fi.get("dagboek") or [])}
+                "dagboek_aantal": len(fi.get("dagboek") or []),
+                "concept": self._concept_bewaar(fi)}
 
     def _maak_factuur(self, fi: dict) -> dict:
         al = self.opslag.factuur_bij_aanvraag(fi["aanvraag"]) if fi["aanvraag"] else None
@@ -909,7 +953,17 @@ class Facturen:
             return self._na_maken(al, fi["ook_naar_klant"])
         inst, klant, kor, goed = self._controleer(fi)
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
-        gegevens = {
+        gegevens = self._gegevens(inst, klant, goed)
+        totaal = geld.totalen(goed, kor)["totaal"]
+        fid = self.opslag.maak_factuur(fi["datum"].year, fi["datum"].isoformat(), verval.isoformat(),
+                                       klant["id"], gegevens, totaal, aanvraag=fi["aanvraag"],
+                                       dagboek=fi.get("dagboek"))
+        return self._na_maken(fid, fi["ook_naar_klant"])
+
+    @staticmethod
+    def _gegevens(inst: dict, klant: dict, goed: list[dict]) -> dict:
+        """Wat een nieuwe factuur van zichzelf bewaart (en wat het concept toont)."""
+        return {
             "afzender": _afzender(inst),
             "klant": {k: klant.get(k, "") for k in KLANTVELDEN},
             "regeling": inst["btw_regeling"],
@@ -921,11 +975,6 @@ class Facturen:
             "betaaltermijn": inst["betaaltermijn"],
             "regels": goed,
         }
-        totaal = geld.totalen(goed, kor)["totaal"]
-        fid = self.opslag.maak_factuur(fi["datum"].year, fi["datum"].isoformat(), verval.isoformat(),
-                                       klant["id"], gegevens, totaal, aanvraag=fi["aanvraag"],
-                                       dagboek=fi.get("dagboek"))
-        return self._na_maken(fid, fi["ook_naar_klant"])
 
     def _na_maken(self, fid: int, ook_naar_klant: bool) -> dict:
         f = self._haal_factuur(fid)

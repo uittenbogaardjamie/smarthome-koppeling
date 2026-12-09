@@ -73,6 +73,7 @@ FACTUREN_LOKAAL = {"index.html": "text/html; charset=utf-8", "app.js": "text/jav
                    "icoon-192.png": "image/png", "icoon-512.png": "image/png",
                    "manifest.webmanifest": "application/manifest+json"}
 FACTUREN_PDF = re.compile(r"^/lokaal/facturen/pdf/(\d{1,12})$")
+FACTUREN_CONCEPT = re.compile(r"^/lokaal/facturen/pdf/concept/([A-Za-z0-9_-]{16,64})$")  # 0.4.44: voorbeeld-pdf
 FACTUREN_METHODEN = ("GET", "POST", "PUT", "DELETE")
 MAX_FACTUREN = 100 * 1024  # per ws-bericht van dit type
 FACTUREN_TEGELIJK = 3  # per scherm; mail versturen kan ~20 s duren, de andere berichten wachten daar niet op
@@ -465,7 +466,8 @@ class ChatServer:
             except OSError:
                 return _tekst(404, "niet gevonden")
         m = FACTUREN_PDF.match(pad)
-        if not m:
+        mc = None if m else FACTUREN_CONCEPT.match(pad)
+        if not (m or mc):
             return _tekst(404, "niet gevonden")
         hid, _ = self._wie(h)
         try:
@@ -478,7 +480,10 @@ class ChatServer:
                 return _tekst(503, ZIN_FACTUREN_STUK)
             start = time.monotonic()
             try:
-                inhoud, bestandsnaam = await asyncio.to_thread(mod.pdf_voor, int(m.group(1)))
+                if m:
+                    inhoud, bestandsnaam = await asyncio.to_thread(mod.pdf_voor, int(m.group(1)))
+                else:
+                    inhoud, bestandsnaam = await asyncio.to_thread(mod.concept_pdf, mc.group(1))
             except Exception as e:  # noqa: BLE001
                 status, zin = getattr(e, "status", None), getattr(e, "zin", None)
                 if type(status) is int and 400 <= status < 600 and isinstance(zin, str):  # api.Fout: nette zin

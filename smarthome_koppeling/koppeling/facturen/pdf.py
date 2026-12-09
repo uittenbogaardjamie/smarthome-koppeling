@@ -17,6 +17,7 @@ Maten in millimeters, net als in de proef; pas bij het schrijven omgerekend naar
 """
 from __future__ import annotations
 
+import math
 import unicodedata
 import zlib
 from datetime import date, datetime
@@ -154,6 +155,8 @@ def betaalzin(f: dict) -> str:
     dagen = g.get("betaaltermijn", 14)
     termijn = f"binnen {dagen} dagen" if dagen else "direct"
     tnv = f" t.n.v. {afz['tnv']}" if afz.get("tnv") else ""
+    if g.get("concept"):  # voorbeeld: nog geen nummer
+        return f"Graag {termijn} overmaken op IBAN {afz.get('iban', '')}{tnv} onder vermelding van het factuurnummer."
     return (f"Graag {termijn} overmaken op IBAN {afz.get('iban', '')}{tnv} onder vermelding "
             f"van factuurnummer {f['nummer']}.")
 
@@ -293,6 +296,26 @@ def _voet(doc: _Doc, voet: str, hoofd, accent):
         doc.cel(_LINKS, 170, 4, voet, False, 8, _VOET_GRIJS, "C", y=y)
         doc.cel(_LINKS, 170, 4, f"Pagina {i + 1} van {totaal}", False, 8, _VOET_GRIJS, "C", y=y + 4)
     doc.op = None
+
+
+_CONCEPT_KLEUR = (200, 30, 30)  # rood, doorzichtig (GS1) over de inhoud heen
+
+
+def _concept_stempel(doc: _Doc):
+    """Voorbeeld (0.4.44): groot schuin, doorzichtig CONCEPT over de inhoud op elke pagina."""
+    grootte = 100.0
+    w = breedte("CONCEPT", True, grootte) * _K  # in punten
+    hoek = math.atan2(_HOOGTE, 210.0)
+    c, s = math.cos(hoek), math.sin(hoek)
+    mx, my = 210.0 / 2 * _K, _HOOGTE / 2 * _K
+    # tekst gecentreerd op het midden: beginpunt een halve breedte terug langs de schuine lijn, en iets omlaag
+    hoogte = 0.7 * grootte
+    x0 = mx - c * w / 2 + s * hoogte / 2
+    y0 = my - s * w / 2 - c * hoogte / 2
+    op = (f"q /GS1 gs BT /F2 {grootte:.2f} Tf {_kleur(_CONCEPT_KLEUR)} rg {c:.4f} {s:.4f} {-s:.4f} {c:.4f} "
+          f"{x0:.2f} {y0:.2f} Tm (CONCEPT) Tj ET Q").encode("ascii")
+    for pagina in doc.paginas:
+        pagina.append(op)
 
 
 def maak_pdf(f: dict, logo: bytes | None = None) -> bytes:
@@ -489,10 +512,13 @@ def maak_pdf(f: dict, logo: bytes | None = None) -> bytes:
         doc.alinea(_LINKS, 170, 5, extra, False, 9.5, _GRIJS)
 
     _voet(doc, schoon(voet), hoofd, accent)
+    if g.get("concept"):
+        _concept_stempel(doc)
 
     titel = schoon(("Creditfactuur " if credit else "Factuur ") + f["nummer"])
     return _schrijf(doc.paginas, titel, schoon(afz.get("bedrijfsnaam", "")),
-                    f.get("gemaakt") or g.get("gemaakt") or f.get("datum"), logo, maten)
+                    f.get("gemaakt") or g.get("gemaakt") or f.get("datum"), logo, maten,
+                    doorzichtig=bool(g.get("concept")))
 
 
 # ---------------------------------------------------------------- pdf-bestand
@@ -513,7 +539,7 @@ def _pdf_datum(waarde) -> bytes | None:
 
 
 def _schrijf(paginas: list[list[bytes]], titel: str, auteur: str, gemaakt, logo: bytes | None = None,
-            maten=None) -> bytes:
+            maten=None, doorzichtig: bool = False) -> bytes:
     objecten: list[bytes] = []   # objectnummer = index + 1
 
     def nieuw(inhoud: bytes) -> int:
@@ -551,6 +577,7 @@ def _schrijf(paginas: list[list[bytes]], titel: str, auteur: str, gemaakt, logo:
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] "
             % (_BREEDTE_PT.encode(), _HOOGTE_PT.encode())
             + b"/Resources << /Font << /F1 4 0 R /F2 5 0 R >> " + beeld
+            + (b"/ExtGState << /GS1 << /Type /ExtGState /ca 0.16 >> >> " if doorzichtig else b"")
             + (b"/ProcSet [/PDF /Text /ImageB /ImageC] >> " if beeld else b"/ProcSet [/PDF /Text] >> ")
             + b"/Contents %d 0 R >>" % stroom))
     objecten[1] = (b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % k for k in kinderen)
