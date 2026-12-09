@@ -346,11 +346,13 @@ def _concept_stempel(doc: _Doc):
                       f'transform="rotate({-graden:.2f} 105 {_HOOGTE / 2:.2f})">CONCEPT</text>')
 
 
-def maak_pdf(f: dict, logo: bytes | None = None) -> bytes:
+def maak_pdf(f: dict, logo: bytes | None = None, bonnen: list[bytes] | None = None) -> bytes:
     """f: de bewaarde factuur (rij uit de database, met 'gegevens'). logo: de jpeg die bij deze factuur hoort
-    (gegevens['logo']), of None. Een logo dat geen goede jpeg is, wordt overgeslagen."""
+    (gegevens['logo']), of None. Een logo dat geen goede jpeg is, wordt overgeslagen.
+    bonnen (0.4.51): jpegs die als bijlage achter de factuur komen, één per pagina."""
     doc, titel, auteur, gemaakt, logo, maten, concept = _bouw(f, logo)
-    return _schrijf(doc.paginas, titel, auteur, gemaakt, logo, maten, doorzichtig=concept)
+    bijlagen = [(b, m) for b in (bonnen or [])[:20] for m in [jpeg_maten(b)] if m]
+    return _schrijf(doc.paginas, titel, auteur, gemaakt, logo, maten, doorzichtig=concept, bijlagen=bijlagen)
 
 
 def maak_beeld(f: dict, logo: bytes | None = None) -> list[str]:
@@ -585,7 +587,7 @@ def _pdf_datum(waarde) -> bytes | None:
 
 
 def _schrijf(paginas: list[list[bytes]], titel: str, auteur: str, gemaakt, logo: bytes | None = None,
-            maten=None, doorzichtig: bool = False) -> bytes:
+            maten=None, doorzichtig: bool = False, bijlagen=None) -> bytes:
     objecten: list[bytes] = []   # objectnummer = index + 1
 
     def nieuw(inhoud: bytes) -> int:
@@ -626,6 +628,25 @@ def _schrijf(paginas: list[list[bytes]], titel: str, auteur: str, gemaakt, logo:
             + (b"/ExtGState << /GS1 << /Type /ExtGState /ca 0.16 >> >> " if doorzichtig else b"")
             + (b"/ProcSet [/PDF /Text /ImageB /ImageC] >> " if beeld else b"/ProcSet [/PDF /Text] >> ")
             + b"/Contents %d 0 R >>" % stroom))
+    # Bijlagen (0.4.51): elke bon op een eigen pagina, zo groot als past, met een kopje erboven
+    breedte, hoogte = float(_BREEDTE_PT), float(_HOOGTE_PT)
+    for i, (data, (w, h, n)) in enumerate(bijlagen or [], start=1):
+        im = nieuw(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /%s "
+                   b"/BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n"
+                   % (w, h, b"DeviceRGB" if n == 3 else b"DeviceGray", len(data)) + data + b"\nendstream")
+        rand, kop = 42.0, 40.0
+        schaal = min((breedte - 2 * rand) / w, (hoogte - 2 * rand - kop) / h)
+        bw, bh = w * schaal, h * schaal
+        x, y = (breedte - bw) / 2, hoogte - rand - kop - bh
+        ops = (b"BT /F2 13 Tf %.2f %.2f Td (Bijlage %d: bon) Tj ET\n" % (rand, hoogte - rand - 14, i)
+               + b"q %.2f 0 0 %.2f %.2f %.2f cm /Bon Do Q\n" % (bw, bh, x, y))
+        inhoud = zlib.compress(ops, 9)
+        stroom = nieuw(b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(inhoud) + inhoud + b"\nendstream")
+        kinderen.append(nieuw(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] "
+            % (_BREEDTE_PT.encode(), _HOOGTE_PT.encode())
+            + b"/Resources << /Font << /F2 5 0 R >> /XObject << /Bon %d 0 R >> " % im
+            + b"/ProcSet [/PDF /Text /ImageB /ImageC] >> /Contents %d 0 R >>" % stroom))
     objecten[1] = (b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % k for k in kinderen)
                    + b"] /Count %d >>" % len(kinderen))
 

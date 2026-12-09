@@ -501,7 +501,8 @@ function toonDagboekBand() {
   $('n-uit-dagboek').hidden = !d;
   if (!d) return;
   const n = d.ids.length;
-  $('n-uit-dagboek-tekst').textContent = 'Uit je dagboek' + (d.project ? ', ' + d.project : '') + ': ' + n + (n === 1 ? ' regel' : ' regels') + ' (' +
+  $('n-uit-dagboek-tekst').textContent = (d.onkosten ? 'Onkostenfactuur' : 'Uit je dagboek') + (d.project ? ', ' + d.project : '') + ': ' + n + (n === 1 ? ' regel' : ' regels') +
+    (d.bonnen ? ', ' + d.bonnen + (d.bonnen === 1 ? ' bon komt' : ' bonnen komen') + ' als bijlage achter de factuur' : '') + ' (' +
     datumTekst(d.van) + (d.van === d.tot ? '' : ' t/m ' + datumTekst(d.tot)) + '). Je kunt de regels nog aanpassen. ';
 }
 
@@ -789,7 +790,7 @@ async function mailOpnieuw(f) {
 async function startNieuw(voorstel) {
   staat.aanvraag = null;
   staat.dagboek = voorstel ? { klant_id: voorstel.klant_id, ids: voorstel.dagboek, van: voorstel.van, tot: voorstel.tot,
-    project: voorstel.project } : null;
+    project: voorstel.project, onkosten: !!voorstel.onkosten, bonnen: voorstel.bonnen || 0 } : null;
   staat.dagboekVolgen = !!voorstel;
   leeg($('n-regels'));
   if (voorstel) regelsNaarScherm(voorstel.regels);
@@ -1077,7 +1078,7 @@ const aantalTekst = (n) => String(n).replace('.', ',');
 
 function zetTeller(id, n) {
   if (n > 0) staat.tellers[id] = Math.round(n * 1000) / 1000; else delete staat.tellers[id];
-  if (staat.vrij) { staat.vrij = false; $('d-vrij').hidden = true; }
+  if (staat.vrij) { staat.vrij = false; staat.onkosten = false; $('d-vrij').hidden = true; }
   toonTegels();
   dagBedrag();
 }
@@ -1146,6 +1147,7 @@ function toonTegels() {
   vrij.appendChild(el('span', null, 'zelf invullen'));
   vrij.addEventListener('click', () => {
     staat.vrij = !staat.vrij;
+    staat.onkosten = false;
     if (staat.vrij) staat.tellers = {};  // iets anders schrijf je los op
     toonTegels();
     dagBedrag();
@@ -1175,6 +1177,7 @@ function toonTegels() {
   kort.appendChild(el('span', null, 'bedrag eraf'));
   kort.addEventListener('click', () => {
     staat.vrij = true;
+    staat.onkosten = false;
     staat.tellers = {};
     toonTegels();
     const n = $('d-vrij-naam');
@@ -1185,9 +1188,29 @@ function toonTegels() {
     n.setSelectionRange(n.value.length, n.value.length);
   });
   s.appendChild(kort);
+  // Onkosten (0.4.51), bijvoorbeeld parkeren: komen op een eigen factuur, met de foto van de bon erachter
+  const onk = el('button', 'd-soort d-soort-vrij' + (staat.vrij && staat.onkosten ? ' gekozen' : ''));
+  onk.type = 'button';
+  onk.appendChild(el('strong', null, 'Onkosten'));
+  onk.appendChild(el('span', null, 'parkeren, met bon'));
+  onk.addEventListener('click', () => {
+    staat.vrij = true;
+    staat.onkosten = true;
+    staat.tellers = {};
+    toonTegels();
+    const n = $('d-vrij-naam');
+    n.value = n.value.replace(/^(Meerwerk|Korting):\s*/i, '') || 'Parkeren';
+    $('d-vrij-eenheid').value = 'stuk';
+    dagBedrag();
+    $('d-vrij-prijs').focus();
+  });
+  s.appendChild(onk);
   $('d-vrij').hidden = !staat.vrij;
   const pv = $('d-project').value;
-  $('d-vrij-bewaar-veld').hidden = !pv || pv === GEEN_PROJECT;  // bij Nieuw project en Particulier kan het ook
+  $('d-vrij-bewaar-veld').hidden = !pv || pv === GEEN_PROJECT || !!staat.onkosten;  // bij Nieuw project en Particulier kan het ook
+  $('d-bon-veld').hidden = !(staat.vrij && staat.onkosten);
+  $('d-vrij-prijs').previousElementSibling.textContent = staat.vrij && staat.onkosten ? 'Bedrag op de bon (met btw)' : 'Prijs, zonder btw';
+  $('d-vrij-eenheid').closest('.veld').hidden = !!(staat.vrij && staat.onkosten);
 }
 
 // prijs zoals hij getypt wordt, in centen (alleen voor de som onder het formulier; het kastje leest hem zelf na)
@@ -1224,6 +1247,14 @@ function dagBedrag() {
     const prijs = Math.abs(prijsCenten($('d-vrij-prijs').value));
     if (isKorting) {
       uit.textContent = prijs > 0 ? 'Korting: ' + euroTekst(-Math.round(Math.max(n, 1) * prijs)) + ' (zonder btw)' : '';
+      return;
+    }
+    if (staat.onkosten) {
+      const kor = staat.inst && staat.inst.btw_regeling === 'kor';
+      const t = $('d-vrij-tarief').value === '' ? 21 : Number($('d-vrij-tarief').value);
+      const zonder = kor ? prijs : Math.round(prijs * 100 / (100 + t));
+      uit.textContent = prijs > 0 ? 'Onkosten: ' + euroTekst(Math.round(Math.max(n, 1) * zonder)) + (kor ? '' : ' zonder btw')
+        + '. Komt op een eigen onkostenfactuur.' : '';
       return;
     }
     uit.textContent = prijs > 0 && n > 0
@@ -1292,8 +1323,10 @@ async function dagBewaren() {
       $('d-project-nieuw').value = '';
       $('d-project-aannemer').value = '';
     }
+    const onkosten = vrij && !!staat.onkosten;
+    const bon = onkosten && $('d-bon').files[0] ? await bonNaarJpeg($('d-bon').files[0]) : null;
     let vrijSoort = null;
-    if (vrij && $('d-vrij-bewaar').checked && project !== GEEN_PROJECT && !/^\s*korting/i.test($('d-vrij-naam').value)) {
+    if (vrij && !onkosten && $('d-vrij-bewaar').checked && project !== GEEN_PROJECT && !/^\s*korting/i.test($('d-vrij-naam').value)) {
       // eerst de nieuwe knop bij dit project, dan de dag met die knop
       vrijSoort = await api('POST', 'api/werksoorten', { naam: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value,
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value), project_id: Number(project),
@@ -1304,7 +1337,8 @@ async function dagBewaren() {
       project_id: project !== GEEN_PROJECT ? Number(project) : null,
       ...(vrijSoort ? { aantal: $('d-aantal').value, werksoort_id: vrijSoort.id } : vrij ? { aantal: $('d-aantal').value,
         omschrijving: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value, eenheid: $('d-vrij-eenheid').value,
-        tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value) }
+        tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value),
+        ...(onkosten ? { onkosten: true, bon, met_btw: true } : {}) }
         : { aantal: '1', items, apart: $('d-apart').checked }),
     });
     onthoud(LAATSTE_KLANT, klant);
@@ -1313,6 +1347,8 @@ async function dagBewaren() {
       (r.project_tekst ? ' op ' + r.project_tekst : '') + '.');
     staat.tellers = {};
     staat.vrij = false;
+    staat.onkosten = false;
+    $('d-bon').value = '';
     $('d-vrij-bewaar').checked = false;
     if (vrijSoort) meld('Opgeschreven, en ' + vrijSoort.naam + ' staat nu als knop bij dit project.');
     $('d-aantal').value = '1';
@@ -1342,9 +1378,12 @@ function toonOpen(open) {
     if (!perKlant.has(r.klant_id)) perKlant.set(r.klant_id, []);
     perKlant.get(r.klant_id).push(r);
   }
-  for (const [klantId, rijen] of perKlant) {
+  for (const [klantId, alleRijen] of perKlant) {
     const kaart = el('div', 'kaart');
-    kaart.appendChild(el('h2', null, 'Nog niet gefactureerd: ' + rijen[0].klant_naam));
+    kaart.appendChild(el('h2', null, 'Nog niet gefactureerd: ' + alleRijen[0].klant_naam));
+    const rijen = alleRijen.filter((r) => !r.onkosten);
+    const onkosten = alleRijen.filter((r) => r.onkosten);
+    if (!rijen.length) { kaart.appendChild(onkostenBlok(klantId, onkosten)); doos.appendChild(kaart); continue; }
     // per project een blokje (op naam, zonder project als laatste); zonder projecten blijft het één lijst
     const perProject = new Map();
     for (const r of rijen) {
@@ -1410,8 +1449,93 @@ function toonOpen(open) {
       }
     }
     kaart.appendChild(knoppen);
+    if (onkosten.length) kaart.appendChild(onkostenBlok(klantId, onkosten));
     doos.appendChild(kaart);
   }
+}
+
+// Onkosten (0.4.51): apart, met de bon te bekijken en een eigen factuur
+function onkostenBlok(klantId, rijen) {
+  const blok = el('div', 'd-onkosten');
+  blok.appendChild(el('h3', 'd-project-kop', 'Onkosten (eigen factuur)'));
+  const ul = el('ul', 'lijst dagen');
+  let som = 0;
+  for (const r of rijen) {
+    som += r.bedrag;
+    const li = el('li', 'dag');
+    const links = el('div', 'dag-tekst');
+    links.appendChild(el('strong', null, r.dag_tekst));
+    links.appendChild(el('span', null, regelTekst(r) + (r.notitie ? ' (' + r.notitie + ')' : '') + (r.bon ? '' : ' · geen bon')));
+    li.appendChild(links);
+    li.appendChild(el('span', 'dag-bedrag', r.bedrag_tekst));
+    if (r.bon) {
+      const b = el('button', 'knop zacht klein-knop', 'Bon');
+      b.type = 'button';
+      b.addEventListener('click', async () => {
+        const al = li.nextElementSibling && li.nextElementSibling.classList.contains('d-bon-beeld') ? li.nextElementSibling : null;
+        if (al) { al.remove(); return; }
+        try {
+          const data = (await api('GET', `api/dagboek/${r.id}/bon`)).data;
+          const vak = el('li', 'd-bon-beeld');
+          const img = el('img');
+          img.alt = 'Bon bij ' + regelTekst(r);
+          img.src = 'data:image/jpeg;base64,' + data;
+          vak.appendChild(img);
+          li.after(vak);
+        } catch (e) { meld(e.message, 'fout'); }
+      });
+      li.appendChild(b);
+    }
+    li.appendChild(zekerKnop('Weg', async () => {
+      try { await api('DELETE', 'api/dagboek/' + r.id); meld('Weggehaald.'); await toonDagboek(); } catch (e) { meld(e.message, 'fout'); }
+    }));
+    ul.appendChild(li);
+  }
+  blok.appendChild(ul);
+  const rij = el('div', 'totaalrij d-project-sub');
+  rij.appendChild(el('span', null, 'Onkosten samen'));
+  rij.appendChild(el('span', 'bedrag', euroTekst(som)));
+  const maak = el('button', 'knop zacht klein-knop', 'Onkostenfactuur maken');
+  maak.type = 'button';
+  maak.addEventListener('click', () => factuurUitDagboek(klantId, null, null, true));
+  rij.appendChild(maak);
+  blok.appendChild(rij);
+  return blok;
+}
+
+// Foto van een bon: kleiner en in grijs, zodat hij in één bericht past (net als het logo) en leesbaar blijft
+function bonNaarJpeg(bestand) {
+  return new Promise((klaar, mis) => {
+    if (bestand.size > 25 * 1024 * 1024) { mis(new Error('Deze foto is te groot.')); return; }
+    const beeld = new Image();
+    beeld.onload = () => {
+      let schaal = Math.min(1, 1600 / Math.max(beeld.naturalWidth, beeld.naturalHeight));
+      for (let poging = 0; poging < 8; poging++) {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(beeld.naturalWidth * schaal));
+        c.height = Math.max(1, Math.round(beeld.naturalHeight * schaal));
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(beeld, 0, 0, c.width, c.height);
+        const px = ctx.getImageData(0, 0, c.width, c.height);
+        for (let i = 0; i < px.data.length; i += 4) {
+          const g = Math.round(0.299 * px.data[i] + 0.587 * px.data[i + 1] + 0.114 * px.data[i + 2]);
+          px.data[i] = px.data[i + 1] = px.data[i + 2] = g;
+        }
+        ctx.putImageData(px, 0, 0);
+        const tekst = c.toDataURL('image/jpeg', poging < 3 ? 0.75 - poging * 0.1 : 0.5).split(',')[1];
+        if (tekst.length * 3 / 4 <= 66000) { klaar(tekst); return; }
+        if (poging >= 2) schaal *= 0.82;
+      }
+      mis(new Error('De foto van de bon is te groot. Probeer een andere foto.'));
+    };
+    beeld.onerror = () => mis(new Error('Deze foto kon niet gelezen worden. Kies een jpg of png.'));
+    const lezer = new FileReader();
+    lezer.onload = () => { beeld.src = lezer.result; };
+    lezer.onerror = () => mis(new Error('Deze foto kon niet gelezen worden.'));
+    lezer.readAsDataURL(bestand);
+  });
 }
 
 const MAANDEN_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
@@ -1451,11 +1575,11 @@ function toonOud(rijen) {
   }
 }
 
-async function factuurUitDagboek(klantId, projectId, week) {
+async function factuurUitDagboek(klantId, projectId, week, onkosten) {
   if (!staat.status.ingesteld) { location.hash = '#instellingen'; return; }
   try {
     staat.voorstel = await api('POST', 'api/dagboek/voorstel', { klant_id: klantId, project_id: projectId || null,
-      ...(week ? { van: week.van, tot: week.tot } : {}) });
+      ...(week ? { van: week.van, tot: week.tot } : {}), ...(onkosten ? { onkosten: true } : {}) });
   } catch (e) { meld(e.message, 'fout'); return; }
   if (huidige() === 'nieuw') await toon(); else location.hash = '#nieuw';
 }

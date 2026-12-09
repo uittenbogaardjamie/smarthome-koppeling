@@ -47,6 +47,10 @@ FOUT_ADRES = "Dit adres bestaat niet."
 FOUT_CONCEPT = "Dit voorbeeld is verlopen. Ga terug en druk nog eens op Verder: controleren."
 LOGO_MAX = 68_000  # bytes; als base64 past het dan in één bericht van 100 KB (HA en website)
 LOGO_RE = re.compile(r"^[0-9a-f]{20}$")
+# Bonnen bij onkosten (0.4.51): een jpeg per dagregel in datamap/bonnen/<hash>.jpg; op de factuur een bijlage-pagina.
+BON_RE = re.compile(r"^[0-9a-f]{24}$")
+BON_MAX = 1_500_000  # bytes; vanuit HA past er per bericht minder (het scherm maakt hem kleiner), via WhatsApp meer
+BON_MAX_TEKST = BON_MAX * 4 // 3 + 8
 CONCEPT_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 CONCEPT_MAX = 20       # zoveel concepten tegelijk in het geheugen; het oudste gaat eruit
 CONCEPT_SEC = 3600     # zo lang blijft een concept te openen
@@ -261,10 +265,13 @@ DAGREGEL_IN = (("datum", _datum, VERPLICHT), ("klant_id", _geheel(), VERPLICHT),
                ("omschrijving", _tekst(100), ""), ("prijs", _tekst(30, kaal=True), ""),
                ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("tot", _of_niets(_datum), None),
                ("items", _of_niets(_lijst(ITEM_IN, 1, 50)), None), ("apart", _janee, False),
-               ("eenheid", _keuze(*EENHEDEN), "stuk"))  # bij iets anders (0.4.45)  # meer handelingen op een dag (0.4.42)
+               ("eenheid", _keuze(*EENHEDEN), "stuk"),  # bij iets anders (0.4.45)  # meer handelingen op een dag (0.4.42)
+               ("onkosten", _janee, False), ("bon", _of_niets(_tekst(BON_MAX_TEKST, kaal=True)), None),  # 0.4.51
+               ("met_btw", _janee, False))  # onkosten: het bedrag zoals op de bon, met btw (0.4.51)
 # van/tot (0.4.38): alleen de open regels in die periode, bijvoorbeeld één week (maandag t/m zondag)
 VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geheel()), None),
-               ("van", _of_niets(_datum), None), ("tot", _of_niets(_datum), None))
+               ("van", _of_niets(_datum), None), ("tot", _of_niets(_datum), None),
+               ("onkosten", _janee, False))  # 0.4.51: alleen de onkosten (eigen factuur), anders alles behalve onkosten
 PROJECT_IN = (("klant_id", _geheel(), VERPLICHT), ("naam", _tekst(100, min_lengte=1), VERPLICHT),
               ("aannemer", _tekst(100), ""))
 PROJECT_WIJZIG_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("klaar", _janee, False),
@@ -417,7 +424,8 @@ def _dagregel_naar_buiten(r: dict) -> dict:
             "bedrag": b, "bedrag_tekst": geld.euro(b), "notitie": r["notitie"],
             "project_id": r.get("project_id"), "project_naam": r.get("project_naam") or "",
             "project_aannemer": r.get("project_aannemer") or "", "project_tekst": _project_tekst(r),
-            "factuur_nummer": r.get("factuur_nummer")}
+            "factuur_nummer": r.get("factuur_nummer"),
+            "onkosten": bool(r.get("onkosten")), "bon": bool(r.get("bon"))}
 
 
 def _project_tekst(r: dict) -> str:
@@ -550,7 +558,8 @@ class Facturen:
         """(inhoud, bestandsnaam) van het concept bij deze sleutel: de factuur zoals hij nu gemaakt zou worden, met
         CONCEPT erover en zonder nummer. Legt niets vast. Gooit Fout (404) als de sleutel onbekend of verlopen is."""
         f = self._concept_factuur(sleutel)
-        return maak_pdf(f, self._logo_bytes(f["gegevens"].get("logo"))), "concept-factuur.pdf"
+        return (maak_pdf(f, self._logo_bytes(f["gegevens"].get("logo")), bonnen=self._bonnen_van(f)),
+                "concept-factuur.pdf")
 
     def _concept_factuur(self, sleutel) -> dict:
         if not isinstance(sleutel, str) or not CONCEPT_RE.match(sleutel):
@@ -564,7 +573,8 @@ class Facturen:
         inst, klant, kor, goed = self._controleer(fi)  # opnieuw: de klant of instellingen kunnen veranderd zijn
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
         f = {"nummer": "Concept", "datum": fi["datum"].isoformat(), "vervaldatum": verval.isoformat(),
-             "gegevens": {**self._gegevens(inst, klant, goed), "concept": True}, "gemaakt": None}
+             "gegevens": {**self._gegevens(inst, klant, goed), "concept": True, "bonnen": self._bonnen_namen(fi)},
+             "gemaakt": None}
         return f
 
     def _concept_bewaar(self, fi: dict) -> str:
@@ -596,7 +606,7 @@ class Facturen:
         if opnieuw or not pad.exists():
             pad.parent.mkdir(parents=True, exist_ok=True)
             tijdelijk = pad.with_suffix(".pdf.tmp")
-            tijdelijk.write_bytes(maak_pdf(f, self._logo_bytes(f["gegevens"].get("logo"))))
+            tijdelijk.write_bytes(maak_pdf(f, self._logo_bytes(f["gegevens"].get("logo")), bonnen=self._bonnen_van(f)))
             os.replace(tijdelijk, pad)
         return pad
 
@@ -757,8 +767,24 @@ class Facturen:
             return self._dagregel_erbij(_lees(DAGREGEL_IN, body))
         if d == ["dagboek", "voorstel"] and m == "POST":
             return self._dagboek_voorstel(_lees(VOORSTEL_IN, body))
+        if n == 3 and d[0] == "dagboek" and d[2] == "bon" and m == "GET":
+            did = _id(d[1], "dagregel_id")
+            rij = next((x for x in self.opslag.dagregels(True, max_=1000) + self.opslag.dagregels(False, max_=1000)
+                        if x["id"] == did), None)
+            data = self._bon_bytes(rij.get("bon")) if rij else None
+            if not data:
+                raise Fout("Bij deze regel zit geen bon.", 404)
+            return {"data": base64.b64encode(data).decode("ascii")}
         if n == 2 and d[0] == "dagboek" and m == "DELETE":
-            self.opslag.verwijder_dagregel(_id(d[1], "dagregel_id"))
+            did = _id(d[1], "dagregel_id")
+            rij = next((x for x in self.opslag.dagregels(True, max_=1000) if x["id"] == did), None)
+            self.opslag.verwijder_dagregel(did)
+            bon = rij.get("bon") if rij else None
+            if bon and BON_RE.match(bon) and not self.opslag.bon_in_gebruik(bon):
+                try:
+                    (self.datamap / "bonnen" / f"{bon}.jpg").unlink()
+                except OSError:
+                    pass
             return {"ok": True}
 
         # ----- projecten (0.4.24)
@@ -811,6 +837,10 @@ class Facturen:
         eigen = self.opslag.project_prijzen(p["id"]) if p and p["eigen_prijzen"] else {}
         basis = {"datum": r["datum"].isoformat(), "klant_id": r["klant_id"], "notitie": r["notitie"],
                  "project_id": p["id"] if p else None, "tot": tot.isoformat() if tot else None}
+        if r["onkosten"]:
+            return self._onkosten_erbij(r, basis)
+        if r["bon"] is not None:
+            raise Fout("Een bon kan alleen bij onkosten.")
         if r["items"]:
             return self._dag_met_handelingen(dict(r, _project=p), basis, eigen)
         if r["werksoort_id"] is not None:
@@ -847,6 +877,70 @@ class Facturen:
                                                prijs=w["prijs"], tarief=w["tarief"], eenheid=w.get("eenheid")))
         rij = next((x for x in self.opslag.dagregels(True, r["klant_id"], max_=1000) if x["id"] == did), None)
         return _dagregel_naar_buiten(rij)
+
+    def _onkosten_erbij(self, r: dict, basis: dict) -> dict:
+        """Onkosten (0.4.51), bijvoorbeeld parkeren: zelf omschrijving en bedrag, eventueel met een foto van de bon.
+        Komen nooit op de gewone factuur, alleen op een onkostenfactuur."""
+        if r["werksoort_id"] is not None or r["items"]:
+            raise Fout("Onkosten schrijf je los op, niet met de knoppen.")
+        if not r["omschrijving"]:
+            raise Fout("Vul in wat het was, bijvoorbeeld Parkeren.")
+        if not r["prijs"].strip():
+            raise Fout("Vul het bedrag in.")
+        w = _werksoort_lezen({"naam": r["omschrijving"], "prijs": r["prijs"]})
+        if r["met_btw"]:
+            # Op de bon staat het bedrag met btw. Op de factuur komt het zonder; de btw komt er weer bij (bij de
+            # kleineondernemersregeling niet: dan blijft het bedrag zoals het is).
+            if self._instellingen()["btw_regeling"] != "kor":
+                t = r["tarief"] if r["tarief"] is not None else 21
+                w["prijs"] = round(w["prijs"] * 100 / (100 + t))
+        try:
+            aantal = geld.lees_aantal(r["aantal"] or "1")
+        except geld.GeldFout as e:
+            raise Fout(str(e)) from None
+        if aantal < 0:
+            raise Fout("Het aantal moet meer dan 0 zijn.")
+        bon = self._bewaar_bon(r["bon"]) if r["bon"] else None
+        did = self.opslag.nieuwe_dagregel(dict(basis, werksoort_id=None, omschrijving=r["omschrijving"], aantal=aantal,
+                                               prijs=w["prijs"], tarief=r["tarief"], eenheid="stuk", onkosten=True,
+                                               bon=bon))
+        rij = next((x for x in self.opslag.dagregels(True, r["klant_id"], max_=1000) if x["id"] == did), None)
+        return _dagregel_naar_buiten(rij)
+
+    def _bewaar_bon(self, tekst: str) -> str:
+        try:
+            data = base64.b64decode(tekst, validate=True)
+        except (binascii.Error, ValueError):
+            raise Fout("De bon kon niet gelezen worden.") from None
+        if len(data) > BON_MAX:
+            raise Fout("De foto van de bon is te groot.")
+        if not jpeg_maten(data):
+            raise Fout("De bon kon niet gelezen worden. Stuur een foto (jpg).")
+        naam = hashlib.sha256(data).hexdigest()[:24]
+        map_ = self.datamap / "bonnen"
+        map_.mkdir(parents=True, exist_ok=True)
+        pad = map_ / f"{naam}.jpg"
+        if not pad.exists():
+            tijdelijk = pad.with_suffix(".tmp")
+            tijdelijk.write_bytes(data)
+            os.replace(tijdelijk, pad)
+        return naam
+
+    def _bon_bytes(self, naam) -> bytes | None:
+        if not isinstance(naam, str) or not BON_RE.match(naam):
+            return None
+        try:
+            return (self.datamap / "bonnen" / f"{naam}.jpg").read_bytes()
+        except OSError:
+            return None
+
+    def _bonnen_van(self, f: dict) -> list[bytes]:
+        uit = []
+        for naam in (f.get("gegevens") or {}).get("bonnen") or []:
+            b = self._bon_bytes(naam)
+            if b:
+                uit.append(b)
+        return uit
 
     @staticmethod
     def _soort_past(w: dict, p: dict | None) -> None:
@@ -901,6 +995,9 @@ class Facturen:
             raise Fout("Kies een klant.")
         p = self._project_van_klant(v["project_id"], klant["id"])
         rijen = self.opslag.dagregels(True, klant["id"], max_=1000, project_id=p["id"] if p else None)
+        rijen = [r for r in rijen if bool(r.get("onkosten")) == v["onkosten"]]
+        if v["onkosten"] and not rijen:
+            raise Fout("Voor deze klant staan geen onkosten open.")
         if v["van"] and v["tot"] and v["van"] > v["tot"]:
             raise Fout("De begindatum ligt na de einddatum.")
         if v["van"] or v["tot"]:
@@ -916,7 +1013,8 @@ class Facturen:
         return {"klant_id": klant["id"], "project": project,
                 "regels": _voorstel_regels(rijen), "dagboek": [r["id"] for r in rijen],
                 "van": rijen[0]["datum"], "tot": max(r.get("tot") or r["datum"] for r in rijen),
-                "totaal_tekst": geld.euro(sum(geld.regel_bedrag(r["aantal"], r["prijs"]) for r in rijen))}
+                "totaal_tekst": geld.euro(sum(geld.regel_bedrag(r["aantal"], r["prijs"]) for r in rijen)),
+                "onkosten": v["onkosten"], "bonnen": sum(1 for r in rijen if r.get("bon"))}
 
     def _status(self) -> dict:
         inst = self._instellingen()
@@ -1019,12 +1117,20 @@ class Facturen:
             return self._na_maken(al, fi["ook_naar_klant"])
         inst, klant, kor, goed = self._controleer(fi)
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
-        gegevens = self._gegevens(inst, klant, goed)
+        gegevens = {**self._gegevens(inst, klant, goed), "bonnen": self._bonnen_namen(fi)}
         totaal = geld.totalen(goed, kor)["totaal"]
         fid = self.opslag.maak_factuur(fi["datum"].year, fi["datum"].isoformat(), verval.isoformat(),
                                        klant["id"], gegevens, totaal, aanvraag=fi["aanvraag"],
                                        dagboek=fi.get("dagboek"))
         return self._na_maken(fid, fi["ook_naar_klant"])
+
+    def _bonnen_namen(self, fi: dict) -> list[str]:
+        """De bonnen van de dagregels op deze factuur (0.4.51), in volgorde; ze komen als bijlage achter de factuur."""
+        ids = set(fi.get("dagboek") or [])
+        if not ids:
+            return []
+        rijen = self.opslag.dagregels(True, fi["klant_id"], max_=1000)
+        return [r["bon"] for r in rijen if r["id"] in ids and r.get("bon")][:20]
 
     @staticmethod
     def _gegevens(inst: dict, klant: dict, goed: list[dict]) -> dict:

@@ -296,6 +296,9 @@ p#k-mail.waarschuwing { background: var(--let-op-achter); margin: 0; }
 }
 
 /* werkdagboek (0.4.24): grote knoppen per soort werk, een teller met - en +, de dagen als lijst */
+.d-onkosten { margin-top: 14px; }
+.d-bon-beeld { list-style: none; padding: 6px 0 12px; }
+.d-bon-beeld img { max-width: 100%; max-height: 520px; border-radius: 10px; background: #fff; }
 .d-soorten-kop { grid-column: 1 / -1; margin: 6px 0 0; font-size: 15px; }
 .d-soorten { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 0 0 16px; }
 .d-soort {

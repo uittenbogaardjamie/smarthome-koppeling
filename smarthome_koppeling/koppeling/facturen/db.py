@@ -143,6 +143,9 @@ class Opslag:
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(dagboek)").fetchall()}
             if "eenheid" not in kolommen:  # eenheid van de soort werk bij het opschrijven (0.4.45)
                 con.execute("ALTER TABLE dagboek ADD COLUMN eenheid TEXT NOT NULL DEFAULT 'stuk'")
+            if "onkosten" not in kolommen:  # onkosten (0.4.51): op een eigen factuur, eventueel met een bon
+                con.execute("ALTER TABLE dagboek ADD COLUMN onkosten INTEGER NOT NULL DEFAULT 0")
+                con.execute("ALTER TABLE dagboek ADD COLUMN bon TEXT")
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(klanten)").fetchall()}
             if "btw_id" not in kolommen:  # nodig bij btw verlegd (0.4.27)
                 con.execute("ALTER TABLE klanten ADD COLUMN btw_id TEXT NOT NULL DEFAULT ''")
@@ -419,10 +422,14 @@ class Opslag:
             nu = datetime.now().isoformat(timespec="seconds")
             return [con.execute(
                 "INSERT INTO dagboek (datum, klant_id, werksoort_id, omschrijving, aantal, prijs, tarief, notitie, "
-                "project_id, tot, eenheid, gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "project_id, tot, eenheid, onkosten, bon, gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (r["datum"], r["klant_id"], r["werksoort_id"], r["omschrijving"], r["aantal"], r["prijs"],
                  r["tarief"], r["notitie"], r.get("project_id"), r.get("tot"), r.get("eenheid") or "stuk",
-                 nu)).lastrowid for r in rijen]
+                 1 if r.get("onkosten") else 0, r.get("bon"), nu)).lastrowid for r in rijen]
+
+    def bon_in_gebruik(self, naam: str) -> bool:
+        with self._lees() as con:
+            return con.execute("SELECT 1 FROM dagboek WHERE bon = ? LIMIT 1", (naam,)).fetchone() is not None
 
     def verwijder_dagregel(self, did: int) -> None:
         with self._schrijf() as con:

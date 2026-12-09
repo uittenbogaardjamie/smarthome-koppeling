@@ -100,6 +100,8 @@ het als kopje in **Jouw slimme huis**. Een gemaakte factuur ligt vast; corrigere
   Korting (0.4.46): de tegel **Korting** in het dagboek haalt een bedrag eraf; op een nieuwe factuur zet **+ Korting
   op alles** een kortingsregel erbij (bedrag of percentage over de regels die er staan). Elke regel heeft ook een
   vakje **Korting** (0.4.47): op de factuur wordt dat een min-regel direct onder die regel.
+  Onkosten (0.4.51): de tegel **Onkosten** (bijv. parkeren, bedrag met btw zoals op de bon, met een foto van de bon)
+  komt op een eigen factuur via **Onkostenfactuur maken**; de bonnen staan als bijlage achter in de pdf.
 - **Logo en stijl** (0.4.27). Bij **Instellingen → Uiterlijk van de factuur** kies je een logo (jpg of png, wordt
   vanzelf verkleind) en een stijl (kleuren). Een gemaakte factuur houdt zijn eigen logo en stijl.
 - **Btw verlegd** (0.4.27). Werk je als onderaannemer, kies dan bij **Btw** voor *Btw verlegd*. De factuur heeft dan

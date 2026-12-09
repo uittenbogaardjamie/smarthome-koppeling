@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.51
+
+- **Facturen, onkosten met bon:** het dagboek heeft een nieuwe tegel **Onkosten**, bijvoorbeeld voor parkeren. Vul het bedrag in zoals het op de bon staat (met btw) en kies eventueel een foto van de bon. Het bedrag zonder btw wordt vanzelf uitgerekend. Onkosten komen nooit op de gewone factuur. In het dagboek staan ze apart, met **Bon** om de foto te bekijken en een eigen knop **Onkostenfactuur maken**. De bonnen komen als bijlage-pagina's achter in de pdf, dus ze gaan ook mee met de mail.
+- **WhatsApp-werkbon:** stuur je een foto van een parkeerbon, dan leest Claude het bedrag. Na **Klopt** komt het als onkosten met de bon in je dagboek.
+
 ## 0.4.50
 
 - **Facturen, dienst of product:** bij **Soorten werk en prijzen** kies je nu per soort **Dienst (werk)** of **Product (geleverd)**. Zo'n product kan bijvoorbeeld een mini-pc zijn. In het dagboek staan de knoppen dan in groepjes: **Werk**, **Producten** en **Iets anders**. Bestaande soorten zijn een dienst.
