@@ -798,6 +798,19 @@ function prijsCenten(tekst) {
   return /^\d+(\.\d+)?$/.test(t) ? Math.round(Number(t) * 100) : NaN;
 }
 
+// werk over meer dagen (0.4.40): tweede datum "t/m"; standaard één dag
+function zetMeerDagen(aan) {
+  $('d-tot-veld').hidden = !aan;
+  $('d-meer-dagen').textContent = aan ? 'Toch één dag' : '+ Meer dagen';
+  if (aan) {
+    const d = new Date(($('d-datum').value || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z');
+    d.setUTCDate(d.getUTCDate() + 1);
+    if (!$('d-tot').value || $('d-tot').value <= $('d-datum').value) $('d-tot').value = d.toISOString().slice(0, 10);
+  } else {
+    $('d-tot').value = '';
+  }
+}
+
 function dagAantal() {
   const t = $('d-aantal').value.replace(/\s/g, '').replace(',', '.');
   return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
@@ -840,6 +853,8 @@ async function dagBewaren() {
   if (!klant) { meld('Kies voor wie.', 'fout'); return; }
   let project = $('d-project').value;
   if (!project) { meld('Kies een project (of Geen project).', 'fout'); wijsProjectAan(); return; }
+  const tot = !$('d-tot-veld').hidden && $('d-tot').value ? $('d-tot').value : null;
+  if (tot && tot < $('d-datum').value) { meld('De laatste dag ligt voor de eerste dag.', 'fout'); $('d-tot').focus(); return; }
   // bij Particulier komt naam of adres vooraan in "wat erbij" (op de factuur: Particulier, naam/adres, wat erbij)
   const notitie = [project === PARTICULIER ? $('d-particulier').value.trim() : '', $('d-notitie').value.trim()]
     .filter(Boolean).join(', ');
@@ -867,7 +882,7 @@ async function dagBewaren() {
     }
     const r = await api('POST', 'api/dagboek', {
       datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: vrij ? null : staat.soortKeus,
-      aantal: $('d-aantal').value, notitie, project_id: project !== GEEN_PROJECT ? Number(project) : null,
+      aantal: $('d-aantal').value, notitie, tot, project_id: project !== GEEN_PROJECT ? Number(project) : null,
       ...(vrij ? { omschrijving: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value,
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value) } : {}),
     });
@@ -877,6 +892,7 @@ async function dagBewaren() {
     $('d-aantal').value = '1';
     $('d-notitie').value = '';
     $('d-particulier').value = '';
+    zetMeerDagen(false);
     $('d-vrij-naam').value = '';
     $('d-vrij-prijs').value = '';
     $('d-vrij-tarief').value = '';
@@ -1416,6 +1432,7 @@ function koppel() {
   $('d-aantal').addEventListener('input', dagBedrag);
   $('d-vrij-prijs').addEventListener('input', dagBedrag);
   $('d-datum').addEventListener('change', () => { staat.datumZelf = true; });
+  $('d-meer-dagen').addEventListener('click', () => zetMeerDagen($('d-tot-veld').hidden));
   $('d-bewaar').addEventListener('click', dagBewaren);
   $('d-klant').addEventListener('change', klantGekozen);
   $('d-project').addEventListener('change', () => projectGekozen(true));

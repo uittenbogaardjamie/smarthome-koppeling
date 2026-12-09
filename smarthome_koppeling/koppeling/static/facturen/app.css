@@ -296,6 +296,12 @@ p#k-mail.waarschuwing { background: var(--let-op-achter); margin: 0; }
 .d-soort:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .d-soort-vrij:not([aria-checked="true"]) { border-style: dashed; background: transparent; }
 #d-vrij { margin: 0 0 16px; }
+.d-datums { display: flex; align-items: center; gap: 8px; }
+.d-datums input { flex: 1 1 0; min-width: 0; }
+.d-tot { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; }
+.d-tot[hidden] { display: none; }
+.d-tot > span { color: var(--zacht); font-size: 14px; }
+.d-meer-dagen { margin-top: 8px; }
 #d-project.nog-kiezen { border-color: var(--aan); color: var(--zacht); }
 #d-project.let-op { animation: let-op 1.4s ease-out; }
 @keyframes let-op { 0%, 40% { box-shadow: 0 0 0 4px var(--aan); } 100% { box-shadow: 0 0 0 4px transparent; } }

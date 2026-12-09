@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.40
+
+- **Facturen, dagboek:** werk dat **meer dagen** duurt (bijvoorbeeld één keuken in twee dagen) schrijf je in één keer op: tik onder Datum op **+ Meer dagen** en kies de laatste dag. Op de factuur staat dan "ma 7 t/m di 8 dec: Keuken plaatsen". Bij factureren per week telt de eerste dag.
+
 ## 0.4.39
 
 - **Facturen, dagboek:** kies je bij Project **Particulier**, dan verschijnt ernaast het veld **Naam of adres** (mag leeg), bijvoorbeeld "Fam. Jansen, Dorpsweg 12, Spijkenisse". Op de factuur: "(Particulier, Fam. Jansen, Dorpsweg 12, Spijkenisse)".

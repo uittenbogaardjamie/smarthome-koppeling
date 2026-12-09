@@ -210,7 +210,7 @@ DAGREGEL_IN = (("datum", _datum, VERPLICHT), ("klant_id", _geheel(), VERPLICHT),
                ("werksoort_id", _of_niets(_geheel()), VERPLICHT), ("aantal", _tekst(30, kaal=True), VERPLICHT),
                ("notitie", _tekst(100), ""), ("project_id", _of_niets(_geheel()), None),
                ("omschrijving", _tekst(100), ""), ("prijs", _tekst(30, kaal=True), ""),
-               ("tarief", _keuze(21, 9, 0, of_niets=True), None))
+               ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("tot", _of_niets(_datum), None))
 # van/tot (0.4.38): alleen de open regels in die periode, bijvoorbeeld één week (maandag t/m zondag)
 VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geheel()), None),
                ("van", _of_niets(_datum), None), ("tot", _of_niets(_datum), None))
@@ -338,6 +338,15 @@ def _dag_kort(iso: str) -> str:
     return f"{DAGEN[d.weekday()]} {d.day} {MAANDEN_KORT[d.month - 1]}"
 
 
+def _dagen_kort(van: str, tot: str | None) -> str:
+    """Eén dag of meer (0.4.40): 'ma 7 t/m di 8 dec', over de maand heen 'ma 30 nov t/m di 1 dec'."""
+    if not tot or tot == van:
+        return _dag_kort(van)
+    a, b = date.fromisoformat(van), date.fromisoformat(tot)
+    begin = f"{DAGEN[a.weekday()]} {a.day}" if a.month == b.month else _dag_kort(van)
+    return f"{begin} t/m {_dag_kort(tot)}"
+
+
 def _werksoort_naar_buiten(w: dict) -> dict:
     return {"id": w["id"], "naam": w["naam"], "prijs_tekst": geld.euro(w["prijs"]),
             "prijs_kaal": geld.bedrag_kaal(w["prijs"]), "tarief": w["tarief"],
@@ -346,7 +355,8 @@ def _werksoort_naar_buiten(w: dict) -> dict:
 
 def _dagregel_naar_buiten(r: dict) -> dict:
     b = geld.regel_bedrag(r["aantal"], r["prijs"])
-    return {"id": r["id"], "datum": r["datum"], "dag_tekst": _dag_kort(r["datum"]), "klant_id": r["klant_id"],
+    return {"id": r["id"], "datum": r["datum"], "tot": r.get("tot"), "dag_tekst": _dagen_kort(r["datum"], r.get("tot")),
+            "klant_id": r["klant_id"],
             "klant_naam": r["klant_naam"], "werksoort_id": r["werksoort_id"], "omschrijving": r["omschrijving"],
             "aantal_tekst": geld.aantal_tekst(r["aantal"]), "prijs_tekst": geld.euro(r["prijs"]),
             "bedrag": b, "bedrag_tekst": geld.euro(b), "notitie": r["notitie"],
@@ -390,7 +400,8 @@ def _voorstel_regels(rijen: list[dict]) -> list[dict]:
         extra = ", ".join(x for x in (r.get("project_aannemer") or "", r.get("project_naam") or "", r["notitie"]) if x)
         return f" ({extra})" if extra else ""
     if len(rijen) <= 50:
-        return [regel(f"{_dag_kort(r['datum'])}: {r['omschrijving']}{erbij(r)}", r["aantal"], r["prijs"], r["tarief"])
+        return [regel(f"{_dagen_kort(r['datum'], r.get('tot'))}: {r['omschrijving']}{erbij(r)}", r["aantal"], r["prijs"],
+                      r["tarief"])
                 for r in rijen]
     groepen: dict[tuple, dict] = {}
     for r in rijen:
@@ -398,7 +409,7 @@ def _voorstel_regels(rijen: list[dict]) -> list[dict]:
         g = groepen.setdefault((oms, r["prijs"], r["tarief"]),
                                {"aantal": 0, "van": r["datum"], "tot": r["datum"]})
         g["aantal"] += r["aantal"]
-        g["van"], g["tot"] = min(g["van"], r["datum"]), max(g["tot"], r["datum"])
+        g["van"], g["tot"] = min(g["van"], r["datum"]), max(g["tot"], r.get("tot") or r["datum"])
     if len(groepen) > 50:
         raise Fout("Er staan te veel verschillende soorten werk open voor één factuur (hooguit 50).")
 
@@ -659,6 +670,11 @@ class Facturen:
             raise Fout("Die datum kan niet.")
         if not self.opslag.klant(r["klant_id"]):
             raise Fout("Kies een klant.")
+        tot = r["tot"] if r["tot"] and r["tot"] != r["datum"] else None
+        if tot and tot < r["datum"]:
+            raise Fout("De laatste dag ligt voor de eerste dag.")
+        if tot and (tot - r["datum"]).days > 31:
+            raise Fout("Hooguit een maand in één keer. Schrijf langer werk in delen op.")
         if r["werksoort_id"] is not None:
             w = self.opslag.werksoort(r["werksoort_id"])
             if not w:
@@ -679,7 +695,8 @@ class Facturen:
         did = self.opslag.nieuwe_dagregel({"datum": r["datum"].isoformat(), "klant_id": r["klant_id"],
                                            "werksoort_id": w["id"], "omschrijving": w["naam"], "aantal": aantal,
                                            "prijs": w["prijs"], "tarief": w["tarief"], "notitie": r["notitie"],
-                                           "project_id": p["id"] if p else None})
+                                           "project_id": p["id"] if p else None,
+                                           "tot": tot.isoformat() if tot else None})
         rij = next((x for x in self.opslag.dagregels(True, r["klant_id"], max_=1000) if x["id"] == did), None)
         return _dagregel_naar_buiten(rij)
 
@@ -703,7 +720,7 @@ class Facturen:
         project = _project_tekst({"project_naam": p["naam"], "project_aannemer": p["aannemer"]}) if p else ""
         return {"klant_id": klant["id"], "project": project,
                 "regels": _voorstel_regels(rijen), "dagboek": [r["id"] for r in rijen],
-                "van": rijen[0]["datum"], "tot": rijen[-1]["datum"],
+                "van": rijen[0]["datum"], "tot": max(r.get("tot") or r["datum"] for r in rijen),
                 "totaal_tekst": geld.euro(sum(geld.regel_bedrag(r["aantal"], r["prijs"]) for r in rijen))}
 
     def _status(self) -> dict:

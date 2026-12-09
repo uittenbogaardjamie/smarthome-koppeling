@@ -58,7 +58,14 @@
             <button type="button" class="knop zacht" id="d-plus" aria-label="Eén meer">+</button>
           </div>
         </div>
-        <label class="veld"><span>Datum</span><input id="d-datum" type="date"></label>
+        <div class="veld">
+          <span id="d-datum-label">Datum</span>
+          <div class="d-datums">
+            <input id="d-datum" type="date" aria-labelledby="d-datum-label">
+            <span class="d-tot" id="d-tot-veld" hidden><span>t/m</span><input id="d-tot" type="date" aria-label="Laatste dag"></span>
+          </div>
+          <button type="button" class="knop zacht klein-knop d-meer-dagen" id="d-meer-dagen">+ Meer dagen</button>
+        </div>
       </div>
       <div class="d-rij">
         <label class="veld" id="d-klant-veld"><span>Voor wie</span><select id="d-klant"></select></label>

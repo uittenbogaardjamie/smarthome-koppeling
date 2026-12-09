@@ -118,6 +118,8 @@ class Opslag:
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(dagboek)").fetchall()}
             if "project_id" not in kolommen:  # dagboek van voor de projecten
                 con.execute("ALTER TABLE dagboek ADD COLUMN project_id INTEGER REFERENCES projecten(id)")
+            if "tot" not in kolommen:  # werk over meer dagen (0.4.40): laatste dag, leeg = één dag
+                con.execute("ALTER TABLE dagboek ADD COLUMN tot TEXT")
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(projecten)").fetchall()}
             if "aannemer" not in kolommen:  # aannemer per project (0.4.37), bijvoorbeeld Dura
                 con.execute("ALTER TABLE projecten ADD COLUMN aannemer TEXT NOT NULL DEFAULT ''")
@@ -364,9 +366,9 @@ class Opslag:
                 raise OpslagFout("Er staan te veel dagen open. Maak eerst een factuur.")
             return con.execute(
                 "INSERT INTO dagboek (datum, klant_id, werksoort_id, omschrijving, aantal, prijs, tarief, notitie, "
-                "project_id, gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "project_id, tot, gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (r["datum"], r["klant_id"], r["werksoort_id"], r["omschrijving"], r["aantal"], r["prijs"],
-                 r["tarief"], r["notitie"], r.get("project_id"),
+                 r["tarief"], r["notitie"], r.get("project_id"), r.get("tot"),
                  datetime.now().isoformat(timespec="seconds"))).lastrowid
 
     def verwijder_dagregel(self, did: int) -> None:
