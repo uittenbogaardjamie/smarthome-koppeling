@@ -382,3 +382,11 @@ label.knop { display: inline-flex; align-items: center; justify-content: center;
 .veld .r-korting-rij { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: stretch; gap: 6px; }
 .r-korting-rij input { flex: 1; min-width: 0; }
 .r-korting-pct { padding: 0 12px; min-width: 44px; }
+/* 0.4.54: mapje Particulieren in Klanten */
+.kl-map { list-style: none; margin-bottom: 10px; }
+.kl-map summary { cursor: pointer; display: block; padding: 14px 18px; font-weight: 700; border-radius: 14px;
+  background: var(--glas, rgba(255,255,255,.1)); list-style: none; }
+.kl-map summary::-webkit-details-marker { display: none; }
+.kl-map summary::before { content: "▸ "; }
+.kl-map details[open] summary::before { content: "▾ "; }
+.kl-map details > ul { margin: 8px 0 0 14px; }

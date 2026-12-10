@@ -210,7 +210,7 @@ INSTELLINGEN_IN = (
 STANDAARD_INSTELLINGEN = {naam: standaard for naam, _, standaard in INSTELLINGEN_IN}
 KLANT_IN = (("naam", _tekst(min_lengte=1), VERPLICHT), ("adres", _tekst(), ""), ("postcode", _tekst(), ""),
             ("plaats", _tekst(), ""), ("email", _tekst(email=True), ""), ("btw_id", _tekst(30), ""),
-            ("verborgen", _janee, False))
+            ("verborgen", _janee, False), ("particulier", _janee, False))
 REGEL_IN = (("omschrijving", _tekst(), ""), ("aantal", _tekst(30, kaal=True), ""),
             ("prijs", _tekst(30, kaal=True), ""), ("tarief", _keuze(21, 9, 0, of_niets=True), None),
             ("dagboek_ids", _ids(), None))  # uit het voorstel (0.4.49); mag mee, wordt niet gebruikt

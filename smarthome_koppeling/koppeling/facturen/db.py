@@ -149,6 +149,8 @@ class Opslag:
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(klanten)").fetchall()}
             if "btw_id" not in kolommen:  # nodig bij btw verlegd (0.4.27)
                 con.execute("ALTER TABLE klanten ADD COLUMN btw_id TEXT NOT NULL DEFAULT ''")
+            if "particulier" not in kolommen:  # 0.4.54: een klant kan zelf een particulier zijn
+                con.execute("ALTER TABLE klanten ADD COLUMN particulier INTEGER NOT NULL DEFAULT 0")
         finally:
             con.close()
 
@@ -242,19 +244,19 @@ class Opslag:
     def nieuwe_klant(self, k: dict) -> int:
         with self._schrijf() as con:
             cur = con.execute(
-                "INSERT INTO klanten (naam, adres, postcode, plaats, email, btw_id, verborgen) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO klanten (naam, adres, postcode, plaats, email, btw_id, verborgen, particulier) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (k["naam"], k["adres"], k["postcode"], k["plaats"], k["email"], k.get("btw_id", ""),
-                 1 if k.get("verborgen") else 0))
+                 1 if k.get("verborgen") else 0, 1 if k.get("particulier") else 0))
             return cur.lastrowid
 
     def wijzig_klant(self, klant_id: int, k: dict) -> None:
         with self._schrijf() as con:
             cur = con.execute(
                 "UPDATE klanten SET naam = ?, adres = ?, postcode = ?, plaats = ?, email = ?, btw_id = ?, "
-                "verborgen = ? WHERE id = ?",
+                "verborgen = ?, particulier = ? WHERE id = ?",
                 (k["naam"], k["adres"], k["postcode"], k["plaats"], k["email"], k.get("btw_id", ""),
-                 1 if k.get("verborgen") else 0, klant_id))
+                 1 if k.get("verborgen") else 0, 1 if k.get("particulier") else 0, klant_id))
             if cur.rowcount == 0:
                 raise OpslagFout("Deze klant bestaat niet (meer).", 404)
 

@@ -201,6 +201,22 @@ async function laadKlanten() {
   staat.klanten = await api('GET', 'api/klanten');
 }
 
+// Klanten in een keuzelijst: bedrijven, en particulieren in een eigen groep (0.4.54)
+function klantOpties(select, klanten, vorige) {
+  const part = klanten.filter((k) => k.particulier);
+  const bedr = klanten.filter((k) => !k.particulier);
+  const optie = (k) => { const o = el('option', null, k.naam + (k.plaats ? ' (' + k.plaats + ')' : '')); o.value = String(k.id); return o; };
+  if (!part.length) { for (const k of bedr) select.appendChild(optie(k)); return; }
+  for (const [label, lijst] of [['Bedrijven', bedr], ['Particulieren', part]]) {
+    if (!lijst.length) continue;
+    const g = el('optgroup');
+    g.label = label;
+    for (const k of lijst) g.appendChild(optie(k));
+    select.appendChild(g);
+  }
+}
+const klantIsParticulier = (id) => !!(staat.klanten || []).find((k) => String(k.id) === String(id) && k.particulier);
+
 function vulKlantKeuze(kiesId) {
   const s = $('n-klant');
   const vorige = kiesId !== undefined ? String(kiesId) : s.value;
@@ -208,12 +224,7 @@ function vulKlantKeuze(kiesId) {
   const o0 = el('option', null, 'Kies een klant');
   o0.value = '';
   s.appendChild(o0);
-  for (const k of staat.klanten) {
-    if (k.verborgen && String(k.id) !== vorige) continue;
-    const o = el('option', null, k.naam + (k.plaats ? ' (' + k.plaats + ')' : ''));
-    o.value = String(k.id);
-    s.appendChild(o);
-  }
+  klantOpties(s, staat.klanten.filter((k) => !k.verborgen || String(k.id) === vorige), vorige);
   const on = el('option', null, '+ Nieuwe klant');
   on.value = 'nieuw';
   s.appendChild(on);
@@ -902,11 +913,7 @@ async function toonDagboek() {
   const ks = $('d-klant');
   const vorige = ks.value || herinner(LAATSTE_KLANT) || '';
   leeg(ks);
-  for (const k of klanten) {
-    const o = el('option', null, k.naam + (k.plaats ? ' (' + k.plaats + ')' : ''));
-    o.value = String(k.id);
-    ks.appendChild(o);
-  }
+  klantOpties(ks, klanten, vorige);
   if ([...ks.options].some((o) => o.value === vorige)) ks.value = vorige;
   $('d-klant-veld').hidden = false;  // altijd zichtbaar, ook bij één klant: dan zie je voor wie het is (Jamie 9-12)
   vulProjectKeuze();
@@ -954,6 +961,10 @@ function vulProjectKeuze(kies) {
   }
   ps.value = [...ps.options].some((o) => o.value === vorige) ? vorige : '';
   ps.dataset.klant = klant;
+  // een particuliere klant (0.4.54): geen project nodig, de factuur gaat naar die persoon zelf
+  const part = klantIsParticulier(klant) || (dagKlanten().find((k) => String(k.id) === klant) || {}).particulier;
+  $('d-project-veld').hidden = !!part;
+  if (part) ps.value = GEEN_PROJECT;
   projectGekozen(false);
 }
 
@@ -979,8 +990,9 @@ function wijsProjectAan() {
 
 function dagKlantGekozen() {  // eigen naam: klantGekozen is van Nieuwe factuur (0.4.37 overschreef hem per ongeluk)
   vulProjectKeuze('');
-  wijsProjectAan();
+  if (!$('d-project-veld').hidden) wijsProjectAan();
 }
+function dagKlanten() { return staat.dagKlanten || []; }
 
 // ----- projecten beheren: onder Klanten, bij de klant zelf (0.4.30)
 async function laadProjectenVanKlant() {
@@ -1784,7 +1796,26 @@ async function toonKlanten() {
   leeg(ul);
   const zichtbaar = staat.klanten.filter((k) => toonVerborgen || !k.verborgen);
   $('kl-leeg').hidden = zichtbaar.length > 0;
-  for (const k of zichtbaar) {
+  const part = zichtbaar.filter((k) => k.particulier);
+  const lijst = zichtbaar.filter((k) => !k.particulier);
+  if (part.length) {
+    // particulieren in een eigen mapje (0.4.54), dicht tot je erop tikt
+    const li = el('li', 'kl-map');
+    const map = el('details');
+    if (staat.klMapOpen) map.open = true;
+    map.addEventListener('toggle', () => { staat.klMapOpen = map.open; });
+    map.appendChild(el('summary', 'kaart klantknop', 'Particulieren (' + part.length + ')'));
+    const binnen = el('ul', 'lijst');
+    for (const k of part) binnen.appendChild(klantRij(k));
+    map.appendChild(binnen);
+    li.appendChild(map);
+    ul.appendChild(li);
+  }
+  for (const k of lijst) ul.appendChild(klantRij(k));
+}
+
+function klantRij(k) {
+  {
     const li = el('li', 'kaart klant');
     const knop = el('button', 'klantknop');
     knop.type = 'button';
@@ -1795,7 +1826,7 @@ async function toonKlanten() {
     if (k.verborgen) knop.appendChild(el('span', 'label', 'verborgen'));
     knop.addEventListener('click', () => bewerkKlant(k));
     li.appendChild(knop);
-    ul.appendChild(li);
+    return li;
   }
 }
 
@@ -1804,6 +1835,7 @@ function bewerkKlant(k) {
   $('kl-titel').textContent = k ? 'Klant wijzigen' : 'Nieuwe klant';
   for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email', 'btw_id']) $('kl-' + v).value = k ? (k[v] || '') : '';
   $('kl-verborgen').checked = !!(k && k.verborgen);
+  $('kl-particulier').checked = !!(k && k.particulier);
   $('kl-weg').hidden = !k || k.facturen > 0;
   $('kl-overzicht').hidden = true;
   $('kl-bewerk').hidden = false;
@@ -1816,7 +1848,7 @@ function bewerkKlant(k) {
 }
 
 async function bewaarKlant() {
-  const data = { verborgen: $('kl-verborgen').checked };
+  const data = { verborgen: $('kl-verborgen').checked, particulier: $('kl-particulier').checked };
   for (const v of ['naam', 'adres', 'postcode', 'plaats', 'email', 'btw_id']) data[v] = $('kl-' + v).value;
   try {
     if (staat.klantBewerk === 'nieuw') await api('POST', 'api/klanten', data);

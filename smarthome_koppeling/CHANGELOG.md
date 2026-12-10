@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.54
+
+- **Facturen, particuliere klanten:** bij een klant kun je aanvinken **Dit is een particulier**. Particulieren staan in Klanten in een eigen mapje en in de keuzelijsten onder Particulieren. In het dagboek hoef je voor een particulier geen project te kiezen: de factuur gaat naar die persoon, met diens adres. Werk je voor een bedrijf bij een particulier, dan blijft het project **Particulier** onder die klant gewoon bestaan.
+
 ## 0.4.53
 
 - **Facturen, meerwerk per dag op één regel:** maak je een factuur uit het dagboek en staat er op één dag meer meerwerk, dan kun je met een vinkje **Meerwerk per dag op één regel** alles samen op één regel zetten (bijvoorbeeld "Meerwerk: stopcontact verlegd, 2x plint"). Het totaal blijft gelijk. Het vinkje wordt onthouden.
