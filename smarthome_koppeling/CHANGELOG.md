@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.53
+
+- **Facturen, meerwerk per dag op één regel:** maak je een factuur uit het dagboek en staat er op één dag meer meerwerk, dan kun je met een vinkje **Meerwerk per dag op één regel** alles samen op één regel zetten (bijvoorbeeld "Meerwerk: stopcontact verlegd, 2x plint"). Het totaal blijft gelijk. Het vinkje wordt onthouden.
+
 ## 0.4.52
 
 - **Facturen, korting op de telefoon:** een telefoon heeft bij cijfers geen %-toets. Bij **Korting op alles** zijn er nu twee knoppen: **% eraf** en **Euro eraf**. Naast het kortingvakje van een regel staat een knop **%**.

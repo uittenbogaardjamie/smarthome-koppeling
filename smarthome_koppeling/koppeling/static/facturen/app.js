@@ -514,6 +514,21 @@ function toonDagboekBand() {
   $('n-uit-dagboek-tekst').textContent = (d.onkosten ? 'Onkostenfactuur' : 'Uit je dagboek') + (d.project ? ', ' + d.project : '') + ': ' + n + (n === 1 ? ' regel' : ' regels') +
     (d.bonnen ? ', ' + d.bonnen + (d.bonnen === 1 ? ' bon komt' : ' bonnen komen') + ' als bijlage achter de factuur' : '') + ' (' +
     datumTekst(d.van) + (d.van === d.tot ? '' : ' t/m ' + datumTekst(d.tot)) + '). Je kunt de regels nog aanpassen. ';
+  $('n-meerwerk-samen-veld').hidden = !(d.meerwerk >= 2);
+  $('n-meerwerk-samen').checked = meerwerkSamen();
+}
+
+// Meerwerk per dag op één regel aan/uit (0.4.53): de regels opnieuw uit het dagboek, met de keuze onthouden
+async function meerwerkSamenWissel() {
+  onthoud(MEERWERK_SAMEN, $('n-meerwerk-samen').checked ? '1' : '');
+  if (!staat.dagboek || !staat.voorstelVraag) return;
+  try {
+    const v = await api('POST', 'api/dagboek/voorstel', { ...staat.voorstelVraag, meerwerk_samen: meerwerkSamen() });
+    leeg($('n-regels'));
+    regelsNaarScherm(v.regels);
+    toonDagboekBand();
+    herbereken();
+  } catch (e) { meld(e.message, 'fout'); }
 }
 
 function rijDagboek(rij) {
@@ -572,9 +587,11 @@ async function dagboekVanAndereKlant() {
   if (hadDagboek) { leeg($('n-regels')); regelErbij(); herbereken(); }
   if (!id || id === 'nieuw' || zelfGetypt) return;
   try {
-    const v = await api('POST', 'api/dagboek/voorstel', { klant_id: Number(id) });
+    staat.voorstelVraag = { klant_id: Number(id) };
+    const v = await api('POST', 'api/dagboek/voorstel', { ...staat.voorstelVraag, meerwerk_samen: meerwerkSamen() });
     if ($('n-klant').value !== id) return;  // intussen weer een andere klant gekozen
-    staat.dagboek = { klant_id: v.klant_id, ids: v.dagboek, van: v.van, tot: v.tot, project: v.project };
+    staat.dagboek = { klant_id: v.klant_id, ids: v.dagboek, van: v.van, tot: v.tot, project: v.project,
+      meerwerk: v.meerwerk_regels || 0 };
     leeg($('n-regels'));
     regelsNaarScherm(v.regels);
     meld('De open dagen van deze klant staan erin.');
@@ -800,7 +817,8 @@ async function mailOpnieuw(f) {
 async function startNieuw(voorstel) {
   staat.aanvraag = null;
   staat.dagboek = voorstel ? { klant_id: voorstel.klant_id, ids: voorstel.dagboek, van: voorstel.van, tot: voorstel.tot,
-    project: voorstel.project, onkosten: !!voorstel.onkosten, bonnen: voorstel.bonnen || 0 } : null;
+    project: voorstel.project, onkosten: !!voorstel.onkosten, bonnen: voorstel.bonnen || 0,
+    meerwerk: voorstel.meerwerk_regels || 0 } : null;
   staat.dagboekVolgen = !!voorstel;
   leeg($('n-regels'));
   if (voorstel) regelsNaarScherm(voorstel.regels);
@@ -840,6 +858,9 @@ async function toonNieuw() {
 // Elke dag opschrijven wat er gedaan is (soort werk + aantal); aan het eind van de week "Factuur maken" per klant.
 // Weghalen gaat met twee tikken (de knop vraagt "Zeker?"), zonder venster: dat werkt ook in de HA-app op de iPad.
 const LAATSTE_KLANT = 'facturen.dagboek.klant';
+
+const MEERWERK_SAMEN = 'facturen.meerwerk.samen';
+const meerwerkSamen = () => herinner(MEERWERK_SAMEN) === '1';
 
 function onthoud(sleutel, waarde) { try { localStorage.setItem(sleutel, waarde); } catch (e) { /* mag */ } }
 function herinner(sleutel) { try { return localStorage.getItem(sleutel); } catch (e) { return null; } }
@@ -1588,8 +1609,9 @@ function toonOud(rijen) {
 async function factuurUitDagboek(klantId, projectId, week, onkosten) {
   if (!staat.status.ingesteld) { location.hash = '#instellingen'; return; }
   try {
-    staat.voorstel = await api('POST', 'api/dagboek/voorstel', { klant_id: klantId, project_id: projectId || null,
-      ...(week ? { van: week.van, tot: week.tot } : {}), ...(onkosten ? { onkosten: true } : {}) });
+    staat.voorstelVraag = { klant_id: klantId, project_id: projectId || null,
+      ...(week ? { van: week.van, tot: week.tot } : {}), ...(onkosten ? { onkosten: true } : {}) };
+    staat.voorstel = await api('POST', 'api/dagboek/voorstel', { ...staat.voorstelVraag, meerwerk_samen: meerwerkSamen() });
   } catch (e) { meld(e.message, 'fout'); return; }
   if (huidige() === 'nieuw') await toon(); else location.hash = '#nieuw';
 }
@@ -2038,6 +2060,7 @@ function koppel() {
   $('n-korting').addEventListener('click', kortingVak);
   $('n-korting-ok').addEventListener('click', () => kortingErbij(false));
   $('n-korting-pct').addEventListener('click', () => kortingErbij(true));
+  $('n-meerwerk-samen').addEventListener('change', meerwerkSamenWissel);
   $('n-korting-invoer').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); kortingErbij(); } });
   $('n-regels').addEventListener('input', herbereken);
   $('n-regels').addEventListener('change', herbereken);

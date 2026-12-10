@@ -271,7 +271,8 @@ DAGREGEL_IN = (("datum", _datum, VERPLICHT), ("klant_id", _geheel(), VERPLICHT),
 # van/tot (0.4.38): alleen de open regels in die periode, bijvoorbeeld één week (maandag t/m zondag)
 VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geheel()), None),
                ("van", _of_niets(_datum), None), ("tot", _of_niets(_datum), None),
-               ("onkosten", _janee, False))  # 0.4.51: alleen de onkosten (eigen factuur), anders alles behalve onkosten
+               ("onkosten", _janee, False),  # 0.4.51: alleen de onkosten (eigen factuur), anders alles behalve onkosten
+               ("meerwerk_samen", _janee, False))  # 0.4.53: meerwerk van één dag op één regel
 PROJECT_IN = (("klant_id", _geheel(), VERPLICHT), ("naam", _tekst(100, min_lengte=1), VERPLICHT),
               ("aannemer", _tekst(100), ""))
 PROJECT_WIJZIG_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("klaar", _janee, False),
@@ -466,7 +467,36 @@ def _per_erbij(r: dict) -> str:
     return f" {_per(r.get('eenheid'))}" if EENHEID_KORT.get(r.get("eenheid") or "stuk") else ""
 
 
-def _voorstel_regels(rijen: list[dict]) -> list[dict]:
+MEERWERK_RE = re.compile(r"^\s*meerwerk\b\s*:?\s*", re.I)
+
+
+def _meerwerk_samen(rijen: list[dict]) -> list[dict]:
+    """Meerwerk van dezelfde dag(en), klant/project, notitie en btw op één regel (Jamie 10-12): 'Meerwerk: stopcontact
+    verlegd, plint zagen', aantal 1, prijs = de som. Eén los meerwerk blijft zoals het is."""
+    groepen: dict[tuple, list[dict]] = {}
+    for r in rijen:
+        if MEERWERK_RE.match(r["omschrijving"]) and r["prijs"] > 0:
+            groepen.setdefault((r["datum"], r.get("tot"), r.get("project_id"), r["notitie"], r["tarief"]), []).append(r)
+    samen = {id(g[0]): g for g in groepen.values() if len(g) > 1}
+    weg = {id(r) for g in samen.values() for r in g[1:]}
+    uit = []
+    for r in rijen:
+        if id(r) in weg:
+            continue
+        g = samen.get(id(r))
+        if not g:
+            uit.append(r)
+            continue
+        delen = []
+        for x in g:
+            naam = MEERWERK_RE.sub("", x["omschrijving"]).strip() or x["omschrijving"]
+            delen.append(naam if x["aantal"] == 1000 else f"{geld.aantal_tekst(x['aantal'])}x {naam}")
+        uit.append({**r, "omschrijving": "Meerwerk: " + ", ".join(delen), "aantal": 1000, "eenheid": "stuk",
+                    "prijs": sum(geld.regel_bedrag(x["aantal"], x["prijs"]) for x in g), "_ids": [x["id"] for x in g]})
+    return uit
+
+
+def _voorstel_regels(rijen: list[dict], meerwerk_samen: bool = False) -> list[dict]:
     """Open dagregels -> regels voor een nieuwe factuur. Eén regel per dag ('ma 30 nov: Blokjes plaatsen (Project X)');
     zijn het er meer dan 50, dan één regel per soort werk, project en prijs ('Blokjes plaatsen, Project X (30 nov t/m
     4 dec)')."""
@@ -480,9 +510,11 @@ def _voorstel_regels(rijen: list[dict]) -> list[dict]:
         # vaste volgorde op de factuur (Jamie 9-12): aannemer, project, extra informatie
         extra = ", ".join(x for x in (r.get("project_aannemer") or "", r.get("project_naam") or "", r["notitie"]) if x)
         return f" ({extra})" if extra else ""
+    if meerwerk_samen:
+        rijen = _meerwerk_samen(rijen)
     if len(rijen) <= 50:
         return [regel(f"{_dagen_kort(r['datum'], r.get('tot'))}: {r['omschrijving']}{_per_erbij(r)}{erbij(r)}",
-                      r["aantal"], r["prijs"], r["tarief"], [r["id"]])
+                      r["aantal"], r["prijs"], r["tarief"], r.get("_ids") or [r["id"]])
                 for r in rijen]
     groepen: dict[tuple, dict] = {}
     for r in rijen:
@@ -491,7 +523,7 @@ def _voorstel_regels(rijen: list[dict]) -> list[dict]:
         g = groepen.setdefault((oms, r["prijs"], r["tarief"]),
                                {"aantal": 0, "van": r["datum"], "tot": r["datum"], "ids": []})
         g["aantal"] += r["aantal"]
-        g["ids"].append(r["id"])
+        g["ids"].extend(r.get("_ids") or [r["id"]])
         g["van"], g["tot"] = min(g["van"], r["datum"]), max(g["tot"], r.get("tot") or r["datum"])
     if len(groepen) > 50:
         raise Fout("Er staan te veel verschillende soorten werk open voor één factuur (hooguit 50).")
@@ -1011,7 +1043,9 @@ class Facturen:
                        else "Voor deze klant staat niets open in het dagboek.")
         project = _project_tekst({"project_naam": p["naam"], "project_aannemer": p["aannemer"]}) if p else ""
         return {"klant_id": klant["id"], "project": project,
-                "regels": _voorstel_regels(rijen), "dagboek": [r["id"] for r in rijen],
+                "regels": _voorstel_regels(rijen, v["meerwerk_samen"]), "dagboek": [r["id"] for r in rijen],
+                "meerwerk_samen": v["meerwerk_samen"],
+                "meerwerk_regels": sum(1 for r in rijen if MEERWERK_RE.match(r["omschrijving"]) and r["prijs"] > 0),
                 "van": rijen[0]["datum"], "tot": max(r.get("tot") or r["datum"] for r in rijen),
                 "totaal_tekst": geld.euro(sum(geld.regel_bedrag(r["aantal"], r["prijs"]) for r in rijen)),
                 "onkosten": v["onkosten"], "bonnen": sum(1 for r in rijen if r.get("bon"))}
