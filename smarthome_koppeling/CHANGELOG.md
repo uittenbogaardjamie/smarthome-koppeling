@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.52
+
+- **Facturen, korting op de telefoon:** een telefoon heeft bij cijfers geen %-toets. Bij **Korting op alles** zijn er nu twee knoppen: **% eraf** en **Euro eraf**. Naast het kortingvakje van een regel staat een knop **%**.
+
 ## 0.4.51
 
 - **Facturen, onkosten met bon:** het dagboek heeft een nieuwe tegel **Onkosten**, bijvoorbeeld voor parkeren. Vul het bedrag in zoals het op de bon staat (met btw) en kies eventueel een foto van de bon. Het bedrag zonder btw wordt vanzelf uitgerekend. Onkosten komen nooit op de gewone factuur. In het dagboek staan ze apart, met **Bon** om de foto te bekijken en een eigen knop **Onkostenfactuur maken**. De bonnen komen als bijlage-pagina's achter in de pdf, dus ze gaan ook mee met de mail.

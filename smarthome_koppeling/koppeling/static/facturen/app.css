@@ -378,3 +378,7 @@ label.knop { display: inline-flex; align-items: center; justify-content: center;
 .stijl-staal { display: inline-flex; flex: none; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.4); }
 .stijl-hoofd { width: 22px; height: 30px; }
 .stijl-accent { width: 10px; height: 30px; }
+
+.veld .r-korting-rij { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: stretch; gap: 6px; }
+.r-korting-rij input { flex: 1; min-width: 0; }
+.r-korting-pct { padding: 0 12px; min-width: 44px; }

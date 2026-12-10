@@ -278,6 +278,14 @@ function regelErbij(waarden) {
     if (waarden.korting) t.querySelector('.r-korting').value = waarden.korting;
     if (waarden.dagboek_ids && waarden.dagboek_ids.length) t.dataset.dagboek = JSON.stringify(waarden.dagboek_ids);
   }
+  // telefoon: bij cijfers geen %-toets, dus een knop die % erachter zet of weghaalt (0.4.52)
+  t.querySelector('.r-korting-pct').addEventListener('click', (e) => {
+    e.preventDefault();
+    const k = t.querySelector('.r-korting');
+    k.value = /%\s*$/.test(k.value) ? k.value.replace(/%\s*$/, '') : (k.value.trim() ? k.value.trim() + '%' : '');
+    if (!k.value) k.focus();
+    k.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   t.querySelector('.r-weg').addEventListener('click', () => {
     // Een regel uit het dagboek gaat naar "Nu niet op deze factuur" (0.4.49): hij blijft open in het dagboek
     // en je kunt hem terugzetten.
@@ -318,8 +326,10 @@ function kortingVak() {
   if (!$('n-korting-vak').hidden) $('n-korting-invoer').focus();
 }
 
-function kortingErbij() {
-  const t = $('n-korting-invoer').value.trim();
+function kortingErbij(procent) {
+  let t = $('n-korting-invoer').value.trim();
+  if (procent === true && t && !t.endsWith('%')) t += '%';
+  if (procent === false) t = t.replace(/%\s*$/, '');
   if (!t) { $('n-korting-invoer').focus(); return; }
   let centen;
   let oms = 'Korting';
@@ -2026,7 +2036,8 @@ function koppel() {
     herbereken();
   });
   $('n-korting').addEventListener('click', kortingVak);
-  $('n-korting-ok').addEventListener('click', kortingErbij);
+  $('n-korting-ok').addEventListener('click', () => kortingErbij(false));
+  $('n-korting-pct').addEventListener('click', () => kortingErbij(true));
   $('n-korting-invoer').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); kortingErbij(); } });
   $('n-regels').addEventListener('input', herbereken);
   $('n-regels').addEventListener('change', herbereken);
