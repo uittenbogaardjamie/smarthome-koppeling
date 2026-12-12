@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.4.55
+
+- **Facturen, meer administraties in één huis:** werken er in huis meer mensen voor zichzelf, dan maakt het hoofdaccount bij **Instellingen → Administraties** voor iedereen een eigen administratie: eigen nummers, klanten, mail en facturen. Bovenaan kies je welke je ziet. De bestaande administratie blijft de eerste; heb je er maar één, dan verandert er niets.
+- Op de website kan een gezinslid met een eigen Mijn Slimme-account bij zijn eigen administratie (het hoofdaccount vult zijn e-mailadres in).
+- Het mailwachtwoord van een extra administratie staat, net als dat van de eerste, alleen in de add-on: **Configuratie → facturen_extra_wachtwoorden** (de naam van de administratie en het wachtwoord). Daarna de add-on opnieuw starten.
+
 ## 0.4.54
 
 - **Facturen, particuliere klanten:** bij een klant kun je aanvinken **Dit is een particulier**. Particulieren staan in Klanten in een eigen mapje en in de keuzelijsten onder Particulieren. In het dagboek hoef je voor een particulier geen project te kiezen: de factuur gaat naar die persoon, met diens adres. Werk je voor een bedrijf bij een particulier, dan blijft het project **Particulier** onder die klant gewoon bestaan.

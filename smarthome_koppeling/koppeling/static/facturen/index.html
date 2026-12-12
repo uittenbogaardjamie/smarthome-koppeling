@@ -25,6 +25,12 @@
     <p id="slot-zin"></p>
   </section>
 
+  <!-- 0.4.55: meer administraties in één huis (bijv. twee zzp'ers): kies welke -->
+  <div class="adm-balk" id="adm-balk" hidden>
+    <label for="adm-kies">Administratie</label>
+    <select id="adm-kies"></select>
+  </div>
+
   <nav class="onderdelen" id="onderdelen" aria-label="Onderdelen van Facturen" hidden>
     <a href="#dagboek" data-naar="dagboek">Dagboek</a>
     <a href="#nieuw" data-naar="nieuw">Nieuwe factuur</a>
@@ -369,6 +375,16 @@
       <div class="knoppen">
         <button type="button" class="knop zacht" id="i-testmail">Stuur een testmail</button>
       </div>
+    </div>
+
+    <div class="kaart" id="i-adm" hidden>
+      <h2>Administraties</h2>
+      <p class="uitleg">Werken er in dit huis meer mensen voor zichzelf? Geef iedereen een eigen administratie: eigen nummers, klanten, mail en facturen. Bovenaan kies je welke je ziet.</p>
+      <ul class="adm-lijst" id="i-adm-lijst"></ul>
+      <div class="raster2">
+        <label class="veld breed"><span>Naam van een nieuwe administratie</span><input id="i-adm-naam" maxlength="60" autocomplete="off"></label>
+      </div>
+      <div class="knoppen"><button type="button" class="knop zacht" id="i-adm-nieuw">Administratie toevoegen</button></div>
     </div>
 
     <div class="knoppen vast-onder">

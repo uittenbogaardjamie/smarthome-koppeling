@@ -390,3 +390,11 @@ label.knop { display: inline-flex; align-items: center; justify-content: center;
 .kl-map summary::before { content: "▸ "; }
 .kl-map details[open] summary::before { content: "▾ "; }
 .kl-map details > ul { margin: 8px 0 0 14px; }
+
+/* 0.4.55: meer administraties in één huis */
+.adm-balk { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; flex-wrap: wrap; }
+.adm-balk label { font-weight: 600; }
+.adm-balk select { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 12px; min-width: 220px; max-width: 100%; }
+.adm-lijst { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 10px; }
+.adm-lijst li { padding: 12px; border-radius: 12px; border: 1px solid rgba(127,127,127,.3); display: grid; gap: 8px; }
+.adm-lijst .adm-naam { font-weight: 700; }

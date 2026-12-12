@@ -32,7 +32,12 @@ const staat = {
   aanvraag: null,         // voorkomt dubbele factuur bij dubbel drukken
   klaarNa: null,          // na een creditfactuur: toon het klaar-scherm
   bezig: false,
+  adm: '',                // 0.4.55: gekozen administratie ('' = de hoofdadministratie)
+  adms: null,             // de administraties waar je bij mag (null: dit kastje of deze app kent ze niet)
+  admBeheer: false,       // jij mag administraties maken en beheren
 };
+const ADM_SLEUTEL = 'facturen-administratie';
+try { staat.adm = localStorage.getItem(ADM_SLEUTEL) || ''; } catch (e) { staat.adm = ''; }
 
 // ---------- verbinding met het kastje ----------
 const GEEN_VERBINDING = 'Geen verbinding met het kastje. Probeer het zo nog eens.';
@@ -73,6 +78,7 @@ async function apiViaPortaal(methode, pad, body) {
   const [p, q] = pad.split('?');
   const verzoek = { methode, pad: p, query: q || '' };
   if (methode !== 'GET') verzoek.body = body || {};
+  if (staat.adm) verzoek.administratie = staat.adm;
   const ctrl = new AbortController();
   const klok = setTimeout(() => ctrl.abort(), WACHT_MS);
   let r;
@@ -104,6 +110,7 @@ async function api(methode, pad, body) {
     });
     const bericht = { type: 'facturen', nr, methode, pad: p, query: q || '' };
     if (methode !== 'GET') bericht.body = body || {};
+    if (staat.adm) bericht.adm = staat.adm;
     try { ws.send(JSON.stringify(bericht)); } catch (e) { sok.wacht.delete(nr); clearTimeout(klok); mis(new Error(GEEN_VERBINDING)); }
   });
   if (b.status >= 200 && b.status < 300) return b.inhoud;
@@ -719,7 +726,9 @@ async function maakFactuur() {
   }
 }
 
-function pdfAdres(f) { return `pdf/${f.id}`; }
+// 0.4.55: de pdf van een extra administratie staat op pdf/a/<administratie>/...
+function pdfVoor() { return staat.adm ? `pdf/a/${encodeURIComponent(staat.adm)}/` : 'pdf/'; }
+function pdfAdres(f) { return `${pdfVoor()}${f.id}`; }
 
 // ---------- kijker (0.4.50) ----------
 // In de HA-app (iPad, ook via Nabu Casa) opent een nieuw venster buiten de sessie: daar alleen Delen, geen link.
@@ -770,7 +779,7 @@ function bekijkFactuur(f) {
 function bekijkConcept() {
   if (!staat.concept) return;
   const s = encodeURIComponent(staat.concept);
-  return bekijk({ titel: 'Voorbeeld (concept)', beeld: `api/concept/${s}/beeld`, pdf: `pdf/concept/${s}`,
+  return bekijk({ titel: 'Voorbeeld (concept)', beeld: `api/concept/${s}/beeld`, pdf: `${pdfVoor()}concept/${s}`,
     naam: 'concept-factuur.pdf' });
 }
 
@@ -1997,6 +2006,16 @@ async function toonInstellingen() {
   toonLogo();
   $('i-iban-let-op').hidden = !inst.iban || ibanKlopt(inst.iban);
   // Het wachtwoord zelf staat nooit in deze app: alleen uitleg waar het hoort.
+  toonAdministraties();
+  if (staat.adm) {  // extra administratie (0.4.55): het wachtwoord staat ook in de add-on, in een eigen regel
+    $('i-wachtwoord').textContent = inst.wachtwoord_aanwezig
+      ? 'Het wachtwoord van de mail is ingevuld in de add-on. Het staat niet in deze app.'
+      : 'Het wachtwoord van de mail staat niet in deze app. Een beheerder vult het in bij Instellingen → Add-ons → ' +
+        'Smarthome-koppeling → Configuratie (facturen_extra_wachtwoorden: administratie ' + staat.adm +
+        ') en start de add-on daarna opnieuw.' + (inst.mail_gebruiker ? ' Het ontbreekt nu nog, dus mailen lukt nog niet.' : '');
+    await toonNummer();
+    return;
+  }
   $('i-wachtwoord').textContent = inst.wachtwoord_aanwezig
     ? 'Het wachtwoord van de mail is ingevuld in de add-on. Het staat niet in deze app.'
     : 'Het wachtwoord van de mail staat niet in deze app. Een beheerder vult het in bij Instellingen → Add-ons → ' +
@@ -2053,6 +2072,79 @@ async function testmail() {
   try {
     const uit = await api('POST', 'api/mail/test');
     meld(uit.melding, uit.gelukt ? '' : 'fout');
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+// ---------- administraties (0.4.55) ----------
+async function laadAdministraties() {
+  let l;
+  try { l = await api('GET', 'api/administraties'); } catch (e) { l = null; }  // oud kastje of andere app: geen
+  if (!l || !Array.isArray(l.administraties)) { staat.adms = null; staat.admBeheer = false; zetAdm(''); return; }
+  staat.adms = l.administraties;
+  staat.admBeheer = !!l.beheer;
+  const ids = staat.adms.map((a) => a.id);
+  if (!ids.includes(staat.adm)) zetAdm(ids.length ? ids[0] : '');
+  const kies = $('adm-kies');
+  leeg(kies);
+  for (const a of staat.adms) {
+    const o = el('option', null, a.naam);
+    o.value = a.id;
+    kies.appendChild(o);
+  }
+  kies.value = staat.adm;
+  $('adm-balk').hidden = staat.adms.length < 2;
+}
+
+function zetAdm(id) {
+  staat.adm = id || '';
+  try { if (staat.adm) localStorage.setItem(ADM_SLEUTEL, staat.adm); else localStorage.removeItem(ADM_SLEUTEL); } catch (e) { /* privé-venster */ }
+}
+
+function toonAdministraties() {
+  $('i-adm').hidden = !(staat.adms && staat.admBeheer);
+  if ($('i-adm').hidden) return;
+  const lijst = $('i-adm-lijst');
+  leeg(lijst);
+  for (const a of staat.adms) {
+    const li = el('li');
+    li.appendChild(el('span', 'adm-naam', a.naam + (a.id ? ' (' + a.id + ')' : ' (hoofd)')));
+    if (a.id) {
+      const veld = el('label', 'veld');
+      veld.appendChild(el('span', null, 'Mijn Slimme-accounts die erbij mogen op de website (e-mail, gescheiden door komma\'s)'));
+      const inv = el('input');
+      inv.type = 'text';
+      inv.autocomplete = 'off';
+      inv.autocapitalize = 'none';
+      inv.value = (a.emails || []).join(', ');
+      veld.appendChild(inv);
+      li.appendChild(veld);
+      const knop = el('button', 'knop zacht', 'Bewaren');
+      knop.type = 'button';
+      knop.addEventListener('click', async () => {
+        const emails = inv.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+        try {
+          await api('PUT', `api/administraties/${encodeURIComponent(a.id)}`, { emails });
+          meld('Bewaard.');
+          await laadAdministraties();
+          toonAdministraties();
+        } catch (e) { meld(e.message, 'fout'); }
+      });
+      li.appendChild(knop);
+    }
+    lijst.appendChild(li);
+  }
+}
+
+async function nieuweAdministratie() {
+  const naam = $('i-adm-naam').value.trim();
+  if (!naam) { meld('Geef de administratie een naam.', 'fout'); return; }
+  try {
+    const r = await api('POST', 'api/administraties', { naam });
+    $('i-adm-naam').value = '';
+    zetAdm(r.id);
+    meld('Administratie ' + naam + ' gemaakt. Vul nu de gegevens van dat bedrijf in.');
+    await laadAdministraties();
+    await toonInstellingen();
   } catch (e) { meld(e.message, 'fout'); }
 }
 
@@ -2127,6 +2219,8 @@ function koppel() {
   $('i-volgnr-bewaar').addEventListener('click', bewaarNummer);
   $('i-bewaar').addEventListener('click', bewaarInstellingen);
   $('i-testmail').addEventListener('click', testmail);
+  $('i-adm-nieuw').addEventListener('click', nieuweAdministratie);
+  $('adm-kies').addEventListener('change', () => { zetAdm($('adm-kies').value); location.reload(); });
 }
 
 function toonSlot(zin) {
@@ -2148,6 +2242,11 @@ async function start() {
   }
   if (!st || st.stand !== 'open' || !st.mag) {
     toonSlot((st && st.zin) || 'Facturen is hier niet beschikbaar.');
+    return;
+  }
+  await laadAdministraties();
+  if (staat.adms && !staat.adms.length) {
+    toonSlot('Bij geen enkele administratie in dit huis mag jij. Vraag het hoofdaccount van dit huis.');
     return;
   }
   try { staat.status = await api('GET', 'api/status'); } catch (e) { /* toon() meldt het */ }

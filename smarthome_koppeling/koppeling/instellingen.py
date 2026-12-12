@@ -25,6 +25,9 @@ STANDAARD = {
     # Facturen (0.4.23): wachtwoord van de mail. Alleen voor facturen/mail.py; nooit loggen, nooit naar het portaal,
     # nooit in een antwoord of in de database. Staat niet in grenzen().
     "facturen_mail_wachtwoord": "",
+    # 0.4.55: mailwachtwoorden van extra administraties (facturen_adm.py): [{administratie, wachtwoord}]. Zelfde
+    # regels als hierboven: alleen voor de mail, nooit in een log, antwoord, database of naar het portaal.
+    "facturen_extra_wachtwoorden": [],
     # Tijdelijke schakelaar (besluit Jamie 8-12-2026): rechten voorlopig uit, per huis in HA aan te zetten. Alleen het
     # kastje beslist dit; het portaal kan het niet zetten. Zie rechten.py (effectief) en voorstel.keur_bestaand_script.
     "rechten_uit": False,
@@ -56,6 +59,8 @@ class Instellingen:
     ha_config: Path | None = None
     # Facturen (0.4.23): optie facturen_mail_wachtwoord. repr=False: komt nooit in een print of log van dit object.
     facturen_mail_wachtwoord: str = field(default="", repr=False)
+    # 0.4.55: {administratie-id: wachtwoord} uit de optie facturen_extra_wachtwoorden. Ook repr=False.
+    facturen_extra_wachtwoorden: dict = field(default_factory=dict, repr=False)
     # Rechten voorlopig uit (0.4.33): alle huisrechten aan, elke mens in huis telt als hoofd; vaste grenzen blijven.
     rechten_uit: bool = False
 
@@ -145,4 +150,15 @@ def laad() -> Instellingen:
         ha_config=ha_config,
         facturen_mail_wachtwoord=o["facturen_mail_wachtwoord"] if isinstance(o["facturen_mail_wachtwoord"], str) else "",
         rechten_uit=o["rechten_uit"] is True,
+        facturen_extra_wachtwoorden=_extra_wachtwoorden(o["facturen_extra_wachtwoorden"]),
     )
+
+
+def _extra_wachtwoorden(lijst) -> dict:
+    """[{administratie, wachtwoord}] -> {id: wachtwoord}. Een rare regel telt niet mee (nooit de add-on laten vallen
+    om een wachtwoord; de fout zie je bij het mailen)."""
+    uit = {}
+    for r in lijst if isinstance(lijst, list) else []:
+        if isinstance(r, dict) and isinstance(r.get("administratie"), str) and isinstance(r.get("wachtwoord"), str):
+            uit[r["administratie"].strip().lower()] = r["wachtwoord"]
+    return uit

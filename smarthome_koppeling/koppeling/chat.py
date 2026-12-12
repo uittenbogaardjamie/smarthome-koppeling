@@ -33,6 +33,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
 from . import thuis
+from .facturen_adm import ADM_RE
 from .ha import HaFout
 from .rechten import RechtenFout, ha_gebruikers_lijst
 
@@ -72,8 +73,10 @@ FACTUREN_LOKAAL = {"index.html": "text/html; charset=utf-8", "app.js": "text/jav
                    "app.css": "text/css; charset=utf-8", "icoon.svg": "image/svg+xml", "icoon-180.png": "image/png",
                    "icoon-192.png": "image/png", "icoon-512.png": "image/png",
                    "manifest.webmanifest": "application/manifest+json"}
-FACTUREN_PDF = re.compile(r"^/lokaal/facturen/pdf/(\d{1,12})$")
-FACTUREN_CONCEPT = re.compile(r"^/lokaal/facturen/pdf/concept/([A-Za-z0-9_-]{16,64})$")  # 0.4.44: voorbeeld-pdf
+# 0.4.55: met a/<administratie>/ ervoor een extra administratie (facturen_adm.py); zonder: de hoofdadministratie.
+FACTUREN_PDF = re.compile(r"^/lokaal/facturen/pdf/(?:a/([a-z0-9][a-z0-9-]{1,29})/)?(\d{1,12})$")
+FACTUREN_CONCEPT = re.compile(  # 0.4.44: voorbeeld-pdf
+    r"^/lokaal/facturen/pdf/(?:a/([a-z0-9][a-z0-9-]{1,29})/)?concept/([A-Za-z0-9_-]{16,64})$")
 FACTUREN_METHODEN = ("GET", "POST", "PUT", "DELETE")
 MAX_FACTUREN = 100 * 1024  # per ws-bericht van dit type
 FACTUREN_TEGELIJK = 3  # per scherm; mail versturen kan ~20 s duren, de andere berichten wachten daar niet op
@@ -419,12 +422,21 @@ class ChatServer:
                else ZIN_FACTUREN_GEEN if soort == "geen" else ZIN_FACTUREN_BEHEERDER)
         return True, False, zin
 
-    async def _facturen_module(self):
-        """De module, of None als hij (nu) niet te laden is. Sinds 0.4.25 laadt de koppeling hem (verbinding.py), zodat
-        het scherm in HA en de website via het portaal dezelfde database delen."""
+    async def _facturen_module(self, adm: str = ""):
+        """De module, of None als hij (nu) niet te laden is of niet bestaat. Sinds 0.4.25 laadt de koppeling hem
+        (verbinding.py), zodat het scherm in HA en de website via het portaal dezelfde database delen. adm (0.4.55):
+        een extra administratie; de aanroeper controleert eerst of de vrager erbij mag (_adm_mag)."""
+        if adm:
+            return await asyncio.to_thread(self.k.facturen_module, adm)
         if self._facturen is None:
             self._facturen = await asyncio.to_thread(self.k.facturen_module)
         return self._facturen
+
+    def _adm_mag(self, adm: str, hid: str) -> bool:
+        try:
+            return self.k.facturen_adm().mag(adm, ha_id=hid or "")
+        except Exception:  # noqa: BLE001 - register niet te lezen: niet bij een extra administratie
+            return not adm
 
     async def _facturen_stand(self, hid: str) -> dict:
         stand, mag, zin = await self._facturen_toegang(hid)
@@ -442,6 +454,9 @@ class ChatServer:
             query = ""
         if not isinstance(query, str) or len(query) > 400 or (body is not None and not isinstance(body, dict)):
             return 422, {"fout": "Er klopt iets niet aan de ingevulde gegevens."}
+        adm = b.get("adm", "")
+        if not isinstance(adm, str) or (adm and not ADM_RE.match(adm)):
+            return 422, {"fout": "Er klopt iets niet aan de ingevulde gegevens."}
         soort = re.sub(r"\d+", "n", pad)[:60]  # ids weg uit de log
         if methode == "GET" and pad == "api/stand":
             return 200, await self._facturen_stand(hid)
@@ -449,9 +464,17 @@ class ChatServer:
         if not (stand and mag):
             log.info("facturen: %s %s geweigerd (%s)", methode, soort, "slot" if not stand else "geen recht")
             return 403, {"fout": zin}
-        mod = await self._facturen_module()
+        if pad == "api/administraties" or pad.startswith("api/administraties/"):  # 0.4.55: kiezen en beheren
+            uit = await asyncio.to_thread(self.k.facturen_adm().beheer_verzoek, methode, pad, body, hid, None, False,
+                                          self._adm_mag("", hid))
+            log.info("facturen: %s administraties -> %s", methode, uit[0])
+            return uit
+        if not self._adm_mag(adm, hid):
+            log.info("facturen: %s %s geweigerd (administratie)", methode, soort)
+            return 403, {"fout": "Bij deze administratie mag je niet."}
+        mod = await self._facturen_module(adm)
         if mod is None:
-            return 503, {"fout": ZIN_FACTUREN_STUK}
+            return (404, {"fout": "Deze administratie bestaat niet (meer)."}) if adm else (503, {"fout": ZIN_FACTUREN_STUK})
         start = time.monotonic()
         status, inhoud = await asyncio.to_thread(mod.verwerk, methode, pad, query, body)
         log.info("facturen: %s %s -> %s in %s ms", methode, soort, status, int((time.monotonic() - start) * 1000))
@@ -475,15 +498,18 @@ class ChatServer:
             if not (stand and mag):
                 log.info("facturen: pdf geweigerd (%s)", "slot" if not stand else "geen recht")
                 return _tekst(403, zin)
-            mod = await self._facturen_module()
+            adm = (m or mc).group(1) or ""
+            if not self._adm_mag(adm, hid):
+                return _tekst(403, "Bij deze administratie mag je niet.")
+            mod = await self._facturen_module(adm)
             if mod is None:
-                return _tekst(503, ZIN_FACTUREN_STUK)
+                return _tekst(404 if adm else 503, "Deze administratie bestaat niet (meer)." if adm else ZIN_FACTUREN_STUK)
             start = time.monotonic()
             try:
                 if m:
-                    inhoud, bestandsnaam = await asyncio.to_thread(mod.pdf_voor, int(m.group(1)))
+                    inhoud, bestandsnaam = await asyncio.to_thread(mod.pdf_voor, int(m.group(2)))
                 else:
-                    inhoud, bestandsnaam = await asyncio.to_thread(mod.concept_pdf, mc.group(1))
+                    inhoud, bestandsnaam = await asyncio.to_thread(mod.concept_pdf, mc.group(2))
             except Exception as e:  # noqa: BLE001
                 status, zin = getattr(e, "status", None), getattr(e, "zin", None)
                 if type(status) is int and 400 <= status < 600 and isinstance(zin, str):  # api.Fout: nette zin
