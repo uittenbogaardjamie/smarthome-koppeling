@@ -2315,6 +2315,11 @@ async function toonOverzicht() {
   tegel('Kosten', t.kosten_tekst, o.kor ? 'met btw (KOR)' : 'zonder btw', '', { hash: '#bank', klik: () => { staat.bankSoort = 'af'; } });
   tegel(t.winst >= 0 ? 'Winst' : 'Verlies', t.winst_tekst, 'omzet min kosten', t.winst >= 0 ? 'goed' : 'min');
   tegel('Btw te betalen', t.btw_saldo_tekst, t.btw_af_tekst + ' min ' + t.btw_voor_tekst + ' terug');
+  if (o.prive) {
+    const naarBank = { hash: '#bank', klik: () => { staat.bankSoort = 'af'; } };
+    tegel('Privé / loon', o.prive.bedrag_tekst, o.prive.bedrag ? 'naar jezelf, geen kosten' : 'deel bij Bank in als Privé / loon', '', naarBank);
+    tegel('Blijft in de zaak', o.prive.in_zaak_tekst, 'winst min privé', o.prive.in_zaak >= 0 ? '' : 'let-op');
+  }
   if (o.open.aantal) {
     tegel('Nog niet betaald', o.open.bedrag_tekst, o.open.aantal + (o.open.aantal === 1 ? ' factuur' : ' facturen')
       + (o.open.te_laat ? ', ' + o.open.te_laat + ' te laat' : ''), o.open.te_laat ? 'let-op' : '', jaarFilter(true));

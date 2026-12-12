@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.57
+
+- **Privé / loon** in Administratie: geld dat je jezelf betaalt deel je bij Bank in als Privé / loon. Het telt niet als kosten. In het Overzicht zie je het apart, met de tegel **Blijft in de zaak** (winst min privé).
+
 ## 0.4.56
 
 - **Facturen wordt Administratie:** alles van Facturen blijft (dagboek, facturen, klanten, projecten, WhatsApp-werkbon). Er komt bij:

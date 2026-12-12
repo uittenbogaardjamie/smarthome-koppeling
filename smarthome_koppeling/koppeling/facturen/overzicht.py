@@ -5,6 +5,8 @@
   btw; de btw rekenen we terug met het tarief dat erbij staat (voorbelasting). Bij de kleineondernemersregeling (KOR)
   krijg je geen btw terug: dan telt het hele bedrag als kosten.
 - Privé, belasting en naar je eigen rekening zijn geen kosten en tellen niet mee.
+- Privé / loon (12-12): wat je jezelf betaalt. Geen kosten, maar we tonen het apart: winst min privé = wat er in de
+  zaak blijft.
 Alles in hele centen. Geen vervanging van een boekhouder: een hulp om te zien waar je staat.
 """
 from __future__ import annotations
@@ -26,7 +28,7 @@ KOSTEN = {
     "overig": ("Overige kosten", 21),
 }
 GEEN_KOSTEN = {
-    "prive": "Privé",
+    "prive": "Privé / loon (geld naar jezelf)",
     "belasting": "Belasting (btw, inkomstenbelasting)",
     "eigen": "Naar eigen rekening",
 }
@@ -77,7 +79,7 @@ def bereken(facturen: list[dict], bank: list[dict], kor: bool, jaar: int) -> dic
             if f["vervaldatum"] < vandaag:
                 laat_aantal += 1
                 laat_bedrag += f["totaal"]
-    niet_aantal = niet_bedrag = 0
+    niet_aantal = niet_bedrag = prive = 0
     for b in bank:
         if b["bedrag"] >= 0:
             continue
@@ -87,6 +89,8 @@ def bereken(facturen: list[dict], bank: list[dict], kor: bool, jaar: int) -> dic
             niet_aantal += 1
             niet_bedrag += uit
             continue
+        if c == "prive":
+            prive += uit
         if c not in KOSTEN:
             continue
         btw = 0 if kor else btw_uit(uit, b.get("tarief"))
@@ -112,6 +116,9 @@ def bereken(facturen: list[dict], bank: list[dict], kor: bool, jaar: int) -> dic
         "totaal": tekst(jaar_tot),
         "per_categorie": [{"categorie": c, "naam": KOSTEN[c][0], "bedrag": v, "bedrag_tekst": geld.euro(v)}
                           for c, v in sorted(per_cat.items(), key=lambda x: -x[1])],
+        "prive": {"bedrag": prive, "bedrag_tekst": geld.euro(prive),
+                  "in_zaak": jaar_tot["omzet"] - jaar_tot["kosten"] - prive,
+                  "in_zaak_tekst": geld.euro(jaar_tot["omzet"] - jaar_tot["kosten"] - prive)},
         "niet_ingedeeld": {"aantal": niet_aantal, "bedrag_tekst": geld.euro(niet_bedrag)},
         "open": {"aantal": open_aantal, "bedrag_tekst": geld.euro(open_bedrag),
                  "te_laat": laat_aantal, "te_laat_tekst": geld.euro(laat_bedrag)},
@@ -139,6 +146,9 @@ def export_csv(o: dict, facturen: list[dict], bank: list[dict], kor: bool) -> st
         r.append([f"K{q['kwartaal']}" if q["kwartaal"] != "Jaar" else "Jaar", _bedrag(q["omzet"]),
                   _bedrag(q["kosten"]), _bedrag(q["winst"]), _bedrag(q["btw_af"]), _bedrag(q["btw_voor"]),
                   _bedrag(q["btw_saldo"])])
+    if "prive" in o:
+        r += [[], ["Privé / loon (geen kosten)", _bedrag(o["prive"]["bedrag"])],
+              ["Winst min privé (blijft in de zaak)", _bedrag(o["prive"]["in_zaak"])]]
     r += [[], ["Kosten per soort"]] + [[c["naam"], _bedrag(c["bedrag"])] for c in o["per_categorie"]]
     r += [[], ["Facturen"], ["Nummer", "Datum", "Klant", "Zonder btw", "Btw", "Totaal", "Betaald"]]
     for f in sorted(facturen, key=lambda x: (x["datum"], x["nummer"])):
