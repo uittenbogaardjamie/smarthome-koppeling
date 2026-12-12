@@ -1480,7 +1480,8 @@ function toonTegels() {
   const pv = $('d-project').value;
   $('d-vrij-bewaar-veld').hidden = !pv || pv === GEEN_PROJECT || !!staat.onkosten;  // bij Nieuw project en Particulier kan het ook
   $('d-bon-veld').hidden = !(staat.vrij && staat.onkosten);
-  $('d-vrij-prijs').previousElementSibling.textContent = staat.vrij && staat.onkosten ? 'Bedrag op de bon (met btw)' : 'Prijs, zonder btw';
+  $('d-vrij-prijs').previousElementSibling.textContent = staat.vrij && staat.onkosten ? 'Bedrag op de bon (met btw)'
+    : (staat.inst && staat.inst.btw_regeling === 'btw_incl' ? 'Prijs, met btw' : 'Prijs, zonder btw');
   $('d-vrij-eenheid').closest('.veld').hidden = !!(staat.vrij && staat.onkosten);
 }
 

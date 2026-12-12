@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.61
+
+- Dagboek: het Hoeveel-veld met - en + staat weer netjes naast elkaar (was een rood blok).
+
 ## 0.4.60
 
 - **Prijzen inclusief btw** (voor wie aan particulieren verkoopt): kies bij Instellingen → Btw "Mijn prijzen zijn inclusief btw". Je typt de prijs die de klant betaalt; de btw wordt eruit gerekend. Bestaande facturen en andere btw-keuzes blijven precies gelijk.

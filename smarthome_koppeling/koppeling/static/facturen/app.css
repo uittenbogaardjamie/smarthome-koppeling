@@ -537,7 +537,7 @@ html.zakelijk .o-tegel strong { font-size: 21px; white-space: nowrap; }
 }
 
 /* Te betalen (12-12) */
-.teller { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px; background: #d64545; color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
+.r-teller { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px; background: #d64545; color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
 .r-item .f-nummer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .r-betaal { margin: 10px 0; }
 .r-betaal summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
