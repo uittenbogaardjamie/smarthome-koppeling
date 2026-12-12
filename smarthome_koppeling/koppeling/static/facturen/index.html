@@ -37,6 +37,7 @@
     <a href="#nieuw" data-naar="nieuw">Nieuwe factuur</a>
     <a href="#offertes" data-naar="offertes">Offertes</a>
     <a href="#dagboek" data-naar="dagboek">Dagboek</a>
+    <a href="#prijslijst" data-naar="prijslijst">Prijslijst</a>
     <a href="#bank" data-naar="bank">Bank</a>
     <a href="#betalen" data-naar="betalen">Te betalen <span class="r-teller" id="r-teller" hidden></span></a>
     <a href="#klanten" data-naar="klanten">Klanten</a>
@@ -55,7 +56,7 @@
   <!-- ============ WERKDAGBOEK (0.4.24) ============ -->
   <section id="v-dagboek" class="weergave" hidden>
     <p class="uitleg" id="d-niet-ingesteld" hidden>Vul eerst je eigen gegevens in bij <a href="#instellingen">Instellingen</a>.</p>
-    <p class="uitleg nadruk" id="d-welkom" hidden>Schrijf elke dag op wat je gedaan hebt. Aan het eind van de week maak je er met één knop een factuur van. Zet eerst hieronder neer wat je doet en wat het kost.</p>
+    <p class="uitleg nadruk" id="d-welkom" hidden>Schrijf elke dag op wat je gedaan hebt. Aan het eind van de week maak je er met één knop een factuur van. Zet eerst in je <a href="#prijslijst">prijslijst</a> wat je doet en wat het kost.</p>
     <p class="uitleg nadruk" id="d-geen-klant" hidden>Maak eerst een klant aan bij <a href="#klanten">Klanten</a>: voor wie werk je?</p>
 
     <div class="kaart" id="d-invullen" hidden>
@@ -119,37 +120,7 @@
 
     <div id="d-open"></div>
 
-    <details class="kaart" id="d-soorten-beheer">
-      <summary><h2>Soorten werk en prijzen</h2></summary>
-      <p class="uitleg">Wat je doet en wat je ervoor rekent (per stuk, meter, m² of uur), zonder btw. Een nieuwe prijs geldt alleen voor wat je daarna opschrijft.</p>
-      <ul class="lijst" id="ws-lijst"></ul>
-      <div class="ingesprongen" id="ws-bewerk" hidden>
-        <h3 id="ws-titel">Soort werk erbij</h3>
-        <div class="raster2">
-          <label class="veld breed"><span>Naam (komt op de factuur)</span><input id="ws-naam" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Blokjes plaatsen"></label>
-          <label class="veld"><span>Prijs</span><input id="ws-prijs" inputmode="decimal" maxlength="30" autocomplete="off" placeholder="0,00"></label>
-          <label class="veld"><span>Per</span>
-            <select id="ws-eenheid"><option value="stuk">stuk</option><option value="m">meter</option><option value="m2">m²</option><option value="uur">uur</option></select>
-          </label>
-          <label class="veld"><span>Soort</span>
-            <select id="ws-soort"><option value="dienst">Dienst (werk)</option><option value="product">Product (geleverd)</option></select>
-          </label>
-          <label class="veld" id="ws-tarief-veld"><span>Btw</span>
-            <select id="ws-tarief"><option value="">Gewoon tarief</option><option value="21">21%</option><option value="9">9%</option><option value="0">0%</option></select>
-          </label>
-        </div>
-        <label class="veld" id="ws-project-veld"><span>Bij welk project?</span><select id="ws-project"></select></label>
-        <label class="vink" id="ws-verborgen-label"><input type="checkbox" id="ws-verborgen"><span>Verbergen (niet meer als knop)</span></label>
-        <div class="knoppen">
-          <button type="button" class="knop" id="ws-bewaar">Bewaren</button>
-          <button type="button" class="knop zacht" id="ws-annuleer">Annuleren</button>
-          <button type="button" class="knop gevaar" id="ws-weg" hidden>Verwijderen</button>
-        </div>
-      </div>
-      <div class="knoppen" id="ws-knoppen">
-        <button type="button" class="knop zacht" id="ws-nieuw">+ Soort werk erbij</button>
-      </div>
-    </details>
+    <p class="klein d-naar-prijslijst"><a href="#prijslijst">Prijslijst aanpassen</a></p>
 
     <details class="kaart" id="d-oud" hidden>
       <summary><h2>Al op een factuur</h2></summary>
@@ -311,6 +282,41 @@
   </section>
 
   <!-- ============ OVERZICHT (0.4.56) ============ -->
+  <!-- ============ PRIJSLIJST (12-12): je vaste prijzen op één plek ============ -->
+  <section id="v-prijslijst" class="weergave" hidden>
+    <div class="kaart" id="d-soorten-beheer">
+      <h2>Prijslijst</h2>
+      <p class="uitleg" id="ws-uitleg">Je vaste prijzen: wat je doet en wat je levert, en wat je ervoor rekent (per stuk, meter, m² of uur). Je dagboek, je facturen, je offertes en WhatsApp gebruiken deze lijst. Een nieuwe prijs geldt alleen voor wat je daarna opschrijft. Andere prijzen voor één project zet je bij dat project (Klanten).</p>
+      <ul class="lijst" id="ws-lijst"></ul>
+      <div class="ingesprongen" id="ws-bewerk" hidden>
+        <h3 id="ws-titel">Erbij in je prijslijst</h3>
+        <div class="raster2">
+          <label class="veld breed"><span>Naam (komt op de factuur)</span><input id="ws-naam" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Blokjes plaatsen"></label>
+          <label class="veld"><span>Prijs</span><input id="ws-prijs" inputmode="decimal" maxlength="30" autocomplete="off" placeholder="0,00"></label>
+          <label class="veld"><span>Per</span>
+            <select id="ws-eenheid"><option value="stuk">stuk</option><option value="m">meter</option><option value="m2">m²</option><option value="uur">uur</option></select>
+          </label>
+          <label class="veld"><span>Soort</span>
+            <select id="ws-soort"><option value="dienst">Dienst (werk)</option><option value="product">Product (geleverd)</option></select>
+          </label>
+          <label class="veld" id="ws-tarief-veld"><span>Btw</span>
+            <select id="ws-tarief"><option value="">Gewoon tarief</option><option value="21">21%</option><option value="9">9%</option><option value="0">0%</option></select>
+          </label>
+        </div>
+        <label class="veld" id="ws-project-veld"><span>Bij welk project?</span><select id="ws-project"></select></label>
+        <label class="vink" id="ws-verborgen-label"><input type="checkbox" id="ws-verborgen"><span>Verbergen (niet meer als knop)</span></label>
+        <div class="knoppen">
+          <button type="button" class="knop" id="ws-bewaar">Bewaren</button>
+          <button type="button" class="knop zacht" id="ws-annuleer">Annuleren</button>
+          <button type="button" class="knop gevaar" id="ws-weg" hidden>Verwijderen</button>
+        </div>
+      </div>
+      <div class="knoppen" id="ws-knoppen">
+        <button type="button" class="knop zacht" id="ws-nieuw">+ Erbij in de prijslijst</button>
+      </div>
+    </div>
+  </section>
+
   <section id="v-overzicht" class="weergave" hidden>
     <div class="kaart o-tedoen" id="o-tedoen" hidden>
       <h2>Te doen</h2>

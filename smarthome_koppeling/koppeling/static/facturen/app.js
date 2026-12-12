@@ -176,7 +176,7 @@ function vraag({ titel, tekst, ja, vink }) {
 }
 
 // ---------- navigatie ----------
-const TITELS = { dagboek: 'Dagboek', nieuw: 'Nieuwe factuur', nieuweofferte: 'Nieuwe offerte', offertes: 'Offertes', facturen: 'Facturen', bank: 'Bank', betalen: 'Te betalen', overzicht: 'Overzicht', klanten: 'Klanten', instellingen: 'Instellingen' };
+const TITELS = { dagboek: 'Dagboek', nieuw: 'Nieuwe factuur', nieuweofferte: 'Nieuwe offerte', offertes: 'Offertes', facturen: 'Facturen', bank: 'Bank', betalen: 'Te betalen', overzicht: 'Overzicht', klanten: 'Klanten', instellingen: 'Instellingen', prijslijst: 'Prijslijst' };
 
 // Zonder adres: het Overzicht met "Te doen" (zoals elk boekhoudpakket begint met je startscherm).
 // In het huis (Home Assistant, portaal) begint wie het dagboek gebruikt daar, zoals altijd (pa).
@@ -202,7 +202,7 @@ function zetBalk() {
       : 'M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18');
   }
   BLAD.meer.links = [OP_WEB && ['betalen', 'Te betalen'], ['offertes', 'Offertes'], dagboek ? ['bank', 'Bank'] : ['dagboek', 'Dagboek'],
-    ['klanten', 'Klanten'], ['instellingen', 'Instellingen']].filter(Boolean);
+    ['prijslijst', 'Prijslijst'], ['klanten', 'Klanten'], ['instellingen', 'Instellingen']].filter(Boolean);
   const tb = document.querySelector('.onderdelen a[data-naar="betalen"]');
   if (tb) tb.hidden = !OP_WEB;
   const acc = document.getElementById('r-account');
@@ -267,6 +267,7 @@ async function toon() {
     if (naam === 'betalen') await toonBetalen();
     if (naam === 'overzicht') await toonOverzicht();
     if (naam === 'klanten') await toonKlanten();
+    if (naam === 'prijslijst') await toonPrijslijst();
     if (naam === 'instellingen') await toonInstellingen();
   } catch (e) {
     meld(e.message, 'fout');
@@ -1114,18 +1115,12 @@ async function toonDagboek() {
   const [soorten, boek, projecten] = await Promise.all([api('GET', 'api/werksoorten'), api('GET', 'api/dagboek'),
     api('GET', 'api/projecten'), laadKlanten()]);
   staat.soorten = soorten;
-  if (staat.soortNieuw) {  // vanaf een project: meteen het formulier voor een nieuwe soort werk
-    staat.soortNieuw = false;
-    setTimeout(() => { $('d-soorten-beheer').open = true; bewerkSoort(null); $('d-soorten-beheer').scrollIntoView({ block: 'start' }); }, 0);
-  }
   staat.projecten = projecten;
   const zichtbaar = soorten.filter((w) => !w.verborgen);
   const klanten = staat.klanten.filter((k) => !k.verborgen);
   $('d-welkom').hidden = zichtbaar.length > 0;
   $('d-geen-klant').hidden = zichtbaar.length === 0 || klanten.length > 0;
   $('d-invullen').hidden = zichtbaar.length === 0 || klanten.length === 0;
-  if (!zichtbaar.length) $('d-soorten-beheer').open = true;
-  $('ws-tarief-veld').hidden = zonderBtw(staat.inst.btw_regeling);
 
   toonTegels();
   $('d-vrij-tarief-veld').hidden = zonderBtw(staat.inst.btw_regeling);
@@ -1267,7 +1262,7 @@ async function bewerkProject(p) {
     // Nog geen soorten werk met een prijs: dan valt er niets anders te prijzen. Zeg waar je ze maakt.
     lijst.appendChild(el('p', 'uitleg nadruk', 'Je hebt nog geen soorten werk met een prijs. Maak ze eerst; daarna kun je hier per soort een andere prijs voor dit project invullen.'));
     const naar = el('a', 'knop zacht', '+ Soort werk erbij');
-    naar.href = '#dagboek';
+    naar.href = '#prijslijst';
     naar.addEventListener('click', () => { staat.soortNieuw = true; });
     lijst.appendChild(naar);
   }
@@ -1859,11 +1854,31 @@ async function factuurUitDagboek(klantId, projectId, week, onkosten) {
   if (huidige() === 'nieuw') await toon(); else location.hash = '#nieuw';
 }
 
-// ----- soorten werk
+// ----- prijslijst (12-12): soorten werk en producten op één eigen pagina
+async function toonPrijslijst() {
+  staat.status = await api('GET', 'api/status');
+  staat.inst = await api('GET', 'api/instellingen');
+  const [soorten, projecten] = await Promise.all([api('GET', 'api/werksoorten'), api('GET', 'api/projecten'), laadKlanten()]);
+  staat.soorten = soorten;
+  staat.projecten = projecten;
+  $('ws-tarief-veld').hidden = zonderBtw(staat.inst.btw_regeling);
+  $('ws-prijs').previousElementSibling.textContent = staat.inst.btw_regeling === 'btw_incl' ? 'Prijs, met btw'
+    : (zonderBtw(staat.inst.btw_regeling) ? 'Prijs' : 'Prijs, zonder btw');
+  toonSoortenLijst();
+  if (staat.soortNieuw || !soorten.length) { staat.soortNieuw = false; bewerkSoort(null); }
+}
+
 function toonSoortenLijst() {
   const ul = $('ws-lijst');
   leeg(ul);
-  for (const w of staat.soorten || []) {
+  const soort = (w) => (w.verborgen ? 2 : w.soort === 'product' ? 1 : 0);
+  const lijst = (staat.soorten || []).slice().sort((a, b) => soort(a) - soort(b));
+  let vorige = null;
+  for (const w of lijst) {
+    if (soort(w) !== vorige) {
+      vorige = soort(w);
+      ul.appendChild(el('li', 'ws-kop', ['Werk', 'Producten', 'Verborgen'][vorige]));
+    }
     const li = el('li', 'kaart klant');
     const k = el('button', 'klantknop');
     k.type = 'button';
@@ -1884,7 +1899,7 @@ function toonSoortenLijst() {
 
 function bewerkSoort(w) {
   staat.soortBewerk = w ? w.id : 'nieuw';
-  $('ws-titel').textContent = w ? 'Soort werk wijzigen' : 'Soort werk erbij';
+  $('ws-titel').textContent = w ? 'Wijzigen in je prijslijst' : 'Erbij in je prijslijst';
   $('ws-naam').value = w ? w.naam : '';
   $('ws-prijs').value = w ? w.prijs_kaal : '';
   $('ws-eenheid').value = w ? (w.eenheid || 'stuk') : 'stuk';
@@ -1920,7 +1935,7 @@ async function bewaarSoort() {
       ? await api('POST', 'api/werksoorten', data)
       : await api('PUT', 'api/werksoorten/' + staat.soortBewerk, data);
     meld('Bewaard.');
-    await toonDagboek();
+    await toon();
   } catch (e) { meld(e.message, 'fout'); }
 }
 
@@ -1928,7 +1943,7 @@ async function verwijderSoort() {
   try {
     await api('DELETE', 'api/werksoorten/' + staat.soortBewerk);
     meld('Verwijderd.');
-    await toonDagboek();
+    await toon();
   } catch (e) { meld(e.message, 'fout'); }
 }
 

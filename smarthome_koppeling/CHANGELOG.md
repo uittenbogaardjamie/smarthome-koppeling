@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.63
+
+- **Prijslijst** als eigen pagina (onder Meer): je vaste prijzen voor werk en producten op één plek, toevoegen, wijzigen en verbergen. Het dagboek heeft een knop erheen.
+
 ## 0.4.62
 
 - Dagboek: de tegels (soorten werk en producten) zijn weer aan te tikken.
