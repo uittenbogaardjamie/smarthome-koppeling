@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.64
+
+- **Korting in het dagboek** samen met wat je aantikte: tik eerst je producten of werk aan, dan Korting, en vul een percentage of bedrag in. Je product blijft staan; de korting komt als eigen regel erbij. Het totaal zegt nu ook "met btw" als je prijzen inclusief btw zijn.
+
 ## 0.4.63
 
 - **Prijslijst** als eigen pagina (onder Meer): je vaste prijzen voor werk en producten op één plek, toevoegen, wijzigen en verbergen. Het dagboek heeft een knop erheen.

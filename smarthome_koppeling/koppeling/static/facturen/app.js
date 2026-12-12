@@ -1439,11 +1439,22 @@ function toonTegels() {
   });
   s.appendChild(meer);
   // Korting (0.4.46): iets anders met 'Korting: ' ervoor; het kastje maakt er altijd een min-bedrag van
-  const kort = el('button', 'd-soort d-soort-vrij');
+  const heeftTellers = Object.values(staat.tellers).some((n) => n > 0);
+  if (!heeftTellers) staat.dagKorting = false;
+  const kort = el('button', 'd-soort d-soort-vrij' + (staat.dagKorting ? ' gekozen' : ''));
   kort.type = 'button';
   kort.appendChild(el('strong', null, 'Korting'));
-  kort.appendChild(el('span', null, 'bedrag eraf'));
+  kort.appendChild(el('span', null, heeftTellers ? 'op wat je aantikte' : 'bedrag eraf'));
   kort.addEventListener('click', () => {
+    // 12-12: is er al iets aangetikt, dan korting daarop (samen opschrijven); anders een losse kortingsregel
+    if (Object.values(staat.tellers || {}).some((n) => n > 0)) {
+      staat.dagKorting = !staat.dagKorting;
+      toonTegels();
+      dagBedrag();
+      if (staat.dagKorting) $('d-korting-invoer').focus();
+      return;
+    }
+    staat.dagKorting = false;
     staat.vrij = true;
     staat.onkosten = false;
     staat.tellers = {};
@@ -1474,6 +1485,8 @@ function toonTegels() {
   });
   s.appendChild(onk);
   $('d-vrij').hidden = !staat.vrij;
+  if (staat.vrij) staat.dagKorting = false;
+  $('d-korting-vak').hidden = !staat.dagKorting;
   const pv = $('d-project').value;
   $('d-vrij-bewaar-veld').hidden = !pv || pv === GEEN_PROJECT || !!staat.onkosten;  // bij Nieuw project en Particulier kan het ook
   $('d-bon-veld').hidden = !(staat.vrij && staat.onkosten);
@@ -1530,15 +1543,49 @@ function dagBedrag() {
       ? aantalTekst(n) + (EENHEID_KORT[$('d-vrij-eenheid').value] ? ' ' + EENHEID_KORT[$('d-vrij-eenheid').value] : '') + ' × ' + euroTekst(prijs) + ' = ' + euroTekst(Math.round(n * prijs)) + btwZin() : '';
     return;
   }
+  const { totaal, delen } = dagTotaal();
+  const k = dagKorting(totaal);
+  if (k && k.centen) delen.push('korting ' + euroTekst(k.centen));
+  const btw = staat.inst && staat.inst.btw_regeling === 'btw_incl' ? ' met btw' : ' zonder btw';
+  uit.textContent = delen.length ? 'Totaal: ' + euroTekst(totaal - (k && k.centen || 0)) + btw + ' (' + delen.join(', ') + ')'
+    + (k && k.fout ? '. ' + k.fout : '') : '';
+}
+
+function dagTotaal() {
   let totaal = 0;
   const delen = [];
   for (const w of zichtbareSoorten()) {
-    const n = tellers[w.id];
+    const n = (staat.tellers || {})[w.id];
     if (!n) continue;
     totaal += Math.round(n * prijsCenten(projectPrijs(w).kaal));
     delen.push(metEenheid(n, w.naam, w.eenheid));
   }
-  uit.textContent = delen.length ? 'Totaal: ' + euroTekst(totaal) + ' zonder btw (' + delen.join(', ') + ')' : '';
+  return { totaal, delen };
+}
+
+// Korting op wat je aantikte (12-12): null = geen korting, anders {centen, oms} of {fout}
+function dagKorting(totaal) {
+  if (!staat.dagKorting || staat.vrij) return null;
+  const t = $('d-korting-invoer').value.trim().replace(/%\s*$/, '');
+  if (!t) return null;
+  if (staat.dagKortingEuro) {
+    const centen = Math.abs(prijsCenten(t));
+    if (!(centen > 0)) return { fout: 'Dat bedrag kan niet.' };
+    if (centen > totaal) return { fout: 'De korting is meer dan het totaal.' };
+    return { centen, oms: 'Korting' };
+  }
+  const pct = Number(t.replace(',', '.'));
+  if (!(pct > 0 && pct <= 100)) return { fout: 'Die korting kan niet: 1% tot 100%.' };
+  return { centen: Math.round(totaal * pct / 100), oms: 'Korting ' + String(pct).replace('.', ',') + '%' };
+}
+
+function zetKortingSoort(euro) {
+  staat.dagKortingEuro = euro;
+  $('d-korting-pct').className = 'knop' + (euro ? ' zacht' : '');
+  $('d-korting-euro').className = 'knop' + (euro ? '' : ' zacht');
+  $('d-korting-pct').setAttribute('aria-pressed', euro ? 'false' : 'true');
+  $('d-korting-euro').setAttribute('aria-pressed', euro ? 'true' : 'false');
+  dagBedrag();
 }
 
 function euroTekst(centen) {
@@ -1560,6 +1607,8 @@ async function dagBewaren() {
   const vrij = !!staat.vrij;
   const items = Object.entries(staat.tellers || {}).map(([id, n]) => ({ werksoort_id: Number(id), aantal: aantalTekst(n) }));
   if (!vrij && !items.length) { meld('Tik aan wat je gedaan hebt.', 'fout'); return; }
+  const korting = vrij ? null : dagKorting(dagTotaal().totaal);
+  if (korting && korting.fout) { meld(korting.fout, 'fout'); $('d-korting-invoer').focus(); return; }
   if (vrij && !$('d-vrij-naam').value.trim()) { meld('Vul in wat je gedaan hebt.', 'fout'); $('d-vrij-naam').focus(); return; }
   if (vrij && !$('d-vrij-prijs').value.trim()) { meld('Vul de prijs in.', 'fout'); $('d-vrij-prijs').focus(); return; }
   if (!klant) { meld('Kies voor wie.', 'fout'); return; }
@@ -1610,11 +1659,24 @@ async function dagBewaren() {
         ...(onkosten ? { onkosten: true, bon, met_btw: true } : {}) }
         : { aantal: '1', items, apart: $('d-apart').checked }),
     });
+    let kortingFout = '';
+    if (korting && korting.centen) {
+      try {
+        await api('POST', 'api/dagboek', { datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: null, notitie, tot,
+          project_id: project !== GEEN_PROJECT ? Number(project) : null, aantal: '1', omschrijving: korting.oms,
+          prijs: euroTekst(korting.centen).slice(2), eenheid: 'stuk', tarief: null });
+      } catch (e) {
+        kortingFout = e.message;
+      }
+    }
     onthoud(LAATSTE_KLANT, klant);
     if (!vrij) onthoud(APART, $('d-apart').checked ? '1' : '');
-    meld('Opgeschreven: ' + r.dag_tekst + ', ' + (vrij ? regelTekst(r) : (r.totaal_tekst || r.bedrag_tekst)) +
-      (r.project_tekst ? ' op ' + r.project_tekst : '') + '.');
+    if (kortingFout) meld('Opgeschreven, maar de korting niet: ' + kortingFout + ' Zet hem er los bij met Korting.', 'fout');
+    else meld('Opgeschreven: ' + r.dag_tekst + ', ' + (vrij ? regelTekst(r) : (r.totaal_tekst || r.bedrag_tekst)) +
+      (korting && korting.centen ? ', met ' + euroTekst(korting.centen) + ' korting' : '') + (r.project_tekst ? ' op ' + r.project_tekst : '') + '.');
     staat.tellers = {};
+    staat.dagKorting = false;
+    $('d-korting-invoer').value = '';
     staat.vrij = false;
     staat.onkosten = false;
     $('d-bon').value = '';
@@ -2889,6 +2951,10 @@ function koppel() {
     herbereken();
   });
   $('n-korting').addEventListener('click', kortingVak);
+  $('d-korting-invoer').addEventListener('input', dagBedrag);
+  $('d-korting-pct').addEventListener('click', () => zetKortingSoort(false));
+  $('d-korting-euro').addEventListener('click', () => zetKortingSoort(true));
+  $('d-korting-weg').addEventListener('click', () => { staat.dagKorting = false; $('d-korting-invoer').value = ''; toonTegels(); dagBedrag(); });
   $('n-korting-ok').addEventListener('click', () => kortingErbij(false));
   $('n-korting-pct').addEventListener('click', () => kortingErbij(true));
   $('n-meerwerk-samen').addEventListener('change', meerwerkSamenWissel);

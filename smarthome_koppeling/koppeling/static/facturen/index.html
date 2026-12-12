@@ -78,6 +78,12 @@
       <h2>Wat heb je gedaan?</h2>
       <p class="uitleg" id="d-soorten-uitleg">Tik op wat je gedaan hebt. Nog een keer tikken is er één bij.</p>
       <div class="d-soorten" id="d-soorten"></div>
+      <!-- 12-12: korting op wat je hierboven aantikte (product en korting samen) -->
+      <div class="d-rij" id="d-korting-vak" hidden>
+        <label class="veld"><span>Hoeveel korting?</span><input id="d-korting-invoer" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="10"></label>
+        <div class="veld"><span>In</span><div class="knoppen d-korting-soort"><button type="button" class="knop" id="d-korting-pct" aria-pressed="true">% eraf</button><button type="button" class="knop zacht" id="d-korting-euro" aria-pressed="false">Euro eraf</button></div></div>
+        <button type="button" class="knop zacht klein-knop" id="d-korting-weg">Geen korting</button>
+      </div>
       <div class="d-rij" id="d-vrij" hidden>
         <label class="veld breed"><span>Wat heb je gedaan? (komt op de factuur)</span><input id="d-vrij-naam" maxlength="100" autocomplete="off" placeholder="Bijvoorbeeld: Extra stopcontact verplaatsen"></label>
         <label class="veld"><span>Prijs, zonder btw</span><input id="d-vrij-prijs" inputmode="decimal" maxlength="30" autocomplete="off" placeholder="0,00"></label>
