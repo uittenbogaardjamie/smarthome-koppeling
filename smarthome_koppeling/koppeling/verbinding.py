@@ -19,10 +19,11 @@ from pathlib import Path
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
-from . import PROTOCOL, VERSIE, grens, hafouten, kaart, minimum, scherm, thuis, voorstel
+from . import PROTOCOL, VERSIE, administratie_paneel, grens, hafouten, kaart, minimum, scherm, thuis, voorstel
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
+from .facturen_adm import ADM_RE
 from .rechten import Rechten, ha_gebruikers_lijst
 
 log = logging.getLogger("koppeling")
@@ -75,6 +76,7 @@ class Koppeling:
         self._facturen = None  # de module (facturen.api.Facturen), lui geladen; gedeeld door chat.py en het portaal
         self._facturen_niet_voor = 0.0  # na een mislukte lading: niet eerder opnieuw proberen
         self._facturen_slot = threading.Lock()
+        self._facturen_adm = None  # facturen_adm.Administraties (0.4.58: meer administraties per huis)
         self.ha_fouten = hafouten.HaFouten()  # 0.4.34: fouten uit HA, gefilterd in het huis, hooguit 1x per 10 min
 
     # ---------------- rechten (ontwerp §14)
@@ -118,23 +120,37 @@ class Koppeling:
         except Exception:  # noqa: BLE001 - nooit de koppeling breken; niet te lezen = dicht
             return False
 
-    def facturen_module(self):
-        """In een werkthread: de module, of None als hij (nu) niet te laden is (dan pas na 60 s opnieuw proberen).
-        Elke fout hier betekent alleen: Facturen weg; de rest van de koppeling werkt door."""
-        if self._facturen is not None:
+    def facturen_adm(self):
+        """De administraties van dit huis (facturen_adm.py): de hoofdadministratie (map facturen, wachtwoord uit de
+        optie) en eventuele extra administraties."""
+        if self._facturen_adm is None:
+            from . import facturen_adm
+            self._facturen_adm = facturen_adm.Administraties(
+                Path(self.inst.data), lambda: getattr(self.inst, "facturen_mail_wachtwoord", "") or "", __package__,
+                lambda: getattr(self.inst, "facturen_extra_wachtwoorden", None) or {})
+        return self._facturen_adm
+
+    def facturen_module(self, adm: str = ""):
+        """In een werkthread: de module van deze administratie ("" = de hoofdadministratie), of None als hij (nu) niet
+        te laden is (dan pas na 60 s opnieuw proberen) of niet bestaat. Elke fout hier betekent alleen: Facturen weg;
+        de rest van de koppeling werkt door."""
+        if not adm and self._facturen is not None:
             return self._facturen
         with self._facturen_slot:
-            if self._facturen is None and time.monotonic() >= self._facturen_niet_voor:
-                try:
-                    mod = importlib.import_module(".facturen.api", __package__)
-                    self._facturen = mod.Facturen(
-                        Path(self.inst.data) / "facturen",
-                        wachtwoord=lambda: getattr(self.inst, "facturen_mail_wachtwoord", "") or "")
-                    log.info("facturen: module geladen")
-                except Exception as e:  # noqa: BLE001 - ook ImportError/SyntaxError
-                    self._facturen_niet_voor = time.monotonic() + FACTUREN_OPNIEUW_SEC
-                    log.warning("facturen: niet beschikbaar (%s)", type(e).__name__)
-        return self._facturen
+            if not adm and self._facturen is not None:
+                return self._facturen
+            if time.monotonic() < self._facturen_niet_voor:
+                return None
+            try:
+                mod = self.facturen_adm().module(adm)
+            except Exception as e:  # noqa: BLE001 - ook ImportError/SyntaxError
+                self._facturen_niet_voor = time.monotonic() + FACTUREN_OPNIEUW_SEC
+                log.warning("facturen: niet beschikbaar (%s)", type(e).__name__)
+                return None
+            if not adm:
+                self._facturen = mod
+                log.info("facturen: module geladen")
+            return mod
 
     def _facturen_verzoek(self, soort: str, data: dict):
         """Facturen via het portaal (0.4.25, de website): het portaal laat alleen het hoofdaccount van dit huis door
@@ -142,15 +158,38 @@ class Koppeling:
         alleen terug naar het portaal en wordt hier niet bewaard (geen schrijfsoort) en niet gelogd."""
         if not self.facturen_open():
             raise grens.Geweigerd("Facturen staat voor dit huis niet open.")
+        # 0.4.58: meer administraties. Het portaal stuurt `administratie` en `door` ({email, hoofd}) alleen mee als
+        # het om een extra administratie of om api/administraties gaat; zonder blijft alles zoals het was.
+        data = dict(data)
+        adm, door = data.pop("administratie", ""), data.pop("door", None)
+        if not isinstance(adm, str) or (adm and not ADM_RE.match(adm)):
+            raise grens.Ongeldig("ongeldige administratie")
+        if door is not None and (not isinstance(door, dict) or not set(door) <= {"email", "hoofd"}
+                                 or not isinstance(door.get("email", ""), str) or type(door.get("hoofd", False)) is not bool):
+            raise grens.Ongeldig("ongeldig verzoek")
+        email = (door or {}).get("email") or None
+        hoofd = door.get("hoofd", False) if door is not None else True  # zonder `door`: het hoofdaccount, zoals altijd
+        pad = data.get("pad")
+        if soort == "facturen" and isinstance(pad, str) and (pad == "api/administraties"
+                                                            or pad.startswith("api/administraties/")):
+            body = data.get("body")
+            if (not set(data) <= {"methode", "pad", "query", "body"} or len(pad) > 200
+                    or (body is not None and not isinstance(body, dict))):
+                raise grens.Ongeldig("ongeldig facturenverzoek")
+            status, inhoud = self.facturen_adm().beheer_verzoek(data.get("methode"), pad, body, email=email,
+                                                                hoofd=hoofd, mag_hoofd=hoofd)
+            return {"status": status, "inhoud": inhoud}
+        if soort != "facturen_bestand" and not self.facturen_adm().mag(adm, email=email, hoofd=hoofd):
+            raise grens.Geweigerd("Bij deze administratie mag je niet.")
         if soort == "facturen_bestand":
             naam = data.get("naam")
             if set(data) != {"naam"} or naam not in FACTUREN_BESTANDEN:
                 raise grens.Ongeldig("onbekend bestand")
             b = (Path(__file__).parent / "static" / "facturen" / naam).read_bytes()
             return {"soort": FACTUREN_BESTANDEN[naam], "inhoud": base64.b64encode(b).decode("ascii")}
-        mod = self.facturen_module()
+        mod = self.facturen_module(adm)
         if mod is None:
-            raise grens.Geweigerd("Facturen is nu niet beschikbaar.")
+            raise grens.Geweigerd("Deze administratie bestaat niet." if adm else "Facturen is nu niet beschikbaar.")
         if soort == "facturen_pdf":
             fid, concept = data.get("id"), data.get("concept")  # concept (0.4.44): voorbeeld van "Klopt dit?"
             oid = data.get("offerte")  # 0.4.56: offerte (Administratie)
@@ -191,6 +230,11 @@ class Koppeling:
                 return
             self.opslag.bewaar_facturen_open(waarde)
             log.info("facturen: %s (stand van het portaal)", "open" if waarde else "dicht")
+            if self.ws_nu is not None:  # 0.4.58: het item in de zijbalk volgt de stand (bij welkom gebeurt dat daar)
+                try:
+                    asyncio.get_running_loop().create_task(self._administratie_paneel())
+                except RuntimeError:
+                    pass
         except Exception as e:  # noqa: BLE001 - nooit de koppeling breken
             log.warning("facturen: stand niet bewaard (%s)", type(e).__name__)
 
@@ -408,6 +452,7 @@ class Koppeling:
                 self.neem_scherm(antw["scherm"])
             if "facturen" in antw:  # ontbreekt het (oud portaal): de bewaarde stand blijft
                 self.neem_facturen(antw["facturen"])
+            asyncio.create_task(self._administratie_paneel())
             self.welkom_op = time.monotonic()
             self.ws_nu = ws
             dagen = antw.get("kaart_sleutel_dagen")
@@ -420,6 +465,15 @@ class Koppeling:
                 if sleutel is not None:
                     sleutel.cancel()
             return "dicht"
+
+    async def _administratie_paneel(self) -> None:
+        """Item "Jouw slimme administratie" in de zijbalk van HA, volgens de stand van Facturen (0.4.58)."""
+        try:
+            open_ = self.opslag.facturen_open()
+            uit = await asyncio.to_thread(administratie_paneel.zorg, self.ha, self.inst, open_)
+            log.info("administratie in de zijbalk: %s", uit)
+        except Exception as e:  # noqa: BLE001 - nooit de koppeling breken
+            log.warning("administratie in de zijbalk: niet gelukt (%s)", type(e).__name__)
 
     async def _sleutel_lus(self, dagen: int) -> None:
         """Kaartsleutel vernieuwen: meteen en daarna elke 12 uur, zolang deze verbinding openstaat."""

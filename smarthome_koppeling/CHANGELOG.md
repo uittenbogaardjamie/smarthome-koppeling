@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 0.4.58
+
+- **Jouw slimme administratie** staat als eigen item in de zijbalk van Home Assistant (alleen voor beheerders, alleen als Administratie voor dit huis open staat). Het opent meteen je administratie. Gaat Administratie dicht, dan verdwijnt het item vanzelf.
+- **Facturen, meer administraties in één huis:** werken er in huis meer mensen voor zichzelf, dan maakt het hoofdaccount bij **Instellingen → Administraties** voor iedereen een eigen administratie: eigen nummers, klanten, mail en facturen. Bovenaan kies je welke je ziet. De bestaande administratie blijft de eerste; heb je er maar één, dan verandert er niets.
+- Op de website kan een gezinslid met een eigen Mijn Slimme-account bij zijn eigen administratie (het hoofdaccount vult zijn e-mailadres in).
+- Het mailwachtwoord van een extra administratie staat, net als dat van de eerste, alleen in de add-on: **Configuratie → facturen_extra_wachtwoorden** (de naam van de administratie en het wachtwoord). Daarna de add-on opnieuw starten.
+
 ## 0.4.57
 
 - **Privé / loon** in Administratie: geld dat je jezelf betaalt deel je bij Bank in als Privé / loon. Het telt niet als kosten. In het Overzicht zie je het apart, met de tegel **Blijft in de zaak** (winst min privé).

@@ -54,6 +54,7 @@ WS_ALLE = frozenset({
 })
 # Dashboardbronnen: alleen onze eigen kaart aanmelden of bijwerken, nooit een andere bron (dat zou JavaScript zijn).
 BRON_EIGEN = "/local/glas-tegel/glas-tegel.js"
+BRON_ADMINISTRATIE = "/local/smarthome-koppeling/administratie.js"  # 0.4.58: uit de add-on zelf (administratie_paneel.py)
 # call_service kan alleen deze domeinen raken (de precieze diensten controleert grens.py).
 DIENST_DOMEINEN = frozenset({"light", "switch", "climate", "logbook"})  # input_boolean weg: rechten staan in /data (§14)
 # Eén uitzondering (0.4.16, ontwerp §16): tegel_dienst, alleen aangeroepen door thuis.tegel NÁ de controle "staat deze
@@ -202,7 +203,8 @@ class Ha:
             if t == "call_service" and o.get("domain") not in DIENST_DOMEINEN:
                 raise HaFout(f"dienst niet toegestaan in de add-on: {o.get('domain')}.{o.get('service')}")
             if t in ("lovelace/resources/create", "lovelace/resources/update") and (
-                    str(o.get("url", "")).split("?")[0] != BRON_EIGEN or o.get("res_type") != "module"):
+                    str(o.get("url", "")).split("?")[0] not in (BRON_EIGEN, BRON_ADMINISTRATIE)
+                    or o.get("res_type") != "module"):
                 raise HaFout("alleen de eigen dashboardkaart mag als bron aangemeld worden")
         return self._stuur(opdrachten, streng)
 
