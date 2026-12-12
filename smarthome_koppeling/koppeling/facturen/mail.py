@@ -49,6 +49,8 @@ def wachtwoord() -> str:
 
 def nog_niet_ingesteld(inst: dict) -> str:
     """Lege tekst als mail klaar is, anders de reden (een zin zonder punt)."""
+    if inst.get("mail_via") == "outlook":  # Administratie 12-12: gekoppelde Outlook, geen server of wachtwoord nodig
+        return "" if inst.get("mail_afzender") and inst.get("mail_eigen_adres") else "Outlook is niet goed gekoppeld"
     if not (inst.get("mail_server") and inst.get("mail_afzender") and inst.get("mail_eigen_adres")):
         return "de mail is nog niet ingesteld (zie Instellingen)"
     if inst.get("mail_gebruiker") and not wachtwoord():
@@ -97,13 +99,14 @@ class SmtpVerzender:
             raise MailFout("de mailserver gaf een fout") from None
 
 
-def maak_factuurmail(inst: dict, f: dict, pdf: bytes, ook_naar_klant: bool):
+def maak_factuurmail(inst: dict, f: dict, pdf: bytes, ook_naar_klant: bool, link: str = ""):
     g = f["gegevens"]
     afz = g["afzender"]
     klant = g["klant"]
     totaal = geld.totalen(g["regels"], g["regeling"] in ("kor", "verlegd"))["totaal"]
     credit = bool(g.get("credit_bij"))
-    soort = "Creditfactuur" if credit else "Factuur"
+    offerte = bool(g.get("offerte"))  # Administratie 0.4.57
+    soort = "Offerte" if offerte else ("Creditfactuur" if credit else "Factuur")
     bedrijf = afz.get("bedrijfsnaam", "")
 
     bericht = EmailMessage()
@@ -116,7 +119,13 @@ def maak_factuurmail(inst: dict, f: dict, pdf: bytes, ook_naar_klant: bool):
         bericht["Bcc"] = eigen
         bericht["Reply-To"] = afz.get("email") or inst["mail_afzender"]
         ontvangers = [klant["email"], eigen]
-        if credit:
+        if offerte:
+            midden = (f"In de bijlage vindt u onze offerte {f['nummer']} voor een bedrag van {geld.euro(totaal)}. "
+                      f"De offerte is geldig tot {datum_tekst(f['vervaldatum'])}.\n\n"
+                      + (f"Gaat u akkoord? Dat kan met één klik op deze link:\n{link}\n\n"
+                         "Via dezelfde link kunt u de offerte ook afwijzen." if link else
+                         "Gaat u akkoord? Dan hoor ik het graag; een antwoord op deze mail is genoeg."))
+        elif credit:
             midden = (f"In de bijlage vindt u creditfactuur {f['nummer']} bij factuur "
                       f"{g['credit_bij']}, voor een bedrag van {geld.euro(totaal)}.")
         else:
@@ -136,6 +145,51 @@ def maak_factuurmail(inst: dict, f: dict, pdf: bytes, ook_naar_klant: bool):
     bericht.add_attachment(pdf, maintype="application", subtype="pdf",
                            filename=pdf_bestandsnaam(f["nummer"]))
     return bericht, ontvangers
+
+
+def maak_herinneringmail(inst: dict, f: dict, pdf: bytes, keer: int = 1):
+    """Administratie: vriendelijke betalingsherinnering naar de klant, Bcc naar het eigen adres."""
+    g = f["gegevens"]
+    afz = g["afzender"]
+    klant = g["klant"]
+    totaal = geld.totalen(g["regels"], g["regeling"] in ("kor", "verlegd"))["totaal"]
+    bedrijf = afz.get("bedrijfsnaam", "")
+    bericht = EmailMessage()
+    bericht["Subject"] = (f"{'Tweede herinnering' if keer == 2 else 'Herinnering'}: factuur {f['nummer']} "
+                          f"van {bedrijf}").strip()
+    bericht["From"] = formataddr((bedrijf, inst["mail_afzender"]))
+    bericht["Message-ID"] = make_msgid(domain=inst["mail_afzender"].rsplit("@", 1)[-1])
+    bericht["To"] = formataddr((klant.get("naam", ""), klant["email"]))
+    bericht["Bcc"] = inst["mail_eigen_adres"]
+    bericht["Reply-To"] = afz.get("email") or inst["mail_afzender"]
+    tekst = (f"Beste {klant.get('naam', '')},\n\n"
+             f"Volgens mijn administratie staat factuur {f['nummer']} van {datum_tekst(f['datum'])} "
+             f"nog open. Het bedrag is {geld.euro(totaal)}; de betaaldatum was {datum_tekst(f['vervaldatum'])}.\n\n"
+             f"Wilt u het bedrag overmaken op IBAN {afz.get('iban', '')} onder vermelding van {f['nummer']}? "
+             "De factuur zit als bijlage bij deze mail.\n\n"
+             "Heeft u al betaald? Dan kunt u deze mail vergeten, en excuses voor de herinnering.\n\n"
+             f"Met vriendelijke groet,\n\n{afz.get('tnv') or bedrijf}\n{bedrijf}\n")
+    bericht.set_content(tekst)
+    bericht.add_attachment(pdf, maintype="application", subtype="pdf", filename=pdf_bestandsnaam(f["nummer"]))
+    return bericht, [klant["email"], inst["mail_eigen_adres"]]
+
+
+def maak_antwoordmail(inst: dict, o: dict, status: str, naam: str):
+    """Administratie 0.4.57: de klant heeft via de link geantwoord; bericht naar het eigen adres."""
+    g = o["gegevens"]
+    klant = g["klant"].get("naam", "")
+    woord = "GEACCEPTEERD" if status == "geaccepteerd" else "afgewezen"
+    bericht = EmailMessage()
+    bericht["Subject"] = f"Offerte {o['nummer']} {woord} door {klant}".strip()
+    bericht["From"] = inst["mail_afzender"]
+    bericht["To"] = inst["mail_eigen_adres"]
+    totaal = geld.totalen(g["regels"], g["regeling"] in ("kor", "verlegd"))["totaal"]
+    tekst = (f"{klant} heeft offerte {o['nummer']} ({geld.euro(totaal)}) via de link {woord.lower()}"
+             + (f", ondertekend als: {naam}" if naam else "") + ".\n\n")
+    tekst += ("Je ziet hem bij Offertes. Met 'Maak factuur' zet je hem om zodra het werk klaar is.\n"
+              if status == "geaccepteerd" else "Je ziet hem bij Offertes.\n")
+    bericht.set_content(tekst)
+    return bericht, [inst["mail_eigen_adres"]]
 
 
 def maak_testmail(inst: dict):

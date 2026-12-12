@@ -67,6 +67,10 @@ het script alleen starten, niet uitzetten. Zet je het weer uit, dan werkt de kno
 
 ## Facturen
 
+Sinds 0.4.56 heet het scherm **Administratie**: naast facturen en het dagboek ook een overzicht met **Te doen**,
+offertes, een bankafschrift inlezen (CAMT.053 of CSV) en een herinnering sturen bij een te late factuur. Alles
+blijft op het kastje, net als de facturen.
+
 Facturen is een klein onderdeel om facturen te maken: klanten, een factuur met regels en btw (of de
 kleineondernemersregeling), een pdf, creditfacturen en mail naar je eigen adres en als je wilt naar de klant. Je vindt
 het als kopje in **Jouw slimme huis**. Een gemaakte factuur ligt vast; corrigeren gaat met een creditfactuur.

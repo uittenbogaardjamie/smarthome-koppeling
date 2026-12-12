@@ -87,6 +87,7 @@ h3 { font-size: 18px; margin: 4px 0 10px; }
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   -webkit-tap-highlight-color: transparent;
 }
+.onderdelen a[hidden] { display: none; }
 .onderdelen a:hover { color: var(--tekst); background: var(--glas-sterk); }
 .onderdelen a[aria-current="page"] { background: var(--aan); color: var(--aan-ink); border-color: transparent; }
 .onderdelen a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
@@ -209,8 +210,8 @@ table.regels td.oms { word-break: break-word; }
 
 /* lijsten */
 .lijst { list-style: none; margin: 0; padding: 0; }
-.factuur .f-boven { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.f-nummer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 20px; }
+.factuur .f-boven { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.f-nummer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 20px; min-width: 0; overflow-wrap: anywhere; }
 .f-totaal { font-family: var(--display); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .f-midden { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 4px; }
 .f-klant { font-weight: 650; }
@@ -236,6 +237,8 @@ table.regels td.oms { word-break: break-word; }
 }
 .label.goed { background: var(--goed-achter); color: var(--goed); }
 .label.waarschuwing { background: var(--let-op-achter); color: var(--let-op); }
+.label.fout { background: var(--fout-achter); color: var(--fout); }
+.factuur .knop.f-credit { min-height: 40px; padding: 4px 12px; font-size: 14px; font-weight: 600; background: none; border-color: transparent; color: var(--zacht); text-decoration: underline; }
 
 .klein { font-size: 14px; color: var(--zacht); }
 .uitleg { color: var(--zacht); margin: 0 0 14px; }
@@ -390,3 +393,158 @@ label.knop { display: inline-flex; align-items: center; justify-content: center;
 .kl-map summary::before { content: "▸ "; }
 .kl-map details[open] summary::before { content: "▾ "; }
 .kl-map details > ul { margin: 8px 0 0 14px; }
+
+/* Bank (0.4.55) */
+.b-soorten { margin: 18px 0 12px; }
+.b-soorten .knop[aria-pressed="true"] { background: var(--aan); color: var(--aan-ink); }
+.f-totaal.b-af { opacity: .75; }
+.b-oms { overflow-wrap: anywhere; }
+.b-kies { width: auto; max-width: 100%; }
+
+/* Overzicht (0.4.56) */
+.o-kop { align-items: flex-end; margin: 0 0 14px; }
+.o-kop .veld { margin: 0; }
+.o-tegels { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0 0 16px; }
+.o-tegel { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.o-tegel strong { font-family: var(--display); font-size: 24px; font-variant-numeric: tabular-nums; }
+.o-tegel.goed strong { color: var(--goed); }
+.o-tegel.min strong { color: var(--fout); }
+a.o-tegel.o-link { color: inherit; text-decoration: none; cursor: pointer; position: relative; }
+a.o-tegel.o-link::after { content: "\203A"; position: absolute; right: 16px; top: 12px; font-size: 22px; color: var(--zacht); }
+a.o-tegel.o-link:active { transform: scale(.98); }
+.f-filter { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.o-tabel-doos { overflow-x: auto; }
+.o-tabel { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 0 0 10px; }
+.o-tabel th, .o-tabel td { padding: 8px 4px; font-size: 15px; border-bottom: 1px solid var(--lijn); text-align: right; white-space: nowrap; }
+.o-tabel th:first-child { text-align: left; }
+.o-tabel .o-kop-rij th { font-size: 13px; color: var(--zacht); font-weight: 650; }
+.o-tabel .o-som th, .o-tabel .o-som td { font-weight: 700; border-bottom: 0; }
+.b-tarief { max-width: 130px; }
+
+/* Administratie: rustig zakelijk thema (11-12). Neutrale grafietbasis, één accentkleur (blauw), geen verloop of glas.
+   Alleen in Administratie op het web (app.js zet html.zakelijk); Facturen in HA houdt zijn eigen kleuren. */
+html.zakelijk {
+  --display: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --achtergrond: none;
+  --glas: #1f2329;
+  --glas-sterk: #272c33;
+  --lijn: rgba(255, 255, 255, .09);
+  --tekst: #e9ecef;
+  --zacht: #9aa3ad;
+  --cirkel: #2a3038;
+  --veld: #171a1f;
+  --aan: #5b8def;
+  --aan-ink: #ffffff;
+  --aan-ico: #5b8def;
+  --aan-cirkel: #5b8def;
+  --goed: #9ccfb3;
+  --goed-achter: rgba(120, 190, 150, .10);
+  --let-op: #e3c98f;
+  --let-op-achter: rgba(227, 201, 143, .08);
+  --fout: #e8a79a;
+  --fout-achter: rgba(232, 167, 154, .10);
+  --radius: 12px;
+}
+html.zakelijk body { background: #15181c; }
+html.zakelijk { scrollbar-color: rgba(255, 255, 255, .2) transparent; }
+html.zakelijk a { color: #8fb0f5; }
+html.zakelijk h1, html.zakelijk h2, html.zakelijk h3 { letter-spacing: 0; font-weight: 650; }
+html.zakelijk .kop h1 { font-size: 24px; }
+html.zakelijk .kaart, html.zakelijk .onderdelen a { backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; }
+html.zakelijk .onderdelen a { border-radius: 8px; min-height: 40px; font-size: 14px; }
+html.zakelijk .knop { border-radius: 10px; }
+html.zakelijk .kijker { background: rgba(14, 16, 19, .97); }
+html.zakelijk .vraag { background: #1f2329; }
+html.zakelijk .melding { background: #272c33; }
+html.zakelijk .melding.fout { background: #3a2a2a; }
+html.zakelijk .uitleg.nadruk, html.zakelijk p.waarschuwing { border-color: rgba(227, 201, 143, .25); color: var(--tekst); }
+html.zakelijk .knop.gevaar { border-color: rgba(232, 167, 154, .4); }
+html.zakelijk .vast-onder .knop, html.zakelijk .melding { box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
+html.zakelijk .o-tegels { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+html.zakelijk .o-tegel strong { font-size: 21px; white-space: nowrap; }
+/* Overzicht: grafiek per maand en balkjes per kostensoort (11-12). Omzet = accent blauw, kosten = gedempt oker
+   (samen getoetst op kleurenblindheid tegen deze achtergrond). */
+.o-legenda { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: -4px 0 8px; font-size: 14px; color: var(--zacht); }
+.o-legenda span { display: inline-flex; align-items: center; gap: 6px; }
+.o-kleur { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.o-kleur.omzet { background: #5b8def; }
+.o-kleur.kosten { background: #c98a3e; }
+.o-grafiek { position: relative; }
+.o-grafiek svg { display: block; width: 100%; height: auto; overflow: visible; }
+.o-staaf.omzet { fill: #5b8def; }
+.o-staaf.kosten { fill: #c98a3e; }
+.o-lijn { stroke: rgba(255, 255, 255, .06); stroke-width: 1; }
+.o-as { stroke: rgba(255, 255, 255, .22); stroke-width: 1; }
+.o-as-tekst { fill: var(--zacht); font-size: 11px; font-family: var(--body); font-variant-numeric: tabular-nums; }
+.o-vak { fill: transparent; cursor: pointer; }
+.o-vak.aan { fill: rgba(255, 255, 255, .04); }
+.o-tip { position: absolute; top: 0; min-width: 170px; pointer-events: none;
+  background: #2a3038; border: 1px solid var(--lijn); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 3px; }
+.o-tip-rij { display: flex; justify-content: space-between; gap: 12px; color: var(--zacht); }
+.o-tip-rij span { display: inline-flex; align-items: center; gap: 6px; }
+.o-tip-rij b { color: var(--tekst); font-weight: 600; font-variant-numeric: tabular-nums; }
+.o-maanden-open { margin-top: 10px; }
+.o-maanden-open summary { cursor: pointer; color: var(--zacht); font-size: 14px; font-weight: 600; padding: 6px 0; }
+.o-soorten .o-balk-cel { width: 45%; text-align: left; }
+.o-balk { display: block; height: 8px; border-radius: 4px; background: #5b8def; opacity: .85; }
+
+/* Klantblik 12-12: status-knoppen en zoeken bij Facturen, Te doen op het overzicht, balk onderin op de telefoon */
+.f-zoekbalk { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 14px; }
+.f-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.f-chips button { min-height: 42px; padding: 6px 14px; border-radius: 99px; border: 1px solid var(--lijn); background: var(--glas);
+  color: var(--zacht); font: inherit; font-size: 15px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.f-chips button[aria-pressed="true"] { background: var(--aan); color: var(--aan-ink); border-color: transparent; }
+.f-chips .f-tel { font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: rgba(255, 255, 255, .08); }
+.f-chips button.rood:not([aria-pressed="true"]) .f-tel { background: var(--fout-achter); color: var(--fout); }
+#f-zoek { flex: 1 1 220px; min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--lijn);
+  background: var(--veld); color: var(--tekst); font: inherit; font-size: 16px; }
+.o-tegel.let-op span.klein:last-child { color: var(--fout); }
+.o-tedoen { padding-bottom: 6px; }
+.o-tedoen h2 { margin-bottom: 6px; }
+.o-tedoen-lijst { list-style: none; margin: 0; padding: 0; }
+.o-tedoen-lijst li + li { border-top: 1px solid var(--lijn); }
+.o-taak { display: flex; flex-direction: column; gap: 2px; padding: 12px 28px 12px 0; position: relative; color: inherit; text-decoration: none; min-height: 44px; }
+.o-taak::after { content: "\203A"; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font-size: 22px; color: var(--zacht); }
+.o-taak strong { font-weight: 650; }
+.o-taak.fout strong { color: var(--fout); }
+.o-tedoen-klaar { padding: 10px 0 12px; color: var(--goed); font-weight: 600; }
+.blad .blad-links { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 14px; }
+.blad .blad-link { justify-content: flex-start; min-height: 52px; font-size: 17px; text-decoration: none; }
+.onderbalk { display: none; }
+@media (max-width: 720px) {
+  .onderdelen { display: none !important; }
+  .onderbalk:not([hidden]) {
+    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
+    background: var(--glas-sterk); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-top: 1px solid var(--lijn); padding: 6px 4px calc(env(safe-area-inset-bottom) + 6px);
+  }
+  .onderbalk a, .onderbalk button {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 52px;
+    background: none; border: 0; color: var(--zacht); font: inherit; font-size: 12px; font-weight: 650; text-decoration: none;
+    cursor: pointer; -webkit-tap-highlight-color: transparent; border-radius: 10px;
+  }
+  .onderbalk svg { box-sizing: border-box; width: 28px; height: 28px; padding: 2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .onderbalk [aria-current="page"] { color: var(--aan); }
+  .onderbalk .ob-plus svg { background: var(--aan); color: var(--aan-ink); border-radius: 99px; padding: 5px; stroke-width: 2.4; }
+  .onderbalk .ob-plus[aria-current="page"] { color: var(--aan); }
+  .f-chips { gap: 6px; }
+  .f-chips button { padding: 6px 10px; font-size: 14px; gap: 5px; }
+  .o-tedoen { margin-top: 0; }
+  body.met-balk main { padding-bottom: calc(env(safe-area-inset-bottom) + 84px); }
+  body.met-balk .vast-onder { bottom: calc(env(safe-area-inset-bottom) + 76px); }
+  body.met-balk .melding { bottom: calc(env(safe-area-inset-bottom) + 80px); }
+  .blad { margin: auto auto 0; width: 100%; max-width: 100%; border-radius: 18px 18px 0 0; padding-bottom: calc(env(safe-area-inset-bottom) + 16px); }
+}
+
+/* Te betalen (12-12) */
+.teller { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px; background: #d64545; color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
+.r-item .f-nummer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.r-betaal { margin: 10px 0; }
+.r-betaal summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.r-qr { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
+.r-qr img { width: 180px; height: 180px; background: #fff; border-radius: 8px; padding: 6px; }
+.r-qr p { flex: 1 1 200px; margin: 0; }
+.r-kopie { display: grid; grid-template-columns: 90px 1fr auto; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--lijn, rgba(127,127,127,.2)); }
+.r-kopie strong { word-break: break-all; font-variant-numeric: tabular-nums; }
+.r-aanpassen { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 10px; }
+.r-aanpassen .knoppen { grid-column: 1 / -1; }

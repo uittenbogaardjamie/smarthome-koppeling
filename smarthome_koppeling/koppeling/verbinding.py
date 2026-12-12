@@ -153,13 +153,18 @@ class Koppeling:
             raise grens.Geweigerd("Facturen is nu niet beschikbaar.")
         if soort == "facturen_pdf":
             fid, concept = data.get("id"), data.get("concept")  # concept (0.4.44): voorbeeld van "Klopt dit?"
-            if set(data) == {"concept"}:
+            oid = data.get("offerte")  # 0.4.56: offerte (Administratie)
+            if set(data) == {"offerte"}:
+                if type(oid) is not int or not 0 < oid < 10 ** 12:
+                    raise grens.Ongeldig("offerte moet een getal zijn")
+            elif set(data) == {"concept"}:
                 if not isinstance(concept, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", concept):
                     raise grens.Ongeldig("ongeldig concept")
             elif set(data) != {"id"} or type(fid) is not int or not 0 < fid < 10 ** 12:
                 raise grens.Ongeldig("id moet een getal zijn")
             try:
-                inhoud, naam = mod.concept_pdf(concept) if concept is not None else mod.pdf_voor(fid)
+                inhoud, naam = (mod.offerte_pdf(oid) if oid is not None else
+                                mod.concept_pdf(concept) if concept is not None else mod.pdf_voor(fid))
             except Exception as e:  # noqa: BLE001 - api.Fout heeft een nette zin en status
                 status, zin = getattr(e, "status", None), getattr(e, "zin", None)
                 if type(status) is int and isinstance(zin, str):

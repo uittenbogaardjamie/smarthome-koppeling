@@ -19,6 +19,8 @@ const VIA_PORTAAL = !location.pathname.includes('lokaal/facturen/');
     inFrame = window.parent !== window.self && window.parent.location.href.startsWith(basis);
   } catch (e) { inFrame = false; }
   if (inFrame) document.documentElement.classList.add('in-frame');
+  // Administratie op het web: rustig zakelijk thema. In Home Assistant en via het portaal: de kleuren van het huis.
+  if (location.pathname.includes('administratie/app')) document.documentElement.classList.add('zakelijk');
 })();
 
 const $ = (id) => document.getElementById(id);
@@ -167,28 +169,96 @@ function vraag({ titel, tekst, ja, vink }) {
 }
 
 // ---------- navigatie ----------
-const TITELS = { dagboek: 'Dagboek', nieuw: 'Nieuwe factuur', facturen: 'Facturen', klanten: 'Klanten', instellingen: 'Instellingen' };
+const TITELS = { dagboek: 'Dagboek', nieuw: 'Nieuwe factuur', nieuweofferte: 'Nieuwe offerte', offertes: 'Offertes', facturen: 'Facturen', bank: 'Bank', betalen: 'Te betalen', overzicht: 'Overzicht', klanten: 'Klanten', instellingen: 'Instellingen' };
 
-// Zonder adres: het dagboek als er soorten werk zijn (wie het dagboek gebruikt, begint daar), anders Nieuwe factuur.
+// Zonder adres: het Overzicht met "Te doen" (zoals elk boekhoudpakket begint met je startscherm).
+// In het huis (Home Assistant, portaal) begint wie het dagboek gebruikt daar, zoals altijd (pa).
+const OP_WEB = document.documentElement.classList.contains('zakelijk');
+
 function huidige() {
   const h = (location.hash || '').replace('#', '');
-  if (TITELS[h]) return h;
-  return staat.status && staat.status.dagboek ? 'dagboek' : 'nieuw';
+  if (TITELS[h] && (OP_WEB || h !== 'betalen')) return h;
+  return !OP_WEB && staat.status && staat.status.dagboek ? 'dagboek' : 'overzicht';
+}
+
+// Dagboek in gebruik: Dagboek in de balk onderin (op de plek van Bank), Bank onder Meer. Te betalen alleen op het web.
+function zetBalk() {
+  const dagboek = !!(staat.status && staat.status.dagboek);
+  const a = document.querySelector('.onderbalk a[data-plek="4"]');
+  if (a) {
+    const naar = dagboek ? 'dagboek' : 'bank';
+    a.href = '#' + naar;
+    a.dataset.naar = naar;
+    a.lastChild.textContent = dagboek ? 'Dagboek' : 'Bank';
+    a.querySelector('svg path').setAttribute('d', dagboek
+      ? 'M5 3h11a3 3 0 0 1 3 3v15H8a3 3 0 0 1-3-3zM5 18a3 3 0 0 1 3-3h11M9 7h6'
+      : 'M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18');
+  }
+  BLAD.meer.links = [OP_WEB && ['betalen', 'Te betalen'], ['offertes', 'Offertes'], dagboek ? ['bank', 'Bank'] : ['dagboek', 'Dagboek'],
+    ['klanten', 'Klanten'], ['instellingen', 'Instellingen']].filter(Boolean);
+  const tb = document.querySelector('.onderdelen a[data-naar="betalen"]');
+  if (tb) tb.hidden = !OP_WEB;
+  const acc = document.getElementById('r-account');
+  if (acc && OP_WEB) acc.setAttribute('href', '../');  // de accountpagina van Administratie (alleen op het web)
+}
+
+// A: telefoon-balk onderin. Nieuw en Meer openen een blad met de andere onderdelen.
+const BLAD = {
+  nieuw: { titel: 'Wat wil je maken?', links: [['nieuw', 'Nieuwe factuur'], ['nieuweofferte', 'Nieuwe offerte'], ['dagboek', 'Werk opschrijven (dagboek)']] },
+  meer: { titel: 'Meer', links: [['betalen', 'Te betalen'], ['offertes', 'Offertes'], ['dagboek', 'Dagboek'], ['klanten', 'Klanten'], ['instellingen', 'Instellingen']] },
+};
+
+function openBlad(groep) {
+  const b = BLAD[groep];
+  $('blad-titel').textContent = b.titel;
+  const doos = $('blad-links');
+  leeg(doos);
+  for (const [naar, tekst] of b.links) {
+    const a = el('a', 'knop zacht blad-link', tekst);
+    a.href = '#' + naar;
+    a.addEventListener('click', () => $('blad').close());
+    doos.appendChild(a);
+  }
+  if (groep === 'meer') {
+    const terug = $('terug');
+    if (terug && terug.getAttribute('href')) {
+      const a = el('a', 'knop zacht blad-link', terug.textContent.replace(/^\s*←\s*/, '') || 'Terug');
+      a.href = terug.getAttribute('href');
+      doos.appendChild(a);
+    }
+  }
+  $('blad').showModal();
 }
 
 async function toon() {
+  zetBalk();
   const naam = huidige();
-  for (const s of document.querySelectorAll('.weergave')) s.hidden = s.id !== 'v-' + naam;
-  for (const a of document.querySelectorAll('.onderdelen a')) {
-    if (a.dataset.naar === naam) a.setAttribute('aria-current', 'page');
+  const sectie = naam === 'nieuweofferte' ? 'nieuw' : naam;  // 0.4.57: offerte maken = hetzelfde scherm
+  for (const s of document.querySelectorAll('.weergave')) s.hidden = s.id !== 'v-' + sectie;
+  for (const a of document.querySelectorAll('.onderdelen a, .onderbalk a')) {
+    if (a.dataset.naar === (naam === 'nieuweofferte' ? 'offertes' : naam)) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
-  document.title = TITELS[naam] + ' – Facturen';
+  const inBalk = [...document.querySelectorAll('.onderbalk a')].some((a) => a.dataset.naar === naam);
+  const groep = naam === 'nieuw' || naam === 'nieuweofferte' ? 'nieuw' : !inBalk && naam !== 'overzicht' ? 'meer' : '';
+  for (const k of document.querySelectorAll('.onderbalk button')) {
+    if (k.dataset.groep === groep) k.setAttribute('aria-current', 'page'); else k.removeAttribute('aria-current');
+  }
+  document.title = TITELS[naam] + ' – Administratie';
   window.scrollTo(0, 0);
   try {
     if (naam === 'dagboek') await toonDagboek();
-    if (naam === 'nieuw') await toonNieuw();
+    if (naam === 'nieuw' || naam === 'nieuweofferte') {
+      const soort = naam === 'nieuweofferte' ? 'offerte' : 'factuur';
+      if (staat.soort !== soort) { staat.soort = soort; if (soort === 'offerte') staat.vanOfferte = null; leeg($('n-regels')); }
+      zetSoort();
+      await toonNieuw();
+    }
+    if (naam === 'offertes') await toonOffertes();
     if (naam === 'facturen') await toonFacturen();
+    if (naam === 'bank') await toonBank();
+    if (naam === 'betalen') await toonBetalen();
+    if (naam === 'overzicht') await toonOverzicht();
     if (naam === 'klanten') await toonKlanten();
     if (naam === 'instellingen') await toonInstellingen();
   } catch (e) {
@@ -506,6 +576,13 @@ function factuurVerzoek() {
     regels: regelsUitScherm().filter((r) => r.omschrijving.trim() || r.prijs.trim()),
     ook_naar_klant: $('n-klantmail').checked && !$('n-klantmail').disabled,
   };
+  if (staat.soort === 'offerte') {
+    v.offerte = true;
+    const g = Number($('n-geldig').value);
+    if (g >= 1 && g <= 365) v.geldig_dagen = Math.round(g);
+    return v;
+  }
+  if (staat.vanOfferte && String(staat.vanOfferte.klant_id) === k) v.offerte_id = staat.vanOfferte.id;
   // alleen de dagregels die nog op de factuur staan worden gefactureerd (0.4.49)
   if (staat.dagboek && String(staat.dagboek.klant_id) === k) {
     v.dagboek = [...$('n-regels').children].flatMap(rijDagboek);
@@ -657,7 +734,7 @@ async function naarControle() {
   const v = factuurVerzoek();
   if ($('n-klant').value === 'nieuw') { meld('Bewaar eerst de nieuwe klant.', 'fout'); return; }
   if (!v.klant_id) { meld('Kies eerst een klant.', 'fout'); return; }
-  if (!v.regels.length) { meld('Zet minstens één regel op de factuur.', 'fout'); return; }
+  if (!v.regels.length) { meld('Zet minstens één regel op de ' + (v.offerte ? 'offerte.' : 'factuur.'), 'fout'); return; }
   let c;
   try {
     c = await api('POST', 'api/facturen/controle', v);
@@ -672,8 +749,8 @@ async function naarControle() {
     if (r) links.appendChild(el('div', null, r));
   }
   const rechts = el('div');
-  rechts.appendChild(el('div', null, 'Factuurdatum: ' + datumTekst(c.datum)));
-  rechts.appendChild(el('div', null, 'Betalen voor: ' + datumTekst(c.vervaldatum)));
+  rechts.appendChild(el('div', null, (v.offerte ? 'Datum: ' : 'Factuurdatum: ') + datumTekst(c.datum)));
+  rechts.appendChild(el('div', null, (v.offerte ? 'Geldig tot: ' : 'Betalen voor: ') + datumTekst(c.vervaldatum)));
   rechts.appendChild(el('div', 'klein', 'Wordt waarschijnlijk nummer ' + c.verwacht_nummer));
   blok.appendChild(links);
   blok.appendChild(rechts);
@@ -705,8 +782,15 @@ async function maakFactuur() {
   try {
     const v = factuurVerzoek();
     v.aanvraag = staat.aanvraag;
+    if (v.offerte) {
+      const uo = await api('POST', 'api/offertes', v);
+      staat.aanvraag = null;
+      toonKlaarOfferte(uo.offerte, uo.mail);
+      return;
+    }
     const uit = await api('POST', 'api/facturen', v);
     staat.aanvraag = null;
+    staat.vanOfferte = null;
     staat.dagboek = null;
     toonDagboekBand();
     toonKlaar(uit.factuur, uit.mail);
@@ -715,8 +799,104 @@ async function maakFactuur() {
   } finally {
     staat.bezig = false;
     knop.disabled = false;
-    knop.textContent = 'Maak factuur';
+    knop.textContent = staat.soort === 'offerte' ? 'Maak offerte' : 'Maak factuur';
   }
+}
+
+// ---------- offertes (0.4.57) ----------
+function zetSoort() {
+  const off = staat.soort === 'offerte';
+  $('n-geldig-veld').hidden = !off;
+  $('c-maak').textContent = off ? 'Maak offerte' : 'Maak factuur';
+  $('k-nog-een').textContent = off ? 'Nog een offerte' : 'Nog een factuur';
+  $('c-uitleg').textContent = off
+    ? 'Na "Maak offerte" krijgt hij een nummer (OF-…) en gaat hij naar je mail. Veranderen kan daarna niet; maak dan een nieuwe.'
+    : 'Na "Maak factuur" ligt de factuur vast en krijgt hij zijn nummer. Je kunt hem daarna niet meer veranderen. Met "Preview PDF" zie je hem eerst, met CONCEPT erover; dan wordt er nog niets vastgelegd.';
+  const band = $('n-offerte-band');
+  band.hidden = !(off || staat.vanOfferte);
+  band.textContent = off ? 'Je maakt een offerte. Klant en regels vul je net zo in als bij een factuur.'
+    : (staat.vanOfferte ? 'Factuur van offerte ' + staat.vanOfferte.nummer + '. Pas aan wat anders ging dan gepland.' : '');
+  document.querySelector('#v-nieuw').classList.toggle('is-offerte', off);
+}
+
+function toonKlaarOfferte(o, mailUit) {
+  staat.laatsteOfferte = o;
+  staat.laatste = null;
+  $('k-titel').textContent = 'Offerte ' + o.nummer + ' is gemaakt.';
+  $('k-mail').textContent = mailUit.melding;
+  $('k-mail').className = mailUit.gelukt ? 'goed' : 'waarschuwing';
+  $('k-mail-opnieuw').hidden = true;
+  $('k-deel').hidden = true;
+  stapNieuw('klaar');
+}
+
+const OF_STATUS = { open: ['open', 'waarschuwing'], geaccepteerd: ['geaccepteerd', 'goed'], afgewezen: ['afgewezen', ''] };
+
+async function toonOffertes() {
+  const lijst = await api('GET', 'api/offertes');
+  const ul = $('of-lijst');
+  leeg(ul);
+  $('of-leeg').hidden = lijst.length > 0;
+  for (const o of lijst) ul.appendChild(offerteItem(o));
+}
+
+function offerteItem(o) {
+  const li = el('li', 'kaart factuur');
+  const boven = el('div', 'f-boven');
+  const nr = el('div', 'f-nummer');
+  nr.appendChild(el('strong', null, o.nummer));
+  const [w, k] = o.verlopen ? ['verlopen', ''] : OF_STATUS[o.status];
+  nr.appendChild(el('span', 'label ' + k, w));
+  if (o.factuur) nr.appendChild(el('span', 'label goed', 'factuur ' + o.factuur.nummer));
+  boven.appendChild(nr);
+  boven.appendChild(el('div', 'f-totaal', o.totalen.totaal_tekst));
+  li.appendChild(boven);
+  const midden = el('div', 'f-midden');
+  midden.appendChild(el('span', 'f-klant', o.klant.naam));
+  midden.appendChild(el('span', 'klein', datumTekst(o.datum) + ', geldig tot ' + datumTekst(o.geldig_tot)));
+  if (o.antwoord_op) midden.appendChild(el('span', 'klein', 'klant antwoordde via de link'));
+  if (!o.gemaild) midden.appendChild(el('span', 'label waarschuwing', 'niet gemaild'));
+  li.appendChild(midden);
+  const onder = el('div', 'knoppen');
+  const knop = (tekst, doe, soort) => {
+    const b = el('button', 'knop ' + (soort || 'zacht') + ' klein-knop', tekst);
+    b.type = 'button';
+    b.addEventListener('click', doe);
+    onder.appendChild(b);
+  };
+  knop('Pdf', () => bekijk({ titel: 'Offerte ' + o.nummer, beeld: `api/offertes/${o.id}/beeld`, pdf: `pdf/offerte/${o.id}`, naam: o.nummer + '.pdf' }));
+  if (!o.factuur && o.status !== 'afgewezen') knop('Maak factuur', () => factuurVanOfferte(o), ' ');
+  if (o.status === 'open') {
+    if (o.klant_heeft_email) knop('Naar klant mailen', () => offerteMailen(o));
+    knop('Geaccepteerd', () => offerteStatus(o, 'geaccepteerd'));
+    knop('Afgewezen', () => offerteStatus(o, 'afgewezen'));
+  } else if (!o.factuur) {
+    knop('Terug naar open', () => offerteStatus(o, 'open'));
+  }
+  li.appendChild(onder);
+  return li;
+}
+
+async function offerteStatus(o, status) {
+  try { await api('PUT', `api/offertes/${o.id}/status`, { status }); await toonOffertes(); } catch (e) { meld(e.message, 'fout'); }
+}
+
+async function offerteMailen(o) {
+  const a = await vraag({ titel: 'Offerte ' + o.nummer + ' naar ' + o.klant.email + ' mailen?',
+    tekst: 'De klant krijgt de pdf en een link om met één klik te accepteren of af te wijzen. Jij krijgt een kopie.', ja: 'Mailen' });
+  if (!a.ja) return;
+  try { const uit = await api('POST', `api/offertes/${o.id}/mail`, { ook_naar_klant: true }); meld(uit.mail.melding, uit.mail.gelukt ? '' : 'fout'); await toonOffertes(); }
+  catch (e) { meld(e.message, 'fout'); }
+}
+
+async function factuurVanOfferte(o) {
+  try {
+    const v = await api('GET', `api/offertes/${o.id}/voorstel`);
+    staat.vanOfferte = { id: o.id, nummer: o.nummer, klant_id: o.klant_id };
+    staat.soort = 'factuur';
+    staat.voorstel = { klant_id: v.klant_id, regels: v.regels, vanOfferte: true };
+    if (huidige() === 'nieuw') await toon(); else location.hash = '#nieuw';
+  } catch (e) { meld(e.message, 'fout'); }
 }
 
 function pdfAdres(f) { return `pdf/${f.id}`; }
@@ -825,12 +1005,37 @@ async function mailOpnieuw(f) {
   } catch (e) { meld(e.message, 'fout'); return null; }
 }
 
+async function stuurHerinnering(f) {
+  if (!f.klant_heeft_email) {
+    meld('Deze klant heeft geen e-mailadres op de factuur. Stuur de pdf zelf, of bel even.', 'fout');
+    return null;
+  }
+  if (!(staat.status && staat.status.mail_klaar)) {
+    meld('Mailen staat nog niet aan. Zet het aan bij Instellingen.', 'fout');
+    return null;
+  }
+  const a = await vraag({
+    titel: 'Herinnering voor ' + f.nummer + '?',
+    tekst: 'Een vriendelijke mail naar ' + f.klant.email + ' met de factuur erbij: het bedrag van ' + f.totalen.totaal_tekst
+      + ' staat nog open. Jij krijgt een kopie.',
+    ja: 'Stuur herinnering',
+  });
+  if (!a.ja) return null;
+  try {
+    const uit = await api('POST', `api/facturen/${f.id}/herinnering`, {});
+    meld(uit.mail.melding, uit.mail.gelukt ? '' : 'fout');
+    return uit;
+  } catch (e) { meld(e.message, 'fout'); return null; }
+}
+
 async function startNieuw(voorstel) {
   staat.aanvraag = null;
-  staat.dagboek = voorstel ? { klant_id: voorstel.klant_id, ids: voorstel.dagboek, van: voorstel.van, tot: voorstel.tot,
+  if (!(voorstel && voorstel.vanOfferte)) staat.vanOfferte = null;  // 0.4.57
+  if (voorstel && !voorstel.dagboek) voorstel = { ...voorstel, geenDagboek: true };
+  staat.dagboek = voorstel && !voorstel.geenDagboek ? { klant_id: voorstel.klant_id, ids: voorstel.dagboek, van: voorstel.van, tot: voorstel.tot,
     project: voorstel.project, onkosten: !!voorstel.onkosten, bonnen: voorstel.bonnen || 0,
     meerwerk: voorstel.meerwerk_regels || 0 } : null;
-  staat.dagboekVolgen = !!voorstel;
+  staat.dagboekVolgen = !!staat.dagboek;
   leeg($('n-regels'));
   if (voorstel) regelsNaarScherm(voorstel.regels);
   else regelErbij();
@@ -839,6 +1044,7 @@ async function startNieuw(voorstel) {
   klantGekozen();
   toonDagboekBand();
   herbereken();
+  zetSoort();
   stapNieuw('invullen');
 }
 
@@ -897,6 +1103,10 @@ async function toonDagboek() {
   const [soorten, boek, projecten] = await Promise.all([api('GET', 'api/werksoorten'), api('GET', 'api/dagboek'),
     api('GET', 'api/projecten'), laadKlanten()]);
   staat.soorten = soorten;
+  if (staat.soortNieuw) {  // vanaf een project: meteen het formulier voor een nieuwe soort werk
+    staat.soortNieuw = false;
+    setTimeout(() => { $('d-soorten-beheer').open = true; bewerkSoort(null); $('d-soorten-beheer').scrollIntoView({ block: 'start' }); }, 0);
+  }
   staat.projecten = projecten;
   const zichtbaar = soorten.filter((w) => !w.verborgen);
   const klanten = staat.klanten.filter((k) => !k.verborgen);
@@ -1040,6 +1250,14 @@ async function bewerkProject(p) {
     inp.value = (p && p.prijzen[String(w.id)]) || '';
     l.appendChild(inp);
     lijst.appendChild(l);
+  }
+  if (!lijst.children.length) {
+    // Nog geen soorten werk met een prijs: dan valt er niets anders te prijzen. Zeg waar je ze maakt.
+    lijst.appendChild(el('p', 'uitleg nadruk', 'Je hebt nog geen soorten werk met een prijs. Maak ze eerst; daarna kun je hier per soort een andere prijs voor dit project invullen.'));
+    const naar = el('a', 'knop zacht', '+ Soort werk erbij');
+    naar.href = '#dagboek';
+    naar.addEventListener('click', () => { staat.soortNieuw = true; });
+    lijst.appendChild(naar);
   }
   $('pr-eigen').checked = !!(p && p.eigen_prijzen);
   $('pr-prijzen').hidden = !$('pr-eigen').checked;
@@ -1702,12 +1920,74 @@ async function verwijderSoort() {
 }
 
 // ---------- facturen ----------
+// Zelfde regel als 'Nog niet betaald' in het overzicht (overzicht.py).
+function nietBetaald(f) {
+  return !f.betaald && !f.credit_nummer && (f.credit_van === null || f.credit_van === undefined) && f.totalen.totaal > 0;
+}
+
+function teLaat(f) {
+  return nietBetaald(f) && !!f.vervaldatum && f.vervaldatum < vandaagIso();
+}
+
+function vandaagIso() {
+  if (staat.status && staat.status.vandaag) return staat.status.vandaag;
+  const d = new Date();  // lokale datum, niet UTC
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+const F_STATUS = {
+  '': [() => true, 'Er zijn nog geen facturen.'],
+  open: [nietBetaald, 'Alles is betaald.'],
+  laat: [teLaat, 'Geen facturen te laat.'],
+  betaald: [(f) => f.betaald, 'Nog geen betaalde facturen.'],
+};
+
 async function toonFacturen() {
-  const lijst = await api('GET', 'api/facturen');
+  staat.fAlle = await api('GET', 'api/facturen');
+  // Uit een tegel van het overzicht: 'open' wordt de knop Open, het jaar blijft als balk staan.
+  if (staat.fFilter && staat.fFilter.open) { staat.fStatus = 'open'; staat.fFilter = { jaar: staat.fFilter.jaar, open: false }; }
+  tekenFacturen();
+}
+
+function tekenFacturen() {
+  const alle = staat.fAlle || [];
+  const fl = staat.fFilter;
+  const st = staat.fStatus || '';
+  const zoek = ($('f-zoek').value || '').trim().toLowerCase();
+  const inJaar = fl ? alle.filter((f) => f.datum.startsWith(fl.jaar)) : alle;
+  for (const k of document.querySelectorAll('#f-chips button')) {
+    const n = inJaar.filter(F_STATUS[k.dataset.status][0]).length;
+    k.textContent = k.dataset.naam || (k.dataset.naam = k.textContent);
+    if (k.dataset.status) k.appendChild(el('span', 'f-tel', String(n)));
+    k.setAttribute('aria-pressed', String(k.dataset.status === st));
+    k.classList.toggle('rood', k.dataset.status === 'laat' && n > 0);
+  }
+  const zoekCenten = /^[\d.,\s€]+$/.test(zoek) ? zoek.replace(/[€\s.]/g, '').replace(',', '.') : null;
+  const lijst = inJaar.filter(F_STATUS[st][0]).filter((f) => !zoek
+    || f.nummer.toLowerCase().includes(zoek)
+    || (f.klant.naam || '').toLowerCase().includes(zoek)
+    || (zoekCenten && f.totalen.totaal_tekst.replace(/[€\s.]/g, '').replace(',', '.').includes(zoekCenten)));
+  $('f-filter').hidden = !fl;
+  if (fl) $('f-filter-tekst').textContent = 'Facturen van ' + fl.jaar;
   const ul = $('f-lijst');
   leeg(ul);
   $('f-leeg').hidden = lijst.length > 0;
+  $('f-leeg').textContent = zoek ? 'Niets gevonden voor "' + zoek + '".' : F_STATUS[st][1];
   for (const f of lijst) ul.appendChild(factuurItem(f));
+}
+
+function factuurStatus(f) {
+  if (f.credit_bij || f.credit_nummer) return null;
+  if (f.betaald) return ['betaald', 'goed'];
+  if (!(f.totalen.totaal > 0)) return null;
+  const vandaag = vandaagIso();
+  if (f.vervaldatum && f.vervaldatum < vandaag) {
+    const dagen = Math.round((Date.parse(vandaag) - Date.parse(f.vervaldatum)) / 864e5);
+    return [dagen === 1 ? '1 dag te laat' : dagen + ' dagen te laat', 'fout'];
+  }
+  if (!f.vervaldatum) return ['open', 'waarschuwing'];
+  const [, m, d] = f.vervaldatum.split('-').map(Number);
+  return ['open, uiterlijk ' + d + ' ' + MAANDEN[m - 1].slice(0, 3), 'waarschuwing'];
 }
 
 function factuurItem(f) {
@@ -1724,11 +2004,18 @@ function factuurItem(f) {
   const midden = el('div', 'f-midden');
   midden.appendChild(el('span', 'f-klant', f.klant.naam));
   midden.appendChild(el('span', 'klein', datumTekst(f.datum)));
-  const mailLabel = f.gemaild
-    ? el('span', 'label goed', 'gemaild')
-    : el('span', 'label waarschuwing', 'niet gemaild');
-  if (f.mail_fout) mailLabel.title = f.mail_fout;
-  midden.appendChild(mailLabel);
+  // Status zoals bij elk boekhoudpakket: betaald, open (met betaaldatum) of te laat.
+  const st = factuurStatus(f);
+  if (st) midden.appendChild(el('span', 'label ' + st[1], st[0]));
+  if (f.herinnerd_op && st && st[1] === 'fout') {
+    const [, hm, hd] = f.herinnerd_op.slice(0, 10).split('-').map(Number);
+    midden.appendChild(el('span', 'label', (f.herinneringen > 1 ? f.herinneringen + 'e herinnering ' : 'herinnerd ') + hd + ' ' + MAANDEN[hm - 1].slice(0, 3)));
+  }
+  if (!f.gemaild) {
+    const mailLabel = el('span', 'label', 'niet gemaild');
+    if (f.mail_fout) mailLabel.title = f.mail_fout;
+    midden.appendChild(mailLabel);
+  }
   li.appendChild(midden);
 
   const onder = el('div', 'knoppen');
@@ -1755,12 +2042,19 @@ function factuurItem(f) {
     d.addEventListener('click', () => deel(f));
     onder.appendChild(d);
   }
-  const m = el('button', 'knop zacht', 'Mail opnieuw');
-  m.type = 'button';
-  m.addEventListener('click', async () => { if (await mailOpnieuw(f)) toonFacturen(); });
-  onder.appendChild(m);
+  if (st && st[1] === 'fout') {
+    const h = el('button', 'knop', 'Stuur herinnering');
+    h.type = 'button';
+    h.addEventListener('click', async () => { if (await stuurHerinnering(f)) toonFacturen(); });
+    onder.appendChild(h);
+  } else {
+    const m = el('button', 'knop zacht', 'Mail opnieuw');
+    m.type = 'button';
+    m.addEventListener('click', async () => { if (await mailOpnieuw(f)) toonFacturen(); });
+    onder.appendChild(m);
+  }
   if (!f.credit_bij && !f.credit_nummer) {
-    const c = el('button', 'knop zacht', 'Creditfactuur maken');
+    const c = el('button', 'knop zacht f-credit', 'Creditfactuur maken');
     c.type = 'button';
     c.addEventListener('click', () => maakCredit(f));
     onder.appendChild(c);
@@ -1782,6 +2076,373 @@ async function maakCredit(f) {
     const uit = await api('POST', `api/facturen/${f.id}/credit`, { ook_naar_klant: a.vink });
     staat.klaarNa = { f: uit.factuur, mail: uit.mail };
     if (huidige() === 'nieuw') await toon(); else location.hash = '#nieuw';
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+// ---------- bank (0.4.55) ----------
+// Het bestand gaat ingepakt (gzip, base64) naar het kastje: een xml-afschrift krimpt zo'n tien keer.
+async function bestandNaarBody(bestand) {
+  const ruw = new Uint8Array(await bestand.arrayBuffer());
+  if (window.CompressionStream) {
+    const stroom = new Blob([ruw]).stream().pipeThrough(new CompressionStream('gzip'));
+    const ingepakt = new Uint8Array(await new Response(stroom).arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < ingepakt.length; i += 0x8000) bin += String.fromCharCode.apply(null, ingepakt.subarray(i, i + 0x8000));
+    return { naam: bestand.name.slice(0, 120), gz: btoa(bin) };
+  }
+  let tekst;
+  try { tekst = new TextDecoder('utf-8', { fatal: true }).decode(ruw); } catch (e) { tekst = new TextDecoder('windows-1252').decode(ruw); }
+  return { naam: bestand.name.slice(0, 120), tekst };
+}
+
+async function bankInlezen() {
+  const invoer = $('b-bestand');
+  const bestand = invoer.files && invoer.files[0];
+  if (!bestand) return;
+  if (bestand.size > 8000000) { meld('Dit bestand is te groot. Kies een kortere periode.', 'fout'); invoer.value = ''; return; }
+  $('b-stand').textContent = 'Bezig met inlezen…';
+  try {
+    const body = await bestandNaarBody(bestand);
+    const grens = 1900000;  // portaal en add-on (0.4.56) nemen allebei 2 MB
+    if ((body.gz || body.tekst || '').length > grens) throw new Error('Dit bestand is te groot. Kies een kortere periode.');
+    const uit = await api('POST', 'api/bank/inlezen', body);
+    let zin = uit.aantal + ' transacties gelezen, ' + uit.nieuw + ' nieuw';
+    if (uit.al_bekend) zin += ', ' + uit.al_bekend + ' had je al';
+    zin += '.';
+    if (uit.gekoppeld.length) zin += ' Vanzelf op betaald: ' + uit.gekoppeld.join(', ') + '.';
+    if (uit.ingedeeld) zin += ' ' + uit.ingedeeld + ' afschrijvingen vanzelf ingedeeld.';
+    meld(zin);
+    staat.bankSoort = 'bij';
+    toonBankLijst(uit);
+  } catch (e) { meld(e.message, 'fout'); toonBankStand(null); }
+  invoer.value = '';
+}
+
+function toonBankStand(b) {
+  const t = b && b.tellingen;
+  if (!t || !t.alle) { $('b-stand').textContent = ''; return; }
+  let zin = t.alle + ' transacties, t/m ' + datumTekst(t.laatste) + '.';
+  if (t.open_bij) zin += ' ' + t.open_bij + (t.open_bij === 1 ? ' bijschrijving hoort' : ' bijschrijvingen horen') + ' nog nergens bij.';
+  $('b-stand').textContent = zin;
+}
+
+async function toonBank() {
+  staat.bankSoort = staat.bankSoort || 'bij';
+  toonBankLijst(await api('GET', 'api/bank?soort=' + staat.bankSoort));
+}
+
+async function bankActie(methode, pad, body) {
+  try { toonBankLijst(await api(methode, pad + '?soort=' + staat.bankSoort, body)); } catch (e) { meld(e.message, 'fout'); }
+}
+
+function kostenKeuze(t) {
+  const onder = el('div', 'knoppen');
+  const kies = el('select', 'b-kies');
+  kies.setAttribute('aria-label', 'Soort kosten');
+  kies.appendChild(el('option', null, 'Soort kosten kiezen…')).value = '';
+  const groepK = el('optgroup'); groepK.label = 'Kosten';
+  const groepN = el('optgroup'); groepN.label = 'Geen kosten';
+  for (const c of staat.bankSoorten || []) (c.kosten ? groepK : groepN).appendChild(el('option', null, c.naam)).value = c.categorie;
+  kies.appendChild(groepK); kies.appendChild(groepN);
+  kies.value = t.categorie || '';
+  const tarief = el('select', 'b-kies b-tarief');
+  tarief.setAttribute('aria-label', 'Btw in dit bedrag');
+  for (const [w, n] of [['21', '21% btw'], ['9', '9% btw'], ['0', 'geen btw']]) tarief.appendChild(el('option', null, n)).value = w;
+  const soort = (staat.bankSoorten || []).find((c) => c.categorie === t.categorie);
+  tarief.hidden = !(soort && soort.kosten);
+  if (t.tarief !== null && t.tarief !== undefined) tarief.value = String(t.tarief);
+  const bewaar = async (metTarief) => {
+    const body = { categorie: kies.value };
+    if (metTarief) body.tarief = Number(tarief.value);
+    try {
+      const uit = await api('PUT', `api/bank/${t.id}/soort?soort=${staat.bankSoort}`, body);
+      if (uit.ingedeeld > 1) meld(uit.ingedeeld + ' afschrijvingen ingedeeld (ook de andere van ' + (t.naam || 'deze rekening') + '). Dit onthoud ik.');
+      toonBankLijst(uit);
+    } catch (e) { meld(e.message, 'fout'); }
+  };
+  kies.addEventListener('change', () => bewaar(false));
+  tarief.addEventListener('change', () => bewaar(true));
+  onder.appendChild(kies);
+  onder.appendChild(tarief);
+  if (!t.categorie) onder.appendChild(el('span', 'label waarschuwing', 'nog indelen'));
+  return onder;
+}
+
+function toonBankLijst(b) {
+  staat.bankSoort = b.soort;
+  if (b.categorieen) staat.bankSoorten = b.categorieen;
+  for (const k of document.querySelectorAll('.b-soorten button')) {
+    if (k.dataset.soort === b.soort) k.setAttribute('aria-pressed', 'true'); else k.removeAttribute('aria-pressed');
+  }
+  toonBankStand(b);
+  const ul = $('b-lijst');
+  leeg(ul);
+  $('b-leeg').hidden = b.transacties.length > 0;
+  for (const t of b.transacties) ul.appendChild(bankItem(t, b.open_facturen));
+}
+
+// Banken sturen namen vaak in HOOFDLETTERS: dan netjes maken (BV, VOF e.d. blijven groot).
+function netteNaam(n) {
+  if (!n || n !== n.toUpperCase() || !/[A-Z]{3}/.test(n)) return n;
+  const groot = new Set(['BV', 'B.V.', 'NV', 'N.V.', 'VOF', 'V.O.F.', 'CV', 'ING', 'ABN', 'AMRO', 'KPN', 'NS', 'BTW', 'NL']);
+  return n.toLowerCase().replace(/[^\s&\-]+/g, (w) => groot.has(w.toUpperCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1));
+}
+
+function bankItem(t, open) {
+  const li = el('li', 'kaart factuur');
+  const boven = el('div', 'f-boven');
+  const wie = el('div', 'f-nummer');
+  wie.appendChild(el('strong', null, netteNaam(t.naam) || t.tegenrekening || 'Onbekend'));
+  boven.appendChild(wie);
+  boven.appendChild(el('div', 'f-totaal' + (t.bedrag < 0 ? ' b-af' : ''), t.bedrag_tekst));
+  li.appendChild(boven);
+  const midden = el('div', 'f-midden');
+  midden.appendChild(el('span', 'klein', datumTekst(t.datum)));
+  if (t.omschrijving) midden.appendChild(el('span', 'klein b-oms', t.omschrijving));
+  li.appendChild(midden);
+  if (t.bedrag < 0) { li.appendChild(kostenKeuze(t)); return li; }
+  if (t.bedrag === 0) return li;
+
+  const onder = el('div', 'knoppen');
+  if (t.factuur) {
+    onder.appendChild(el('span', 'label goed', 'betaalt ' + t.factuur.nummer + (t.hoe.startsWith('vanzelf') ? ' (vanzelf)' : '')));
+    onder.appendChild(zekerKnop('Loskoppelen', () => bankActie('DELETE', `api/bank/${t.id}/koppel`)));
+  } else if (t.genegeerd) {
+    onder.appendChild(el('span', 'label', 'genegeerd'));
+    const k = el('button', 'knop zacht klein-knop', 'Toch meetellen');
+    k.type = 'button';
+    k.addEventListener('click', () => bankActie('PUT', `api/bank/${t.id}/negeer`, { genegeerd: false }));
+    onder.appendChild(k);
+  } else {
+    if (t.voorstel) {
+      onder.appendChild(el('span', 'label waarschuwing', 'Hoort bij ' + t.voorstel.nummer + '? (' + t.voorstel.reden + ')'));
+      const ja = el('button', 'knop klein-knop', 'Ja, koppelen');
+      ja.type = 'button';
+      ja.addEventListener('click', () => bankActie('PUT', `api/bank/${t.id}/koppel`, { factuur_id: t.voorstel.factuur_id }));
+      onder.appendChild(ja);
+    }
+    if (open.length) {
+      const kies = el('select', 'b-kies');
+      kies.appendChild(el('option', null, t.voorstel ? 'Andere factuur…' : 'Kies de factuur…')).value = '';
+      for (const f of open) kies.appendChild(el('option', null, f.nummer + ' · ' + f.klant + ' · ' + f.totaal_tekst)).value = String(f.id);
+      kies.setAttribute('aria-label', 'Factuur bij deze betaling');
+      kies.addEventListener('change', () => {
+        if (kies.value) bankActie('PUT', `api/bank/${t.id}/koppel`, { factuur_id: Number(kies.value) });
+      });
+      onder.appendChild(kies);
+    }
+    const neg = el('button', 'knop zacht klein-knop', 'Negeren');
+    neg.type = 'button';
+    neg.addEventListener('click', () => bankActie('PUT', `api/bank/${t.id}/negeer`, { genegeerd: true }));
+    onder.appendChild(neg);
+  }
+  li.appendChild(onder);
+  return li;
+}
+
+// ---------- overzicht (0.4.56) ----------
+// "Te doen" bovenaan het overzicht: wat jij nu moet doen, elk met één tik naar de plek waar het kan.
+async function toonTeDoen(o) {
+  const [facturen, offertes] = await Promise.all([api('GET', 'api/facturen'), api('GET', 'api/offertes').catch(() => [])]);
+  const taken = [];
+  const taak = (tekst, extra, hash, klik, soort) => taken.push({ tekst, extra, hash, klik, soort });
+  if (staat.status && !staat.status.ingesteld) taak('Vul je bedrijfsgegevens in', 'nodig voor je eerste factuur', '#instellingen');
+  const laat = facturen.filter(teLaat);
+  if (laat.length) {
+    const som = laat.reduce((t, f) => t + f.totalen.totaal, 0);
+    taak(laat.length === 1 ? '1 factuur te laat' : laat.length + ' facturen te laat', euroTekst(som) + ' staat nog open, stuur een herinnering',
+      '#facturen', () => { staat.fFilter = null; staat.fStatus = 'laat'; $('f-zoek').value = ''; }, 'fout');
+  }
+  if (o.niet_ingedeeld.aantal) {
+    taak(o.niet_ingedeeld.aantal + (o.niet_ingedeeld.aantal === 1 ? ' afschrijving indelen' : ' afschrijvingen indelen'),
+      o.niet_ingedeeld.bedrag_tekst + ' telt nog niet mee als kosten', '#bank', () => { staat.bankSoort = 'af'; });
+  }
+  const akkoord = offertes.filter((x) => x.status === 'geaccepteerd' && !x.factuur);
+  if (akkoord.length) {
+    taak(akkoord.length === 1 ? '1 offerte is geaccepteerd' : akkoord.length + ' offertes zijn geaccepteerd', 'maak er een factuur van', '#offertes');
+  }
+  if (!facturen.length && staat.status && staat.status.ingesteld) taak('Maak je eerste factuur', '', '#nieuw');
+  const rek = await rekeningenOphalen();  // Te betalen (12-12)
+  const teBetalen = rek.filter((r) => r.status === 'open');
+  if (teBetalen.length) {
+    const som = teBetalen.reduce((t, r) => t + (r.bedrag || 0), 0);
+    const laatR = teBetalen.filter((r) => r.vervaldatum && r.vervaldatum < vandaagIso()).length;
+    taak(teBetalen.length === 1 ? '1 rekening te betalen' : teBetalen.length + ' rekeningen te betalen',
+      euroTekst(som) + (laatR ? ', waarvan ' + laatR + ' te laat' : ''), '#betalen', () => { staat.rFilter = 'open'; }, laatR ? 'fout' : '');
+  }
+  const ul = $('o-tedoen-lijst');
+  leeg(ul);
+  $('o-tedoen').hidden = false;
+  if (!taken.length) {
+    ul.appendChild(el('li', 'o-tedoen-klaar', 'Niets te doen. Alles is bij.'));
+    return;
+  }
+  for (const t of taken) {
+    const li = el('li');
+    const a = el('a', 'o-taak' + (t.soort ? ' ' + t.soort : ''));
+    a.href = t.hash;
+    if (t.klik) a.addEventListener('click', t.klik);
+    a.appendChild(el('strong', null, t.tekst));
+    if (t.extra) a.appendChild(el('span', 'klein', t.extra));
+    li.appendChild(a);
+    ul.appendChild(li);
+  }
+}
+
+async function toonOverzicht() {
+  const jaar = staat.overzichtJaar;
+  const o = await api('GET', 'api/overzicht' + (jaar ? '?jaar=' + jaar : ''));
+  staat.overzichtJaar = o.jaar;
+  const kies = $('o-jaar');
+  leeg(kies);
+  for (const j of o.jaren.length ? o.jaren : [o.jaar]) kies.appendChild(el('option', null, j)).value = String(j);
+  kies.value = String(o.jaar);
+  await toonTeDoen(o);
+  const t = o.totaal;
+  const tegels = $('o-tegels');
+  leeg(tegels);
+  // Tegels met een doel zijn een link (Nog niet betaald -> onbetaalde facturen van dat jaar).
+  const tegel = (naam, waarde, extra, soort, naar) => {
+    const d = el(naar ? 'a' : 'div', 'kaart o-tegel' + (soort ? ' ' + soort : '') + (naar ? ' o-link' : ''));
+    if (naar) { d.href = naar.hash; d.addEventListener('click', naar.klik); }
+    d.appendChild(el('span', 'klein', naam));
+    d.appendChild(el('strong', null, waarde));
+    if (extra) d.appendChild(el('span', 'klein', extra));
+    tegels.appendChild(d);
+  };
+  const jaarFilter = (open) => ({ hash: '#facturen', klik: () => { staat.fFilter = { jaar: String(o.jaar), open }; } });
+  tegel('Omzet ' + o.jaar, t.omzet_tekst, 'zonder btw', '', jaarFilter(false));
+  tegel('Kosten', t.kosten_tekst, o.kor ? 'met btw (KOR)' : 'zonder btw', '', { hash: '#bank', klik: () => { staat.bankSoort = 'af'; } });
+  tegel(t.winst >= 0 ? 'Winst' : 'Verlies', t.winst_tekst, 'omzet min kosten', t.winst >= 0 ? 'goed' : 'min');
+  tegel('Btw te betalen', t.btw_saldo_tekst, t.btw_af_tekst + ' min ' + t.btw_voor_tekst + ' terug');
+  if (o.open.aantal) {
+    tegel('Nog niet betaald', o.open.bedrag_tekst, o.open.aantal + (o.open.aantal === 1 ? ' factuur' : ' facturen')
+      + (o.open.te_laat ? ', ' + o.open.te_laat + ' te laat' : ''), o.open.te_laat ? 'let-op' : '', jaarFilter(true));
+  }
+
+  const tab = $('o-kwartalen');
+  leeg(tab);
+  const kop = el('tr', 'o-kop-rij');
+  for (const h of ['', 'Omzet', 'Kosten', 'Winst', 'Btw']) kop.appendChild(el('th', null, h));
+  tab.appendChild(kop);
+  for (const q of o.kwartalen.concat([Object.assign({}, t, { kwartaal: 'jaar' })])) {
+    const tr = el('tr', q.kwartaal === 'jaar' ? 'o-som' : '');
+    tr.appendChild(el('th', null, q.kwartaal === 'jaar' ? 'Jaar' : 'K' + q.kwartaal));
+    for (const k of ['omzet_tekst', 'kosten_tekst', 'winst_tekst', 'btw_saldo_tekst']) tr.appendChild(el('td', null, q[k]));
+    tab.appendChild(tr);
+  }
+  const soorten = $('o-soorten');
+  leeg(soorten);
+  $('o-geen-kosten').hidden = o.per_categorie.length > 0;
+  const grootste = Math.max(1, ...o.per_categorie.map((c) => c.bedrag));
+  for (const c of o.per_categorie) {
+    const tr = el('tr');
+    tr.appendChild(el('th', null, c.naam));
+    const balk = el('td', 'o-balk-cel');
+    const b = el('span', 'o-balk');
+    b.style.width = Math.max(1, Math.round(c.bedrag / grootste * 100)) + '%';
+    balk.appendChild(b);
+    tr.appendChild(balk);
+    tr.appendChild(el('td', null, c.bedrag_tekst));
+    soorten.appendChild(tr);
+  }
+  const mt = $('o-maanden');
+  leeg(mt);
+  const mk = el('tr', 'o-kop-rij');
+  for (const h of ['', 'Omzet', 'Kosten', 'Winst', 'Btw']) mk.appendChild(el('th', null, h));
+  mt.appendChild(mk);
+  for (const m of o.maanden) {
+    const tr = el('tr');
+    tr.appendChild(el('th', null, m.naam.charAt(0).toUpperCase() + m.naam.slice(1)));
+    for (const k of ['omzet_tekst', 'kosten_tekst', 'winst_tekst', 'btw_saldo_tekst']) tr.appendChild(el('td', null, m[k]));
+    mt.appendChild(tr);
+  }
+  tekenMaanden($('o-grafiek'), o.maanden);
+}
+
+// Staafgrafiek omzet en kosten per maand (één as, zonder btw). Zelf getekend in SVG, niets van derden.
+function tekenMaanden(doos, maanden) {
+  leeg(doos);
+  const NS = 'http://www.w3.org/2000/svg';
+  // zo breed als het vak (tussen 320 en 720), zodat de letters op een telefoon niet piepklein worden
+  const W = Math.round(Math.max(320, Math.min(720, doos.clientWidth || 720))), H = W < 500 ? 200 : 240, L = 52, R = 4, T = 10, B = 26;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Omzet en kosten per maand. De tabel per maand staat eronder.');
+  const maak = (naam, attr, ouder) => {
+    const n = document.createElementNS(NS, naam);
+    for (const [k, v] of Object.entries(attr)) n.setAttribute(k, v);
+    (ouder || svg).appendChild(n);
+    return n;
+  };
+  const hoogste = Math.max(1, ...maanden.map((m) => Math.max(m.omzet, m.kosten)));
+  // nette stap voor de lijnen: 1, 2 of 5 x 10^n euro
+  const ruw = hoogste / 100 / 4;
+  const macht = Math.pow(10, Math.floor(Math.log10(Math.max(ruw, 1))));
+  const stap = [1, 2, 5, 10].map((f) => f * macht).find((s) => s >= ruw) * 100;
+  const top = Math.ceil(hoogste / stap) * stap;
+  const y = (c) => T + (H - T - B) * (1 - c / top);
+  for (let v = 0; v <= top; v += stap) {
+    maak('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: v === 0 ? 'o-as' : 'o-lijn' });
+    const t = maak('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'o-as-tekst' });
+    t.textContent = '€ ' + Math.round(v / 100).toLocaleString('nl-NL');
+  }
+  const kol = (W - L - R) / 12;
+  const bw = Math.min(18, (kol - 6) / 2);
+  const staaf = (x, c, soort) => {
+    if (c <= 0) return;
+    const h = Math.max(2, y(0) - y(c)), r = Math.min(4, h, bw / 2), yt = y(0) - h;
+    maak('path', { class: 'o-staaf ' + soort,
+      d: `M${x},${y(0)}V${yt + r}Q${x},${yt} ${x + r},${yt}H${x + bw - r}Q${x + bw},${yt} ${x + bw},${yt + r}V${y(0)}Z` });
+  };
+  const tip = el('div', 'o-tip');
+  tip.hidden = true;
+  maanden.forEach((m, i) => {
+    const mid = L + kol * i + kol / 2;
+    staaf(mid - bw - 1, m.omzet, 'omzet');
+    staaf(mid + 1, m.kosten, 'kosten');
+    const t = maak('text', { x: mid, y: H - 8, 'text-anchor': 'middle', class: 'o-as-tekst' });
+    t.textContent = W < 500 ? m.naam.charAt(0).toUpperCase() : m.naam.slice(0, 3);
+    const vak = maak('rect', { x: L + kol * i, y: T, width: kol, height: H - T - B, class: 'o-vak' });
+    const toon = () => {
+      leeg(tip);
+      tip.appendChild(el('strong', null, m.naam.charAt(0).toUpperCase() + m.naam.slice(1)));
+      for (const [naam, k, soort] of [['Omzet', 'omzet_tekst', 'omzet'], ['Kosten', 'kosten_tekst', 'kosten'], ['Winst', 'winst_tekst', '']]) {
+        const r = el('span', 'o-tip-rij');
+        const n = el('span');
+        if (soort) n.appendChild(el('i', 'o-kleur ' + soort));
+        n.appendChild(document.createTextNode(naam));
+        r.appendChild(n);
+        r.appendChild(el('b', null, m[k]));
+        tip.appendChild(r);
+      }
+      tip.hidden = false;
+      // naast de maand, niet eroverheen: links van het midden rechts ervan, anders links ervan
+      const schaal = doos.clientWidth / W, rechts = i < 6;
+      const x = (rechts ? L + kol * (i + 1) + 6 : L + kol * i - 6) * schaal;
+      tip.style.left = Math.max(0, rechts ? x : x - tip.offsetWidth) + 'px';
+      svg.querySelectorAll('.o-vak').forEach((v) => v.classList.toggle('aan', v === vak));
+    };
+    vak.addEventListener('mouseenter', toon);
+    vak.addEventListener('click', toon);
+  });
+  svg.addEventListener('mouseleave', () => { tip.hidden = true; svg.querySelectorAll('.o-vak').forEach((v) => v.classList.remove('aan')); });
+  doos.appendChild(svg);
+  doos.appendChild(tip);
+}
+
+async function overzichtExport() {
+  try {
+    const uit = await api('GET', 'api/overzicht/export?jaar=' + staat.overzichtJaar);
+    const url = URL.createObjectURL(new Blob([uit.tekst], { type: 'text/csv;charset=utf-8' }));
+    const a = el('a');
+    a.href = url;
+    a.download = uit.naam;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   } catch (e) { meld(e.message, 'fout'); }
 }
 
@@ -2002,6 +2663,14 @@ async function toonInstellingen() {
     : 'Het wachtwoord van de mail staat niet in deze app. Een beheerder vult het in bij Instellingen → Add-ons → ' +
       'Smarthome-koppeling → Configuratie (facturen_mail_wachtwoord) en start de add-on daarna opnieuw.' +
       (inst.mail_gebruiker ? ' Het ontbreekt nu nog, dus mailen lukt nog niet.' : '');
+  // Administratie 12-12: met een gekoppelde Outlook zijn mailserver en wachtwoord niet nodig.
+  const viaOutlook = inst.mail_via === 'outlook';
+  $('i-outlook').hidden = !viaOutlook;
+  $('i-outlook').textContent = viaOutlook ? 'Je mail gaat via Outlook (' + (inst.outlook_adres || '') +
+    '). Laat Mijn eigen adres leeg om dat adres te gebruiken. Ontkoppelen kan bij Account.' : '';
+  document.querySelectorAll('#i-mail_afzender, #i-mail_gebruiker, #i-mail_server, #i-mail_poort')
+    .forEach((el) => { el.closest('label').hidden = viaOutlook; });
+  $('i-wachtwoord').hidden = viaOutlook;
   await toonNummer();
 }
 
@@ -2059,6 +2728,18 @@ async function testmail() {
 // ---------- start ----------
 function koppel() {
   window.addEventListener('hashchange', toon);
+  // Via het menu naar Facturen = altijd de hele lijst (het filter komt alleen uit een tegel van het overzicht).
+  const alleFacturen = () => { staat.fFilter = null; staat.fStatus = ''; $('f-zoek').value = ''; if (huidige() === 'facturen') toonFacturen(); };
+  for (const a of document.querySelectorAll('.onderdelen a[data-naar="facturen"], .onderbalk a[data-naar="facturen"]')) a.addEventListener('click', alleFacturen);
+  for (const k of document.querySelectorAll('#f-chips button')) {
+    k.addEventListener('click', () => { staat.fStatus = k.dataset.status; tekenFacturen(); });
+  }
+  $('f-zoek').addEventListener('input', tekenFacturen);
+  $('ob-nieuw').addEventListener('click', () => openBlad('nieuw'));
+  $('ob-meer').addEventListener('click', () => openBlad('meer'));
+  $('blad-sluit').addEventListener('click', () => $('blad').close());
+  $('blad').addEventListener('click', (e) => { if (e.target === $('blad')) $('blad').close(); });
+  $('f-filter-uit').addEventListener('click', alleFacturen);
   $('d-min').addEventListener('click', () => telAantal(-1));
   $('d-plus').addEventListener('click', () => telAantal(1));
   $('d-aantal').addEventListener('input', dagBedrag);
@@ -2099,9 +2780,13 @@ function koppel() {
   $('n-verder').addEventListener('click', naarControle);
   $('c-terug').addEventListener('click', () => stapNieuw('invullen'));
   $('c-maak').addEventListener('click', maakFactuur);
-  $('k-nog-een').addEventListener('click', startNieuw);
+  $('k-nog-een').addEventListener('click', () => startNieuw());
   $('k-deel').addEventListener('click', () => staat.laatste && deel(staat.laatste));
-  $('k-pdf').addEventListener('click', () => staat.laatste && bekijkFactuur(staat.laatste));
+  $('k-pdf').addEventListener('click', () => {
+    if (staat.laatste) return bekijkFactuur(staat.laatste);
+    const o = staat.laatsteOfferte;
+    if (o) bekijk({ titel: 'Offerte ' + o.nummer, beeld: `api/offertes/${o.id}/beeld`, pdf: `pdf/offerte/${o.id}`, naam: o.nummer + '.pdf' });
+  });
   $('c-concept').addEventListener('click', bekijkConcept);
   $('kijker-sluit').addEventListener('click', sluitKijker);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('kijker').hidden) sluitKijker(); });
@@ -2110,6 +2795,18 @@ function koppel() {
     const uit = await mailOpnieuw(staat.laatste);
     if (uit) toonKlaar(uit.factuur, uit.mail);
   });
+  $('b-bestand').addEventListener('change', bankInlezen);
+  $('o-jaar').addEventListener('change', async () => {
+    staat.overzichtJaar = Number($('o-jaar').value);
+    try { await toonOverzicht(); } catch (e) { meld(e.message, 'fout'); }
+  });
+  $('o-export').addEventListener('click', overzichtExport);
+  for (const k of document.querySelectorAll('.b-soorten button')) {
+    k.addEventListener('click', async () => {
+      staat.bankSoort = k.dataset.soort;
+      try { await toonBank(); } catch (e) { meld(e.message, 'fout'); }
+    });
+  }
   $('kl-nieuw').addEventListener('click', () => bewerkKlant(null));
   $('kl-toon-verborgen').addEventListener('change', toonKlanten);
   $('kl-bewaar').addEventListener('click', bewaarKlant);
@@ -2132,6 +2829,7 @@ function koppel() {
 function toonSlot(zin) {
   $('laden').hidden = true;
   $('onderdelen').hidden = true;
+  $('onderbalk').hidden = true;
   for (const s of document.querySelectorAll('.weergave')) s.hidden = true;
   $('slot-zin').textContent = zin;
   $('slot').hidden = false;
@@ -2154,8 +2852,198 @@ async function start() {
   $('laden').hidden = true;
   $('slot').hidden = true;
   $('onderdelen').hidden = false;
+  $('onderbalk').hidden = false;
+  document.body.classList.add('met-balk');
   koppel();
   toon();
 }
 
 document.addEventListener('DOMContentLoaded', start);
+
+
+// ---------- te betalen (12-12): rekeningen uit Outlook, privé en zakelijk ----------
+
+async function rekeningenOphalen() {
+  try {
+    const r = await api('GET', 'api/rekeningen');
+    staat.rek = r;
+    zetTeller(r.rekeningen);
+    return r.rekeningen;
+  } catch (e) { return []; }
+}
+
+function zetTeller(lijst) {
+  const n = lijst.filter((r) => r.status === 'open').length;
+  const t = $('r-teller');
+  if (t) { t.textContent = String(n); t.hidden = !n; }
+}
+
+async function toonBetalen() {
+  await rekeningenOphalen();
+  tekenBetalen();
+}
+
+function tekenBetalen() {
+  const r = staat.rek || { rekeningen: [], outlook: null, stand: {} };
+  const filter = staat.rFilter || 'open';
+  $('r-niet-gekoppeld').hidden = !!r.outlook;
+  $('r-ophalen').hidden = !r.outlook;
+  const st = r.stand || {};
+  $('r-stand').textContent = !r.outlook ? '' : st.opgehaald
+    ? 'Laatst gekeken: ' + st.opgehaald + (st.mappen ? '' : '. Geen mappen gevonden: maak in Outlook "Rekeningen zakelijk" en "Rekeningen privé".')
+    : 'Nog niet opgehaald. Dat gebeurt elk kwartier, of nu met de knop.';
+  for (const k of document.querySelectorAll('#r-filter button')) {
+    if (k.dataset.filter === filter) k.setAttribute('aria-pressed', 'true'); else k.removeAttribute('aria-pressed');
+  }
+  const passend = r.rekeningen.filter((x) => filter === 'open' ? x.status === 'open'
+    : filter === 'klaar' ? x.status !== 'open' : x.map === filter);
+  const ul = $('r-lijst');
+  leeg(ul);
+  $('r-leeg').hidden = passend.length > 0;
+  $('r-leeg').textContent = filter === 'open' ? 'Niets te betalen.' : 'Hier staat niets.';
+  passend.forEach((x, i) => ul.appendChild(rekeningItem(x, filter === 'open' && i === 0)));
+}
+
+function kopieerRij(label, waarde, tonen) {
+  const rij = el('div', 'r-kopie');
+  rij.appendChild(el('span', 'klein', label));
+  rij.appendChild(el('strong', null, tonen || waarde));
+  const k = el('button', 'knop zacht klein-knop', 'Kopieer');
+  k.type = 'button';
+  k.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(waarde); k.textContent = 'Gekopieerd'; }
+    catch (e) { k.textContent = 'Lukt niet'; }
+    setTimeout(() => { k.textContent = 'Kopieer'; }, 1800);
+  });
+  rij.appendChild(k);
+  return rij;
+}
+
+function rekeningItem(x, open) {
+  const li = el('li', 'kaart factuur r-item');
+  const boven = el('div', 'f-boven');
+  const wie = el('div', 'f-nummer');
+  wie.appendChild(el('strong', null, x.leverancier || x.afzender || 'Onbekend'));
+  wie.appendChild(el('span', 'label' + (x.map === 'prive' ? ' waarschuwing' : ''), x.map === 'prive' ? 'privé' : 'zakelijk'));
+  boven.appendChild(wie);
+  boven.appendChild(el('div', 'f-totaal', x.bedrag ? euroTekst(x.bedrag) : 'bedrag?'));
+  li.appendChild(boven);
+  const midden = el('div', 'f-midden');
+  if (x.status === 'open') {
+    const laat = x.vervaldatum && x.vervaldatum < vandaagIso();
+    midden.appendChild(el('span', 'label' + (laat ? ' fout' : ''), x.vervaldatum ? (laat ? 'te laat, was ' : 'uiterlijk ') + datumTekst(x.vervaldatum) : 'geen datum'));
+  } else {
+    midden.appendChild(el('span', 'label goed', x.status === 'betaald' ? 'betaald' + (x.hoe === 'bank' ? ' (gezien in Bank)' : '') : x.status === 'incasso' ? 'wordt afgeschreven' : 'geen rekening'));
+  }
+  if (x.omschrijving) midden.appendChild(el('span', 'klein b-oms', x.omschrijving));
+  li.appendChild(midden);
+
+  if (x.status === 'open') {
+    const d = el('details', 'r-betaal');
+    d.open = open;
+    d.appendChild(el('summary', null, 'Betalen'));
+    if (x.epc) {
+      const qr = el('div', 'r-qr');
+      const img = el('img');
+      img.alt = 'Betaal-QR';
+      img.loading = 'lazy';
+      img.src = `rekening/${x.id}/qr.svg`;
+      qr.appendChild(img);
+      qr.appendChild(el('p', 'klein', 'Scan met de app van ING, bunq, Knab, ASN, SNS of RegioBank. Rabobank of ABN AMRO? Gebruik de kopieerknoppen.'));
+      d.appendChild(qr);
+    } else {
+      d.appendChild(el('p', 'klein', 'Geen IBAN of bedrag gevonden. Vul het aan met Aanpassen, of kijk in de rekening.'));
+    }
+    if (x.tnv || x.leverancier) d.appendChild(kopieerRij('Naam', x.tnv || x.leverancier));
+    if (x.iban) d.appendChild(kopieerRij('IBAN', x.iban, x.iban.replace(/(.{4})/g, '$1 ').trim()));
+    if (x.bedrag) d.appendChild(kopieerRij('Bedrag', (x.bedrag / 100).toFixed(2).replace('.', ','), euroTekst(x.bedrag)));
+    if (x.kenmerk) d.appendChild(kopieerRij('Kenmerk', x.kenmerk.replace(/\s+/g, ''), x.kenmerk));
+    else if (x.factuurnummer) d.appendChild(kopieerRij('Omschrijving', x.factuurnummer));
+    li.appendChild(d);
+  }
+
+  const onder = el('div', 'knoppen');
+  const knop = (tekst, klasse, doe) => { const k = el('button', klasse, tekst); k.type = 'button'; k.addEventListener('click', doe); onder.appendChild(k); return k; };
+  if (x.status === 'open') {
+    knop('Ik heb betaald', 'knop klein-knop', () => rekeningZet(x.id, { status: 'betaald' }, 'Op betaald gezet.'));
+    knop('Wordt afgeschreven', 'knop zacht klein-knop', () => rekeningZet(x.id, { status: 'incasso' }, 'Staat op: wordt afgeschreven.'));
+  } else {
+    knop('Toch nog betalen', 'knop zacht klein-knop', () => rekeningZet(x.id, { status: 'open' }, 'Staat weer bij Te betalen.'));
+  }
+  if (x.heeft_bijlage) {
+    const a = el('a', 'knop zacht klein-knop', 'Bekijk rekening');
+    a.href = `rekening/${x.id}/bijlage`;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    onder.appendChild(a);
+  }
+  knop('Aanpassen', 'knop zacht klein-knop', () => { form.hidden = !form.hidden; });
+  li.appendChild(onder);
+
+  const form = el('div', 'r-aanpassen');
+  form.hidden = true;
+  const veld = (label, naam, waarde, type) => {
+    const l = el('label', 'veld');
+    l.appendChild(el('span', null, label));
+    const i = el('input');
+    i.name = naam; i.value = waarde || ''; if (type) i.type = type;
+    i.autocomplete = 'off';
+    l.appendChild(i);
+    form.appendChild(l);
+    return i;
+  };
+  const v = {
+    leverancier: veld('Van wie', 'leverancier', x.leverancier),
+    bedrag: veld('Bedrag (euro)', 'bedrag', x.bedrag ? (x.bedrag / 100).toFixed(2).replace('.', ',') : ''),
+    iban: veld('IBAN', 'iban', x.iban),
+    tnv: veld('Ten name van', 'tnv', x.tnv),
+    kenmerk: veld('Kenmerk', 'kenmerk', x.kenmerk),
+    vervaldatum: veld('Uiterlijk', 'vervaldatum', x.vervaldatum, 'date'),
+  };
+  const ml = el('label', 'veld');
+  ml.appendChild(el('span', null, 'Soort'));
+  const sel = el('select');
+  for (const [w, t] of [['prive', 'Privé'], ['zakelijk', 'Zakelijk']]) { const o = el('option', null, t); o.value = w; o.selected = x.map === w; sel.appendChild(o); }
+  ml.appendChild(sel);
+  form.appendChild(ml);
+  const rij = el('div', 'knoppen');
+  const bewaar = el('button', 'knop klein-knop', 'Bewaren');
+  bewaar.type = 'button';
+  bewaar.addEventListener('click', () => {
+    const b = { map: sel.value };
+    for (const [k, i] of Object.entries(v)) b[k] = k === 'bedrag' ? i.value.trim().replace(/\./g, '').replace(',', '.') : i.value.trim();
+    rekeningZet(x.id, b, 'Bewaard.');
+  });
+  rij.appendChild(bewaar);
+  const geen = el('button', 'knop zacht klein-knop', 'Dit is geen rekening');
+  geen.type = 'button';
+  geen.addEventListener('click', () => rekeningZet(x.id, { status: 'geen' }, 'Weggehaald.'));
+  rij.appendChild(geen);
+  form.appendChild(rij);
+  li.appendChild(form);
+  return li;
+}
+
+async function rekeningZet(id, body, zin) {
+  try {
+    await api('PUT', 'api/rekeningen/' + id, body);
+    meld(zin);
+    await toonBetalen();
+  } catch (e) { meld(e.message, 'fout'); }
+}
+
+document.querySelectorAll('#r-filter button').forEach((k) => k.addEventListener('click', () => { staat.rFilter = k.dataset.filter; tekenBetalen(); }));
+$('r-ophalen').addEventListener('click', async () => {
+  const k = $('r-ophalen');
+  k.disabled = true;
+  k.textContent = 'Bezig met lezen…';
+  try {
+    const r = await api('POST', 'api/rekeningen/ophalen');
+    staat.rek = { ...(staat.rek || {}), rekeningen: r.rekeningen, stand: r.stand };
+    zetTeller(r.rekeningen);
+    tekenBetalen();
+    meld(r.melding + (r.afgevinkt ? ' ' + r.afgevinkt + ' vanzelf op betaald (gezien in Bank).' : ''));
+  } catch (e) { meld(e.message, 'fout'); }
+  k.disabled = false;
+  k.textContent = 'Nu ophalen uit Outlook';
+});

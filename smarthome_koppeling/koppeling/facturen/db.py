@@ -6,6 +6,7 @@ Een definitieve factuur is vast: de database zelf weigert wijzigen en verwijdere
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -102,6 +103,59 @@ CREATE TABLE IF NOT EXISTS project_prijzen (
     prijs        INTEGER NOT NULL,
     PRIMARY KEY (project_id, werksoort_id)
 );
+-- Bank (Administratie 0.4.55): transacties uit een ingelezen bankafschrift. sleutel voorkomt dubbel inlezen.
+-- factuur_id: de factuur die met deze bijschrijving betaald is (hooguit één transactie per factuur).
+CREATE TABLE IF NOT EXISTS bank (
+    id            INTEGER PRIMARY KEY,
+    sleutel       TEXT NOT NULL UNIQUE,
+    rekening      TEXT NOT NULL DEFAULT '',
+    datum         TEXT NOT NULL,
+    bedrag        INTEGER NOT NULL,
+    naam          TEXT NOT NULL DEFAULT '',
+    tegenrekening TEXT NOT NULL DEFAULT '',
+    omschrijving  TEXT NOT NULL DEFAULT '',
+    factuur_id    INTEGER REFERENCES facturen(id),
+    hoe           TEXT NOT NULL DEFAULT '',
+    genegeerd     INTEGER NOT NULL DEFAULT 0,
+    ingelezen     TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS bank_een_per_factuur ON bank (factuur_id) WHERE factuur_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS bank_datum ON bank (datum);
+-- Onthouden hoe je een afschrijving indeelt (0.4.56): per tegenrekening of per naam (sleutel), de soort kosten en het
+-- btw-tarief. Een nieuwe afschrijving van dezelfde winkel krijgt dat vanzelf.
+-- Offertes (0.4.57): een eigen nummer per jaar (OF-JJJJ-NNNN), ligt vast zodra hij gemaakt is (net als een factuur).
+-- Alleen status, factuur_id en de mailstatus veranderen nog. factuur_id: de factuur die ervan gemaakt is.
+CREATE TABLE IF NOT EXISTS offertes (
+    id          INTEGER PRIMARY KEY,
+    jaar        INTEGER NOT NULL,
+    volgnr      INTEGER NOT NULL,
+    nummer      TEXT NOT NULL UNIQUE,
+    datum       TEXT NOT NULL,
+    vervaldatum TEXT NOT NULL,
+    klant_id    INTEGER NOT NULL REFERENCES klanten(id),
+    gegevens    TEXT NOT NULL,
+    totaal      INTEGER NOT NULL,
+    aanvraag    TEXT UNIQUE,
+    gemaakt     TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'open',
+    factuur_id  INTEGER REFERENCES facturen(id),
+    gemaild     INTEGER NOT NULL DEFAULT 0,
+    gemaild_aan TEXT NOT NULL DEFAULT '',
+    mail_fout   TEXT NOT NULL DEFAULT '',
+    token_hash  TEXT NOT NULL DEFAULT '',
+    antwoord_op TEXT,
+    UNIQUE (jaar, volgnr)
+);
+CREATE TRIGGER IF NOT EXISTS offerte_is_vast
+BEFORE UPDATE OF jaar, volgnr, nummer, datum, vervaldatum, klant_id, gegevens, totaal, aanvraag, gemaakt ON offertes
+BEGIN
+    SELECT RAISE(ABORT, 'definitieve offerte');
+END;
+CREATE TABLE IF NOT EXISTS bank_regels (
+    sleutel   TEXT PRIMARY KEY,
+    categorie TEXT NOT NULL,
+    tarief    INTEGER
+);
 """
 MAX_PROJECTEN = 2000
 
@@ -146,6 +200,14 @@ class Opslag:
             if "onkosten" not in kolommen:  # onkosten (0.4.51): op een eigen factuur, eventueel met een bon
                 con.execute("ALTER TABLE dagboek ADD COLUMN onkosten INTEGER NOT NULL DEFAULT 0")
                 con.execute("ALTER TABLE dagboek ADD COLUMN bon TEXT")
+            kolommen = {r["name"] for r in con.execute("PRAGMA table_info(bank)").fetchall()}
+            if "categorie" not in kolommen:  # 0.4.56: soort kosten ('' = nog niet ingedeeld) en btw-tarief
+                con.execute("ALTER TABLE bank ADD COLUMN categorie TEXT NOT NULL DEFAULT ''")
+                con.execute("ALTER TABLE bank ADD COLUMN tarief INTEGER")
+            kolommen = {r["name"] for r in con.execute("PRAGMA table_info(facturen)").fetchall()}
+            if "herinnerd_op" not in kolommen:  # Administratie: laatste betalingsherinnering (geen deel van de vaste factuur)
+                con.execute("ALTER TABLE facturen ADD COLUMN herinnerd_op TEXT")
+                con.execute("ALTER TABLE facturen ADD COLUMN herinneringen INTEGER NOT NULL DEFAULT 0")
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(klanten)").fetchall()}
             if "btw_id" not in kolommen:  # nodig bij btw verlegd (0.4.27)
                 con.execute("ALTER TABLE klanten ADD COLUMN btw_id TEXT NOT NULL DEFAULT ''")
@@ -267,6 +329,9 @@ class Opslag:
             if n:
                 raise OpslagFout("Deze klant heeft facturen en kan daarom niet weg. "
                                  "Je kunt hem wel verbergen.")
+            n = con.execute("SELECT COUNT(*) FROM offertes WHERE klant_id = ?", (klant_id,)).fetchone()[0]
+            if n:
+                raise OpslagFout("Deze klant heeft offertes en kan daarom niet weg. Je kunt hem wel verbergen.")
             n = con.execute("SELECT COUNT(*) FROM dagboek WHERE klant_id = ?", (klant_id,)).fetchone()[0]
             if n:
                 raise OpslagFout("Deze klant staat in het werkdagboek en kan daarom niet weg. "
@@ -566,6 +631,245 @@ class Opslag:
                               (1 if betaald else 0, factuur_id))
             if cur.rowcount == 0:
                 raise OpslagFout("Deze factuur bestaat niet.", 404)
+
+    # ---------- bank (0.4.55) ----------
+    def bank_erbij(self, txs: list[dict]) -> list[int]:
+        """Nieuwe transacties; die er al zijn (zelfde sleutel) slaan we over. -> id's van de nieuwe."""
+        nu = datetime.now().isoformat(timespec="seconds")
+        nieuw = []
+        with self._schrijf() as con:
+            for t in txs:
+                cur = con.execute(
+                    "INSERT OR IGNORE INTO bank (sleutel, rekening, datum, bedrag, naam, tegenrekening, omschrijving, "
+                    "ingelezen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (t["sleutel"], t["rekening"], t["datum"], t["bedrag"], t["naam"], t["tegenrekening"],
+                     t["omschrijving"], nu))
+                if cur.rowcount:
+                    nieuw.append(cur.lastrowid)
+        return nieuw
+
+    def bank_lijst(self, soort: str = "bij", max_: int = 300) -> list[dict]:
+        waar = {"bij": "WHERE b.bedrag > 0", "af": "WHERE b.bedrag < 0"}.get(soort, "")
+        with self._lees() as con:
+            rijen = con.execute(
+                "SELECT b.*, f.nummer AS factuur_nummer FROM bank b LEFT JOIN facturen f ON f.id = b.factuur_id "
+                f"{waar} ORDER BY ((b.bedrag < 0 AND b.categorie = '') OR "
+                "(b.bedrag > 0 AND b.factuur_id IS NULL AND b.genegeerd = 0)) DESC, "  # eerst wat nog moet (Jamie)
+                "b.datum DESC, b.id DESC LIMIT ?", (max_,)).fetchall()
+        return [dict(r) for r in rijen]
+
+    def bank_tx(self, tid: int) -> dict | None:
+        with self._lees() as con:
+            r = con.execute("SELECT * FROM bank WHERE id = ?", (tid,)).fetchone()
+        return dict(r) if r else None
+
+    def bank_tellingen(self) -> dict:
+        with self._lees() as con:
+            r = con.execute(
+                "SELECT COUNT(*) AS alle, SUM(bedrag > 0 AND factuur_id IS NULL AND genegeerd = 0) AS open_bij, "
+                "MAX(datum) AS laatste, MAX(ingelezen) AS ingelezen FROM bank").fetchone()
+        return {"alle": r["alle"] or 0, "open_bij": r["open_bij"] or 0, "laatste": r["laatste"],
+                "ingelezen": r["ingelezen"]}
+
+    def open_voor_bank(self) -> list[dict]:
+        """Facturen die nog betaald kunnen worden: niet betaald, positief, geen creditfactuur, niet gecrediteerd,
+        nog niet aan een banktransactie gekoppeld."""
+        with self._lees() as con:
+            rijen = con.execute(
+                "SELECT f.id, f.nummer, f.datum, f.vervaldatum, f.totaal, f.gegevens FROM facturen f "
+                "WHERE f.betaald = 0 AND f.totaal > 0 AND f.credit_van IS NULL "
+                "AND NOT EXISTS (SELECT 1 FROM facturen c WHERE c.credit_van = f.id) "
+                "AND NOT EXISTS (SELECT 1 FROM bank b WHERE b.factuur_id = f.id) "
+                "ORDER BY f.datum, f.volgnr").fetchall()
+        uit = []
+        for r in rijen:
+            g = json.loads(r["gegevens"])
+            uit.append({"id": r["id"], "nummer": r["nummer"], "datum": r["datum"], "vervaldatum": r["vervaldatum"],
+                        "totaal": r["totaal"], "klant": (g.get("klant") or {}).get("naam", "")})
+        return uit
+
+    def bank_koppel(self, tid: int, factuur_id: int, hoe: str) -> None:
+        """Koppel een bijschrijving aan een factuur en zet die op betaald (één transactie)."""
+        with self._schrijf() as con:
+            t = con.execute("SELECT bedrag, factuur_id FROM bank WHERE id = ?", (tid,)).fetchone()
+            if not t:
+                raise OpslagFout("Deze transactie bestaat niet.", 404)
+            if t["bedrag"] <= 0:
+                raise OpslagFout("Alleen een bijschrijving kan een factuur betalen.")
+            if t["factuur_id"] is not None:
+                raise OpslagFout("Deze transactie is al gekoppeld. Haal die koppeling eerst weg.")
+            f = con.execute("SELECT betaald, totaal, credit_van FROM facturen WHERE id = ?", (factuur_id,)).fetchone()
+            if not f:
+                raise OpslagFout("Deze factuur bestaat niet.", 404)
+            if f["totaal"] <= 0 or f["credit_van"] is not None:
+                raise OpslagFout("Een creditfactuur kun je niet aan een bijschrijving koppelen.")
+            if con.execute("SELECT 1 FROM bank WHERE factuur_id = ?", (factuur_id,)).fetchone():
+                raise OpslagFout("Deze factuur is al aan een andere betaling gekoppeld.")
+            con.execute("UPDATE bank SET factuur_id = ?, hoe = ?, genegeerd = 0 WHERE id = ?", (factuur_id, hoe, tid))
+            con.execute("UPDATE facturen SET betaald = 1 WHERE id = ?", (factuur_id,))
+
+    def bank_ontkoppel(self, tid: int) -> None:
+        with self._schrijf() as con:
+            t = con.execute("SELECT factuur_id FROM bank WHERE id = ?", (tid,)).fetchone()
+            if not t:
+                raise OpslagFout("Deze transactie bestaat niet.", 404)
+            if t["factuur_id"] is None:
+                return
+            con.execute("UPDATE bank SET factuur_id = NULL, hoe = '' WHERE id = ?", (tid,))
+            con.execute("UPDATE facturen SET betaald = 0 WHERE id = ?", (t["factuur_id"],))
+
+    @staticmethod
+    def regel_sleutel(t: dict) -> str:
+        if t.get("tegenrekening"):
+            return "r:" + t["tegenrekening"]
+        naam = re.sub(r"[^0-9a-z]+", " ", (t.get("naam") or "").lower()).strip()
+        naam = re.sub(r"\s+\d+$", "", naam)[:40]  # 'Albert Heijn 1234' -> 'albert heijn'
+        return "n:" + naam if naam else ""
+
+    def bank_deel_in(self, tid: int, categorie: str, tarief: int | None, onthoud: bool) -> int:
+        """Zet de soort kosten van een afschrijving. onthoud: ook voor de nog niet ingedeelde van dezelfde winkel, en
+        voortaan vanzelf. categorie '' = weer leeg. -> aantal aangepaste transacties."""
+        with self._schrijf() as con:
+            t = con.execute("SELECT * FROM bank WHERE id = ?", (tid,)).fetchone()
+            if not t:
+                raise OpslagFout("Deze transactie bestaat niet.", 404)
+            if t["bedrag"] >= 0:
+                raise OpslagFout("Alleen een afschrijving kun je als kosten indelen.")
+            con.execute("UPDATE bank SET categorie = ?, tarief = ? WHERE id = ?", (categorie, tarief, tid))
+            n = 1
+            sleutel = self.regel_sleutel(dict(t))
+            if onthoud and sleutel:
+                if categorie:
+                    con.execute("INSERT INTO bank_regels (sleutel, categorie, tarief) VALUES (?, ?, ?) "
+                                "ON CONFLICT(sleutel) DO UPDATE SET categorie = excluded.categorie, "
+                                "tarief = excluded.tarief", (sleutel, categorie, tarief))
+                else:
+                    con.execute("DELETE FROM bank_regels WHERE sleutel = ?", (sleutel,))
+                if categorie:
+                    for r in con.execute("SELECT id, naam, tegenrekening FROM bank WHERE bedrag < 0 "
+                                         "AND categorie = '' AND id != ?", (tid,)).fetchall():
+                        if self.regel_sleutel(dict(r)) == sleutel:
+                            con.execute("UPDATE bank SET categorie = ?, tarief = ? WHERE id = ?",
+                                        (categorie, tarief, r["id"]))
+                            n += 1
+        return n
+
+    def bank_regels_toepassen(self, ids: list[int]) -> int:
+        """Nieuwe afschrijvingen indelen volgens wat je eerder koos."""
+        if not ids:
+            return 0
+        n = 0
+        with self._schrijf() as con:
+            regels = {r["sleutel"]: (r["categorie"], r["tarief"])
+                      for r in con.execute("SELECT * FROM bank_regels").fetchall()}
+            if not regels:
+                return 0
+            for tid in ids:
+                t = con.execute("SELECT id, bedrag, naam, tegenrekening, categorie FROM bank WHERE id = ?",
+                                (tid,)).fetchone()
+                if t and t["bedrag"] < 0 and not t["categorie"]:
+                    regel = regels.get(self.regel_sleutel(dict(t)))
+                    if regel:
+                        con.execute("UPDATE bank SET categorie = ?, tarief = ? WHERE id = ?", (*regel, tid))
+                        n += 1
+        return n
+
+    def bank_van_jaar(self, jaar: int) -> list[dict]:
+        with self._lees() as con:
+            return [dict(r) for r in con.execute("SELECT b.*, f.nummer AS factuur_nummer FROM bank b LEFT JOIN facturen f "
+                                                 "ON f.id = b.factuur_id WHERE b.datum BETWEEN ? AND ? ORDER BY b.datum, b.id",
+                                                 (f"{jaar}-01-01", f"{jaar}-12-31")).fetchall()]
+
+    def jaren(self) -> list[int]:
+        with self._lees() as con:
+            r1 = [r[0] for r in con.execute("SELECT DISTINCT jaar FROM facturen").fetchall()]
+            r2 = [int(r[0]) for r in con.execute("SELECT DISTINCT substr(datum, 1, 4) FROM bank").fetchall() if r[0]]
+        return sorted(set(r1 + r2), reverse=True)
+
+    # ---------- offertes (0.4.57) ----------
+    def maak_offerte(self, jaar: int, datum: str, geldig_tot: str, klant_id: int, gegevens: dict, totaal: int,
+                     aanvraag: str | None) -> int:
+        gemaakt = datetime.now().isoformat(timespec="seconds")
+        with self._schrijf() as con:
+            if aanvraag:
+                r = con.execute("SELECT id FROM offertes WHERE aanvraag = ?", (aanvraag,)).fetchone()
+                if r:
+                    return r["id"]
+            r = con.execute("SELECT MAX(volgnr) FROM offertes WHERE jaar = ?", (jaar,)).fetchone()
+            volgnr = (r[0] or 0) + 1
+            if volgnr > MAX_VOLGNR:
+                raise OpslagFout("Er kunnen dit jaar geen offertes meer bij.")
+            nummer = f"OF-{jaar}-{volgnr:04d}"
+            cur = con.execute(
+                "INSERT INTO offertes (jaar, volgnr, nummer, datum, vervaldatum, klant_id, gegevens, totaal, aanvraag, "
+                "gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (jaar, volgnr, nummer, datum, geldig_tot, klant_id, json.dumps(gegevens), totaal, aanvraag, gemaakt))
+            return cur.lastrowid
+
+    @staticmethod
+    def _offerte_uit_rij(r) -> dict:
+        o = dict(r)
+        o["gegevens"] = json.loads(o["gegevens"])
+        o["gemaild"] = bool(o["gemaild"])
+        return o
+
+    _OFFERTE_SQL = "SELECT o.*, f.nummer AS factuur_nummer FROM offertes o LEFT JOIN facturen f ON f.id = o.factuur_id"
+
+    def offerte(self, oid: int) -> dict | None:
+        with self._lees() as con:
+            r = con.execute(self._OFFERTE_SQL + " WHERE o.id = ?", (oid,)).fetchone()
+        return self._offerte_uit_rij(r) if r else None
+
+    def offertes(self) -> list[dict]:
+        with self._lees() as con:
+            rijen = con.execute(self._OFFERTE_SQL + " ORDER BY o.jaar DESC, o.volgnr DESC").fetchall()
+        return [self._offerte_uit_rij(r) for r in rijen]
+
+    def zet_offerte_status(self, oid: int, status: str) -> None:
+        with self._schrijf() as con:
+            r = con.execute("SELECT factuur_id FROM offertes WHERE id = ?", (oid,)).fetchone()
+            if not r:
+                raise OpslagFout("Deze offerte bestaat niet.", 404)
+            if r["factuur_id"] is not None and status != "geaccepteerd":
+                raise OpslagFout("Van deze offerte is al een factuur gemaakt; hij blijft geaccepteerd.")
+            con.execute("UPDATE offertes SET status = ? WHERE id = ?", (status, oid))
+
+    def zet_offerte_token(self, oid: int, token_hash: str) -> None:
+        with self._schrijf() as con:
+            con.execute("UPDATE offertes SET token_hash = ? WHERE id = ?", (token_hash, oid))
+
+    def offerte_antwoord(self, oid: int, status: str) -> bool:
+        """Antwoord van de klant via de link: alleen als hij nog open staat. -> True als het gezet is."""
+        with self._schrijf() as con:
+            cur = con.execute("UPDATE offertes SET status = ?, antwoord_op = ? WHERE id = ? AND status = 'open'",
+                              (status, datetime.now().isoformat(timespec="seconds"), oid))
+            return cur.rowcount == 1
+
+    def offerte_gefactureerd(self, oid: int, factuur_id: int) -> None:
+        with self._schrijf() as con:
+            con.execute("UPDATE offertes SET factuur_id = ?, status = 'geaccepteerd' WHERE id = ? AND factuur_id IS NULL",
+                        (factuur_id, oid))
+
+    def zet_offerte_mailstatus(self, oid: int, gelukt: bool, aan: str, fout: str) -> None:
+        with self._schrijf() as con:
+            if gelukt:
+                con.execute("UPDATE offertes SET gemaild = 1, gemaild_aan = ?, mail_fout = '' WHERE id = ?", (aan, oid))
+            else:
+                con.execute("UPDATE offertes SET mail_fout = ? WHERE id = ?", (fout, oid))
+
+    def bank_negeer(self, tid: int, negeer: bool) -> None:
+        with self._schrijf() as con:
+            cur = con.execute("UPDATE bank SET genegeerd = ? WHERE id = ? AND factuur_id IS NULL",
+                              (1 if negeer else 0, tid))
+            if cur.rowcount == 0:
+                if not con.execute("SELECT 1 FROM bank WHERE id = ?", (tid,)).fetchone():
+                    raise OpslagFout("Deze transactie bestaat niet.", 404)
+                raise OpslagFout("Deze transactie is gekoppeld. Haal die koppeling eerst weg.")
+
+    def zet_herinnerd(self, factuur_id: int) -> None:
+        with self._schrijf() as con:
+            con.execute("UPDATE facturen SET herinnerd_op = ?, herinneringen = herinneringen + 1 WHERE id = ?",
+                        (datetime.now().isoformat(timespec="seconds"), factuur_id))
 
     def zet_mailstatus(self, factuur_id: int, gelukt: bool, aan: str, fout: str) -> None:
         with self._schrijf() as con:

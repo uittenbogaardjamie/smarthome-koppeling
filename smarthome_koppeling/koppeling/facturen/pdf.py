@@ -151,6 +151,9 @@ def betaalzin(f: dict) -> str:
     g = f["gegevens"]
     afz = g["afzender"]
     totaal = geld.totalen(g["regels"], zonder_btw(g["regeling"]))["totaal"]
+    if g.get("offerte"):  # Administratie 0.4.57
+        return (f"Deze offerte is geldig tot {datum_tekst(f['vervaldatum'])}. Gaat u akkoord? Laat het ons weten, "
+                f"dan plannen we het werk in. Na afloop ontvangt u een factuur.")
     if g.get("credit_bij"):
         return (f"Het bedrag van {geld.euro(-totaal)} wordt met u verrekend of aan u "
                 f"terugbetaald.")
@@ -378,6 +381,7 @@ def _bouw(f: dict, logo: bytes | None):
     verlegd = regeling == "verlegd"
     t = geld.totalen(g["regels"], zonder)
     credit = bool(g.get("credit_bij"))
+    offerte = bool(g.get("offerte"))
     st = stijl(g.get("stijl"))
     hoofd, accent = st["hoofd"], st["accent"]
     maten = jpeg_maten(logo) if logo and len(logo) <= LOGO_MAX_BYTES else None
@@ -407,7 +411,7 @@ def _bouw(f: dict, logo: bytes | None):
         links_onder = doc.y
 
     # Rechts boven: titel en de eigen gegevens
-    doc.cel(100, 90, 10, "CREDITFACTUUR" if credit else "FACTUUR", True, 21, hoofd, "R", marge=0,
+    doc.cel(100, 90, 10, "OFFERTE" if offerte else ("CREDITFACTUUR" if credit else "FACTUUR"), True, 21, hoofd, "R", marge=0,
             y=boven - 1, spatie=2.2)
     yr = boven + 12
     for tekst, vet in ((afz.get("bedrijfsnaam", ""), True), (afz.get("adres", ""), False),
@@ -421,7 +425,7 @@ def _bouw(f: dict, logo: bytes | None):
     # Klant links, factuurgegevens rechts in een licht vlak
     y = max(links_onder, yr, 50.0) + 10
     doc.y = y
-    doc.cel(_LINKS, 90, 5, "FACTUUR AAN", True, 8, accent, spatie=1.2)
+    doc.cel(_LINKS, 90, 5, "OFFERTE VOOR" if offerte else "FACTUUR AAN", True, 8, accent, spatie=1.2)
     doc.y += 6
     doc.alinea(_LINKS, 90, 5.6, schoon(klant.get("naam", "")), True, 11.5, _ZWART)
     for regel in (klant.get("adres", ""), f"{klant.get('postcode', '')}  {klant.get('plaats', '')}".strip(),
@@ -435,6 +439,9 @@ def _bouw(f: dict, logo: bytes | None):
     meta = [("Factuurnummer", f["nummer"]), ("Factuurdatum", datum_tekst(f["datum"]))]
     if not credit:
         meta.append(("Vervaldatum", datum_tekst(f["vervaldatum"])))
+    if offerte:
+        meta = [("Offertenummer", f["nummer"]), ("Datum", datum_tekst(f["datum"])),
+                ("Geldig tot", datum_tekst(f["vervaldatum"]))]
     hoog_meta = 6 + 6 * len(meta)
     doc.op = 0
     doc.vlak(112, y, 78, hoog_meta, _meng(accent, 0.13))
@@ -553,7 +560,7 @@ def _bouw(f: dict, logo: bytes | None):
     doc.cel(150, 39, 11, schoon(geld.euro(t["totaal"])), True, 13, _WIT, "R", marge=0)
     doc.y += 11 + 9
 
-    doc.cel(_LINKS, 90, 5, "BETALING", True, 8, accent, spatie=1.2)
+    doc.cel(_LINKS, 90, 5, "AKKOORD" if offerte else "BETALING", True, 8, accent, spatie=1.2)
     doc.y += 6
     doc.alinea(_LINKS, 170, 5.6, zin, False, 10.5, _ZWART)
     if extra:
@@ -564,7 +571,7 @@ def _bouw(f: dict, logo: bytes | None):
     if g.get("concept"):
         _concept_stempel(doc)
 
-    titel = schoon(("Creditfactuur " if credit else "Factuur ") + f["nummer"])
+    titel = schoon(("Offerte " if offerte else "Creditfactuur " if credit else "Factuur ") + f["nummer"])
     return (doc, titel, schoon(afz.get("bedrijfsnaam", "")), f.get("gemaakt") or g.get("gemaakt") or f.get("datum"),
             logo, maten, bool(g.get("concept")))
 

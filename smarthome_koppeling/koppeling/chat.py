@@ -74,8 +74,9 @@ FACTUREN_LOKAAL = {"index.html": "text/html; charset=utf-8", "app.js": "text/jav
                    "manifest.webmanifest": "application/manifest+json"}
 FACTUREN_PDF = re.compile(r"^/lokaal/facturen/pdf/(\d{1,12})$")
 FACTUREN_CONCEPT = re.compile(r"^/lokaal/facturen/pdf/concept/([A-Za-z0-9_-]{16,64})$")  # 0.4.44: voorbeeld-pdf
+FACTUREN_OFFERTE = re.compile(r"^/lokaal/facturen/pdf/offerte/(\d{1,12})$")  # 0.4.56: Administratie, offertes
 FACTUREN_METHODEN = ("GET", "POST", "PUT", "DELETE")
-MAX_FACTUREN = 100 * 1024  # per ws-bericht van dit type
+MAX_FACTUREN = 2 * 1024 * 1024  # per ws-bericht van dit type (0.4.56: een bankafschrift, ingepakt, past erin)
 FACTUREN_TEGELIJK = 3  # per scherm; mail versturen kan ~20 s duren, de andere berichten wachten daar niet op
 ZIN_FACTUREN_SLOT = "Facturen staat niet aan voor dit huis."
 ZIN_FACTUREN_STUK = "Facturen is nu niet beschikbaar. De rest van Jouw slimme huis werkt gewoon."
@@ -467,7 +468,8 @@ class ChatServer:
                 return _tekst(404, "niet gevonden")
         m = FACTUREN_PDF.match(pad)
         mc = None if m else FACTUREN_CONCEPT.match(pad)
-        if not (m or mc):
+        mo = None if (m or mc) else FACTUREN_OFFERTE.match(pad)
+        if not (m or mc or mo):
             return _tekst(404, "niet gevonden")
         hid, _ = self._wie(h)
         try:
@@ -482,6 +484,8 @@ class ChatServer:
             try:
                 if m:
                     inhoud, bestandsnaam = await asyncio.to_thread(mod.pdf_voor, int(m.group(1)))
+                elif mo:
+                    inhoud, bestandsnaam = await asyncio.to_thread(mod.offerte_pdf, int(mo.group(1)))
                 else:
                     inhoud, bestandsnaam = await asyncio.to_thread(mod.concept_pdf, mc.group(1))
             except Exception as e:  # noqa: BLE001

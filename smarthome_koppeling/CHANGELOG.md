@@ -1,5 +1,15 @@
 # Wijzigingen
 
+## 0.4.56
+
+- **Facturen wordt Administratie:** alles van Facturen blijft (dagboek, facturen, klanten, projecten, WhatsApp-werkbon). Er komt bij:
+  - **Overzicht** met **Te doen** bovenaan (te late facturen, afschrijvingen indelen, geaccepteerde offertes), omzet, kosten, winst en btw per kwartaal, en een download voor de boekhouder.
+  - **Offertes**: maken, mailen, op geaccepteerd of afgewezen zetten, en met één knop een factuur ervan maken.
+  - **Bank**: een afschrift van je bank inlezen (CAMT.053 of CSV). Betaalde facturen gaan vanzelf op betaald, kosten deel je in per soort.
+  - Bij **Facturen**: per factuur **betaald**, **open** of **te laat**, knoppen Open / Te laat / Betaald, zoeken, en **Stuur herinnering** bij een te late factuur.
+  - Op de telefoon een balk onderin. Wie het dagboek gebruikt, begint zoals altijd in het **Dagboek**.
+- Je gegevens blijven staan: er komen alleen nieuwe vakjes en lijsten bij. Je kleuren blijven hetzelfde.
+
 ## 0.4.54
 
 - **Facturen, particuliere klanten:** bij een klant kun je aanvinken **Dit is een particulier**. Particulieren staan in Klanten in een eigen mapje en in de keuzelijsten onder Particulieren. In het dagboek hoef je voor een particulier geen project te kiezen: de factuur gaat naar die persoon, met diens adres. Werk je voor een bedrijf bij een particulier, dan blijft het project **Particulier** onder die klant gewoon bestaan.

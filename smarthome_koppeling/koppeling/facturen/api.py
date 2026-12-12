@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import hmac
 import logging
 import os
 import re
@@ -25,9 +26,10 @@ import time
 import traceback
 from datetime import date, timedelta
 from pathlib import Path
+import zlib
 from urllib.parse import parse_qs
 
-from . import geld, mail
+from . import bank, geld, mail, overzicht
 from .db import Opslag, OpslagFout
 from .pdf import STANDAARD_STIJL, STIJLEN, jpeg_maten, maak_beeld, maak_pdf, pdf_bestandsnaam, zonder_btw
 
@@ -217,7 +219,14 @@ REGEL_IN = (("omschrijving", _tekst(), ""), ("aantal", _tekst(30, kaal=True), ""
 BEREKEN_IN = (("regels", _lijst(REGEL_IN, 0, 50), []),)
 FACTUUR_IN = (("klant_id", _geheel(), VERPLICHT), ("datum", _datum, VERPLICHT),
               ("regels", _lijst(REGEL_IN, 1, 50), VERPLICHT), ("ook_naar_klant", _janee, False),
-              ("aanvraag", _aanvraag, None), ("dagboek", _ids(), None))
+              ("aanvraag", _aanvraag, None), ("dagboek", _ids(), None),
+              # Administratie 0.4.57: offerte maken (zelfde invoer) en een factuur van een offerte
+              ("offerte", _janee, False), ("geldig_dagen", _of_niets(_geheel(1, 365)), None),
+              ("offerte_id", _of_niets(_geheel(1)), None))
+OFFERTE_STATUS_IN = (("status", _keuze("open", "geaccepteerd", "afgewezen"), VERPLICHT),)
+OFFERTE_GELDIG = 30  # dagen, als je niets kiest
+OFFERTE_RE = re.compile(r"^OF-\d{4}-\d{4}$")
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{30,64}$")
 # eenheid van een soort werk (0.4.45): de prijs geldt per stuk, per meter, per m² of per uur
 EENHEDEN = ("stuk", "m", "m2", "uur")
 EENHEID_KORT = {"stuk": "", "m": "m", "m2": "m²", "uur": "uur"}
@@ -280,6 +289,16 @@ PROJECT_WIJZIG_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("klaar", _
                      ("prijzen", _prijslijst, None))
 STARTNUMMER_IN = (("jaar", _geheel(2000, 2099), VERPLICHT), ("volgnr", _geheel(1, 9999), VERPLICHT))
 BETAALD_IN = (("betaald", _janee, VERPLICHT),)
+# Bank (0.4.55): het bestand als gzip in base64 (de browser pakt het in; xml krimpt zo'n 10x) of als gewone tekst.
+BANK_GZ_MAX = 1_400_000      # tekens base64
+BANK_BESTAND_MAX = 8_000_000  # bytes uitgepakt
+BANK_IN = (("naam", _tekst(120), ""), ("gz", _of_niets(_tekst(BANK_GZ_MAX, kaal=True)), None),
+           ("tekst", _of_niets(_tekst(BANK_GZ_MAX, kaal=True)), None))
+BANK_KOPPEL_IN = (("factuur_id", _geheel(1), VERPLICHT),)
+BANK_NEGEER_IN = (("genegeerd", _janee, VERPLICHT),)
+# 0.4.56: afschrijving indelen. categorie '' = weer leeg; tarief None = het standaardtarief van de soort.
+BANK_DEEL_IN = (("categorie", _keuze("", *overzicht.CATEGORIEEN), VERPLICHT),
+                ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("onthoud", _janee, True))
 MAIL_IN = (("ook_naar_klant", _janee, False),)
 LOGO_IN = (("data", _tekst(4 * LOGO_MAX, min_lengte=1, kaal=True), VERPLICHT),)  # te groot: nette zin bij het lezen
 KLANTVELDEN = ("naam", "adres", "postcode", "plaats", "email", "btw_id")
@@ -297,6 +316,7 @@ VELDNAMEN = {
     "werksoort_id": "Soort werk", "notitie": "Notitie", "dagboek": "Werkdagboek",
     "project_id": "Project", "aannemer": "Aannemer", "van": "Van", "tot": "Tot", "items": "Wat je gedaan hebt",
     "eigen_prijzen": "Eigen prijzen", "apart": "Elke handeling apart", "prijzen": "Prijzen", "klaar": "Klaar", "stijl": "Stijl", "data": "Logo",
+    "gz": "Bestand", "tekst": "Bestand", "genegeerd": "Negeren", "categorie": "Soort kosten", "onthoud": "Onthouden",
 }
 DAGEN = ("ma", "di", "wo", "do", "vr", "za", "zo")
 MAANDEN_KORT = ("jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec")
@@ -389,6 +409,7 @@ def _factuur_naar_buiten(f: dict) -> dict:
         "credit_nummer": f.get("credit_nummer"),
         "gemaild": f["gemaild"], "gemaild_aan": f["gemaild_aan"], "gemaild_op": f["gemaild_op"],
         "mail_fout": f["mail_fout"], "betaald": f["betaald"],
+        "herinnerd_op": f.get("herinnerd_op"), "herinneringen": f.get("herinneringen") or 0,
         "klant_heeft_email": bool(g["klant"].get("email")),
     }
 
@@ -552,8 +573,13 @@ class Facturen:
     """Eén per kastje. datamap: <datamap van de add-on>/facturen. wachtwoord: functie die het mailwachtwoord geeft
     (uit de add-on-optie; elke keer opnieuw gevraagd, nooit bewaard). verzender: alleen voor de tests."""
 
-    def __init__(self, datamap: str | Path, verzender=None, wachtwoord=None):
+    def __init__(self, datamap: str | Path, verzender=None, wachtwoord=None, akkoord_link=None, mail_extra=None):
         self.datamap = Path(datamap)
+        # mail_extra() -> dict of None (Administratie 12-12): instellingen die boven de opgeslagen gaan, bijv. als de
+        # mail via een gekoppelde Outlook loopt (mail_via, mail_afzender). Wordt nooit opgeslagen.
+        self.mail_extra = mail_extra
+        # akkoord_link(offerte_id, token) -> url waar de klant de offerte accepteert (alleen in Administratie-web)
+        self.akkoord_link = akkoord_link
         self.opslag = Opslag(self.datamap)
         self.verzender = verzender or mail.SmtpVerzender()
         mail.zet_wachtwoord_bron(wachtwoord)
@@ -604,9 +630,12 @@ class Facturen:
         fi = gevonden[1]
         inst, klant, kor, goed = self._controleer(fi)  # opnieuw: de klant of instellingen kunnen veranderd zijn
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
+        g = {**self._gegevens(inst, klant, goed), "concept": True, "bonnen": self._bonnen_namen(fi)}
+        if fi.get("offerte"):
+            verval = fi["datum"] + timedelta(days=fi.get("geldig_dagen") or OFFERTE_GELDIG)
+            g.update(offerte=True, bonnen=[])
         f = {"nummer": "Concept", "datum": fi["datum"].isoformat(), "vervaldatum": verval.isoformat(),
-             "gegevens": {**self._gegevens(inst, klant, goed), "concept": True, "bonnen": self._bonnen_namen(fi)},
-             "gemaakt": None}
+             "gegevens": g, "gemaakt": None}
         return f
 
     def _concept_bewaar(self, fi: dict) -> str:
@@ -625,7 +654,13 @@ class Facturen:
 
     # ----- intern
     def _instellingen(self) -> dict:
-        return {**STANDAARD_INSTELLINGEN, **self.opslag.instellingen()}
+        inst = {**STANDAARD_INSTELLINGEN, **self.opslag.instellingen()}
+        extra = self.mail_extra() if self.mail_extra else None
+        if isinstance(extra, dict):
+            inst.update(extra)
+            if not inst.get("mail_eigen_adres"):
+                inst["mail_eigen_adres"] = inst.get("mail_afzender", "")
+        return inst
 
     def _pdf_pad(self, f: dict) -> Path:
         nummer = f["nummer"]
@@ -772,9 +807,63 @@ class Facturen:
         if n == 3 and d[0] == "facturen" and d[2] == "mail" and m == "POST":
             factuur_id = _id(d[1], "factuur_id")
             return self._mail_opnieuw(factuur_id, _lees(MAIL_IN, body))
+        if n == 3 and d[0] == "facturen" and d[2] == "herinnering" and m == "POST":
+            return self._herinnering(_id(d[1], "factuur_id"))
         if n == 3 and d[0] == "facturen" and d[2] == "credit" and m == "POST":
             factuur_id = _id(d[1], "factuur_id")
             return self._creditfactuur(factuur_id, _lees(MAIL_IN, body))
+
+        # ----- offertes (0.4.57)
+        if d == ["offertes"] and m == "GET":
+            return [self._offerte_naar_buiten(o) for o in self.opslag.offertes()]
+        if d == ["offertes"] and m == "POST":
+            fi = _lees(FACTUUR_IN, body)
+            return self._maak_offerte(fi)
+        if n == 2 and d[0] == "offertes" and m == "GET":
+            return self._offerte_naar_buiten(self._haal_offerte(_id(d[1], "offerte_id")))
+        if n == 3 and d[0] == "offertes" and d[2] == "beeld" and m == "GET":
+            o = self._haal_offerte(_id(d[1], "offerte_id"))
+            return {"paginas": maak_beeld(o, self._logo_bytes(o["gegevens"].get("logo")))}
+        if n == 3 and d[0] == "offertes" and d[2] == "status" and m == "PUT":
+            oid = _id(d[1], "offerte_id")
+            self.opslag.zet_offerte_status(oid, _lees(OFFERTE_STATUS_IN, body)["status"])
+            return self._offerte_naar_buiten(self._haal_offerte(oid))
+        if n == 3 and d[0] == "offertes" and d[2] == "mail" and m == "POST":
+            o = self._haal_offerte(_id(d[1], "offerte_id"))
+            uit = self._mail_offerte(o, _lees(MAIL_IN, body)["ook_naar_klant"])
+            return {"offerte": self._offerte_naar_buiten(self._haal_offerte(o["id"])), "mail": uit}
+        if n == 3 and d[0] == "offertes" and d[2] == "voorstel" and m == "GET":
+            return self._offerte_voorstel(self._haal_offerte(_id(d[1], "offerte_id")))
+
+        # ----- bank (0.4.55)
+        if d == ["bank"] and m == "GET":
+            return self._bank_overzicht(query)
+        if d == ["bank", "inlezen"] and m == "POST":
+            return self._bank_inlezen(_lees(BANK_IN, body))
+        if n == 3 and d[0] == "bank" and d[2] == "koppel" and m == "PUT":
+            tid = _id(d[1], "transactie_id")
+            self.opslag.bank_koppel(tid, _lees(BANK_KOPPEL_IN, body)["factuur_id"], "hand")
+            return self._bank_overzicht(query)
+        if n == 3 and d[0] == "bank" and d[2] == "koppel" and m == "DELETE":
+            self.opslag.bank_ontkoppel(_id(d[1], "transactie_id"))
+            return self._bank_overzicht(query)
+        if n == 3 and d[0] == "bank" and d[2] == "soort" and m == "PUT":
+            b = _lees(BANK_DEEL_IN, body)
+            c = b["categorie"]
+            tarief = b["tarief"] if b["tarief"] is not None else (overzicht.KOSTEN[c][1] if c in overzicht.KOSTEN else None)
+            if c not in overzicht.KOSTEN:
+                tarief = None
+            aantal = self.opslag.bank_deel_in(_id(d[1], "transactie_id"), c, tarief, b["onthoud"])
+            return {**self._bank_overzicht(query), "ingedeeld": aantal}
+        # ----- overzicht (0.4.56)
+        if d == ["overzicht"] and m == "GET":
+            return self._overzicht(query)
+        if d == ["overzicht", "export"] and m == "GET":
+            jaar, o, facturen, bankrijen, kor = self._overzicht_basis(query)
+            return {"naam": f"administratie-{jaar}.csv", "tekst": overzicht.export_csv(o, facturen, bankrijen, kor)}
+        if n == 3 and d[0] == "bank" and d[2] == "negeer" and m == "PUT":
+            self.opslag.bank_negeer(_id(d[1], "transactie_id"), _lees(BANK_NEGEER_IN, body)["genegeerd"])
+            return self._bank_overzicht(query)
 
         # ----- werkdagboek (0.4.24)
         if d == ["werksoorten"] and m == "GET":
@@ -1050,6 +1139,90 @@ class Facturen:
                 "totaal_tekst": geld.euro(sum(geld.regel_bedrag(r["aantal"], r["prijs"]) for r in rijen)),
                 "onkosten": v["onkosten"], "bonnen": sum(1 for r in rijen if r.get("bon"))}
 
+    # ----- bank (0.4.55)
+    def _bank_inlezen(self, b: dict) -> dict:
+        if (b["gz"] is None) == (b["tekst"] is None):
+            raise Fout("Kies een bestand.")
+        if b["gz"] is not None:
+            try:
+                ingepakt = base64.b64decode(b["gz"], validate=True)
+                d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                data = d.decompress(ingepakt, BANK_BESTAND_MAX + 1)
+            except (binascii.Error, zlib.error, ValueError):
+                raise Fout("Het bestand kwam niet goed aan. Probeer het nog eens.") from None
+            if len(data) > BANK_BESTAND_MAX or d.unconsumed_tail:
+                raise Fout("Dit bestand is te groot. Kies een kortere periode.")
+        else:
+            data = b["tekst"].encode("utf-8")
+        try:
+            soort, txs = bank.lees_bestand(data)
+        except bank.BankFout as e:
+            raise Fout(e.zin) from None
+        if not txs:
+            raise Fout("In dit bestand staan geen transacties.")
+        nieuw = set(self.opslag.bank_erbij(bank.met_sleutels(txs)))
+        ingedeeld = self.opslag.bank_regels_toepassen(sorted(nieuw))
+        gekoppeld = []
+        for t in sorted((x for x in self.opslag.bank_lijst("bij", max_=10_000) if x["id"] in nieuw),
+                        key=lambda x: (x["datum"], x["id"])):
+            v = bank.voorstel(t, self.opslag.open_voor_bank())
+            if v and v["zeker"]:
+                try:
+                    self.opslag.bank_koppel(t["id"], v["factuur_id"], "vanzelf: " + v["reden"])
+                    gekoppeld.append(v["nummer"])
+                except OpslagFout:
+                    pass
+        log.info("bank: bestand ingelezen (%s, %d transacties, %d nieuw, %d vanzelf gekoppeld)",
+                 soort, len(txs), len(nieuw), len(gekoppeld))
+        return {"formaat": soort, "aantal": len(txs), "nieuw": len(nieuw), "al_bekend": len(txs) - len(nieuw),
+                "gekoppeld": gekoppeld, "ingedeeld": ingedeeld, **self._bank_overzicht("")}
+
+    def _bank_overzicht(self, query: str) -> dict:
+        q = parse_qs(query or "")
+        soort = (q.get("soort") or ["bij"])[0]
+        if soort not in ("bij", "af", "alles"):
+            soort = "bij"
+        open_ = self.opslag.open_voor_bank()
+        lijst = []
+        for t in self.opslag.bank_lijst(soort):
+            v = None
+            if t["factuur_id"] is None and not t["genegeerd"] and t["bedrag"] > 0:
+                v = bank.voorstel(t, open_)
+            lijst.append({
+                "id": t["id"], "datum": t["datum"], "bedrag": t["bedrag"], "bedrag_tekst": geld.euro(t["bedrag"]),
+                "naam": t["naam"], "tegenrekening": t["tegenrekening"], "omschrijving": t["omschrijving"],
+                "factuur": {"id": t["factuur_id"], "nummer": t["factuur_nummer"]} if t["factuur_id"] else None,
+                "hoe": t["hoe"], "genegeerd": bool(t["genegeerd"]),
+                "categorie": t.get("categorie") or "", "tarief": t.get("tarief"),
+                "voorstel": v and {"factuur_id": v["factuur_id"], "nummer": v["nummer"], "reden": v["reden"]}})
+        return {"soort": soort, "transacties": lijst, "tellingen": self.opslag.bank_tellingen(),
+                "categorieen": [{"categorie": c, "naam": overzicht.categorie_naam(c),
+                                 "tarief": overzicht.KOSTEN[c][1] if c in overzicht.KOSTEN else None,
+                                 "kosten": c in overzicht.KOSTEN} for c in overzicht.CATEGORIEEN],
+                "open_facturen": [{"id": f["id"], "nummer": f["nummer"], "klant": f["klant"], "datum": f["datum"],
+                                   "totaal_tekst": geld.euro(f["totaal"])} for f in open_]}
+
+    def _overzicht_basis(self, query: str):
+        q = parse_qs(query or "")
+        jaren = self.opslag.jaren()
+        try:
+            jaar = int((q.get("jaar") or [""])[0])
+        except ValueError:
+            jaar = jaren[0] if jaren else date.today().year
+        if not 2000 <= jaar <= 2099:
+            raise Fout("Dit jaar kan niet.")
+        kor = self._instellingen().get("btw_regeling") == "kor"
+        facturen = self.opslag.facturen()
+        bankrijen = self.opslag.bank_van_jaar(jaar)
+        return jaar, overzicht.bereken(facturen, bankrijen, kor, jaar), facturen, bankrijen, kor
+
+    def _overzicht(self, query: str) -> dict:
+        jaar, o, _, _, _ = self._overzicht_basis(query)
+        jaren = self.opslag.jaren()
+        if jaar not in jaren:
+            jaren = sorted(set(jaren + [jaar]), reverse=True)
+        return {**o, "jaren": jaren}
+
     def _status(self) -> dict:
         inst = self._instellingen()
         return {"ingesteld": _is_ingesteld(inst),
@@ -1059,11 +1232,15 @@ class Facturen:
 
     def _lees_instellingen(self) -> dict:
         inst = self._instellingen()
+        reden = mail.nog_niet_ingesteld(inst)
+        if inst.get("mail_via"):  # gekoppelde Outlook: toon de opgeslagen velden, anders worden ze bij bewaren overschreven
+            inst = {**inst, **{k: v for k, v in {**STANDAARD_INSTELLINGEN, **self.opslag.instellingen()}.items()
+                               if k in ("mail_server", "mail_gebruiker", "mail_afzender", "mail_eigen_adres")}}
         return {**inst, "kor_zin_standaard": KOR_ZIN, "logo": inst.get("logo") or "",
                 "stijlen": [{"id": k, "naam": v["naam"], "hoofd": "#%02X%02X%02X" % v["hoofd"],
                              "accent": "#%02X%02X%02X" % v["accent"]} for k, v in STIJLEN.items()],
                 "wachtwoord_aanwezig": bool(mail.wachtwoord()),
-                "mail_reden": mail.nog_niet_ingesteld(inst),
+                "mail_reden": reden,
                 "ingesteld": _is_ingesteld(inst)}
 
     def _bewaar_instellingen(self, waarden: dict) -> dict:
@@ -1131,6 +1308,10 @@ class Facturen:
         inst, klant, kor, goed = self._controleer(fi)
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
         nf = self.opslag.volgend_nummer(fi["datum"].year)
+        if fi.get("offerte"):
+            verval = fi["datum"] + timedelta(days=fi.get("geldig_dagen") or OFFERTE_GELDIG)
+            al = [o["volgnr"] for o in self.opslag.offertes() if o["jaar"] == fi["datum"].year]
+            nf = {"jaar": f"OF-{fi['datum'].year}", "volgnr": max(al, default=0) + 1}
         return {"klant": {k: klant.get(k, "") for k in KLANTVELDEN},
                 "datum": fi["datum"].isoformat(), "vervaldatum": verval.isoformat(),
                 "regeling": inst["btw_regeling"],
@@ -1153,10 +1334,135 @@ class Facturen:
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
         gegevens = {**self._gegevens(inst, klant, goed), "bonnen": self._bonnen_namen(fi)}
         totaal = geld.totalen(goed, kor)["totaal"]
+        if fi.get("offerte_id"):  # factuur van een offerte: moet bij dezelfde klant horen en nog niet gefactureerd
+            o = self._haal_offerte(fi["offerte_id"])
+            if o["klant_id"] != klant["id"]:
+                raise Fout("Deze offerte hoort bij een andere klant.")
+            if o["factuur_id"] is not None:
+                raise Fout(f"Van offerte {o['nummer']} is al een factuur gemaakt.", 409)
+            gegevens["offerte_bij"] = o["nummer"]
         fid = self.opslag.maak_factuur(fi["datum"].year, fi["datum"].isoformat(), verval.isoformat(),
                                        klant["id"], gegevens, totaal, aanvraag=fi["aanvraag"],
                                        dagboek=fi.get("dagboek"))
+        if fi.get("offerte_id"):
+            self.opslag.offerte_gefactureerd(fi["offerte_id"], fid)
         return self._na_maken(fid, fi["ook_naar_klant"])
+
+    # ----- offertes (0.4.57)
+    def _haal_offerte(self, oid: int) -> dict:
+        o = self.opslag.offerte(oid)
+        if not o:
+            raise Fout("Deze offerte bestaat niet.", 404)
+        return o
+
+    def _offerte_naar_buiten(self, o: dict) -> dict:
+        g = o["gegevens"]
+        t = geld.totalen(g["regels"], zonder_btw(g["regeling"]))
+        verlopen = o["status"] == "open" and o["vervaldatum"] < date.today().isoformat()
+        return {"id": o["id"], "nummer": o["nummer"], "datum": o["datum"], "geldig_tot": o["vervaldatum"],
+                "klant_id": o["klant_id"], "klant": g["klant"], "totalen": _totalen_tekst(t),
+                "status": o["status"], "verlopen": verlopen, "antwoord_op": o.get("antwoord_op"),
+                "factuur": {"id": o["factuur_id"], "nummer": o.get("factuur_nummer")} if o["factuur_id"] else None,
+                "gemaild": o["gemaild"], "gemaild_aan": o["gemaild_aan"], "mail_fout": o["mail_fout"],
+                "klant_heeft_email": bool(g["klant"].get("email")),
+                "regels": [{"omschrijving": r["omschrijving"], "aantal_tekst": geld.aantal_tekst(r["aantal"]),
+                            "prijs_tekst": geld.euro(r["prijs"]),
+                            "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"]))}
+                           for r in g["regels"]]}
+
+    def _maak_offerte(self, fi: dict) -> dict:
+        fi["dagboek"] = None
+        inst, klant, kor, goed = self._controleer(fi)
+        geldig = fi["datum"] + timedelta(days=fi.get("geldig_dagen") or OFFERTE_GELDIG)
+        gegevens = {**self._gegevens(inst, klant, goed), "offerte": True}
+        totaal = geld.totalen(goed, kor)["totaal"]
+        oid = self.opslag.maak_offerte(fi["datum"].year, fi["datum"].isoformat(), geldig.isoformat(), klant["id"],
+                                       gegevens, totaal, fi["aanvraag"])
+        o = self._haal_offerte(oid)
+        if o["gemaild"]:
+            return {"offerte": self._offerte_naar_buiten(o), "mail": {"gelukt": True, "melding": "De offerte was al gemaakt en gemaild."}}
+        uit = self._mail_offerte(o, fi["ook_naar_klant"])
+        return {"offerte": self._offerte_naar_buiten(self._haal_offerte(oid)), "mail": uit}
+
+    def offerte_pdf(self, oid: int) -> tuple[bytes, str]:
+        o = self._haal_offerte(oid)
+        if not OFFERTE_RE.match(o["nummer"]):
+            raise Fout("Deze offerte heeft een vreemd nummer.", 500)
+        return maak_pdf(o, self._logo_bytes(o["gegevens"].get("logo"))), pdf_bestandsnaam(o["nummer"])
+
+    def _mail_offerte(self, o: dict, ook_naar_klant: bool) -> dict:
+        """Altijd naar je eigen adres; met het vinkje ook naar de klant, met een eigen link om te accepteren.
+        Elke keer mailen maakt een nieuwe link (de oude werkt dan niet meer)."""
+        inst = self._instellingen()
+        naar_klant = bool(ook_naar_klant and o["gegevens"]["klant"].get("email"))
+        link = ""
+        if naar_klant and self.akkoord_link and o["status"] == "open":
+            token = secrets.token_urlsafe(32)
+            self.opslag.zet_offerte_token(o["id"], hashlib.sha256(token.encode()).hexdigest())
+            link = self.akkoord_link(o["id"], token)
+        try:
+            pdf, _ = self.offerte_pdf(o["id"])
+            bericht, ontvangers = mail.maak_factuurmail(inst, o, pdf, naar_klant, link=link)
+            mail.verstuur(self.verzender, inst, bericht, ontvangers)
+        except mail.MailFout as e:
+            self.opslag.zet_offerte_mailstatus(o["id"], False, "", e.zin)
+            return {"gelukt": False, "melding": f"De offerte is gemaakt, maar niet gemaild: {e.zin}."}
+        self.opslag.zet_offerte_mailstatus(o["id"], True, ", ".join(ontvangers), "")
+        wie = "naar jou en naar de klant" + (" (met een knop om te accepteren)" if link else "") if naar_klant \
+            else "naar je eigen mailadres"
+        return {"gelukt": True, "melding": f"De offerte is gemaild {wie}."}
+
+    def _offerte_voorstel(self, o: dict) -> dict:
+        if o["factuur_id"] is not None:
+            raise Fout(f"Van offerte {o['nummer']} is al een factuur gemaakt ({o.get('factuur_nummer')}).", 409)
+        if o["status"] == "afgewezen":
+            raise Fout("Deze offerte is afgewezen. Zet hem eerst op geaccepteerd.", 409)
+        regeling = o["gegevens"]["regeling"]
+        return {"klant_id": o["klant_id"], "offerte_id": o["id"], "offerte_nummer": o["nummer"],
+                "regels": [{"omschrijving": r["omschrijving"], "aantal": geld.aantal_tekst(r["aantal"]),
+                            "prijs": geld.bedrag_kaal(r["prijs"]) if r["prijs"] >= 0 else "-" + geld.bedrag_kaal(-r["prijs"]),
+                            "tarief": None if zonder_btw(regeling) else r["tarief"]} for r in o["gegevens"]["regels"]]}
+
+    # ----- de klant via de link (geen login; alleen met de geheime link)
+    def _offerte_met_token(self, oid, token) -> dict:
+        if isinstance(oid, bool) or not isinstance(oid, int) or not isinstance(token, str) or not TOKEN_RE.match(token):
+            raise Fout("Deze link klopt niet (meer).", 404)
+        o = self.opslag.offerte(oid)
+        if not o or not o["token_hash"] or not hmac.compare_digest(
+                o["token_hash"], hashlib.sha256(token.encode()).hexdigest()):
+            raise Fout("Deze link klopt niet (meer).", 404)
+        return o
+
+    def offerte_publiek(self, oid, token) -> dict:
+        o = self._offerte_met_token(oid, token)
+        b = self._offerte_naar_buiten(o)
+        afz = o["gegevens"]["afzender"]
+        return {"nummer": b["nummer"], "datum": b["datum"], "geldig_tot": b["geldig_tot"], "status": b["status"],
+                "verlopen": b["verlopen"], "totaal_tekst": b["totalen"]["totaal_tekst"], "regels": b["regels"],
+                "klant": o["gegevens"]["klant"].get("naam", ""), "bedrijf": afz.get("bedrijfsnaam", ""),
+                "contact": " · ".join(x for x in (afz.get("telefoon", ""), afz.get("email", "")) if x)}
+
+    def offerte_pdf_publiek(self, oid, token) -> tuple[bytes, str]:
+        o = self._offerte_met_token(oid, token)
+        return self.offerte_pdf(o["id"])
+
+    def offerte_antwoord(self, oid, token, akkoord: bool, naam: str = "") -> dict:
+        o = self._offerte_met_token(oid, token)
+        b = self._offerte_naar_buiten(o)
+        if o["status"] != "open":
+            raise Fout("Op deze offerte is al geantwoord.", 409)
+        if akkoord and b["verlopen"]:
+            raise Fout("Deze offerte is verlopen. Neem even contact op, dan maken we een nieuwe.", 409)
+        status = "geaccepteerd" if akkoord else "afgewezen"
+        if not self.opslag.offerte_antwoord(o["id"], status):
+            raise Fout("Op deze offerte is al geantwoord.", 409)
+        try:  # bericht aan de ondernemer; lukt het niet, dan staat het toch in de app
+            inst = self._instellingen()
+            bericht, ontvangers = mail.maak_antwoordmail(inst, o, status, (naam or "").strip()[:100])
+            mail.verstuur(self.verzender, inst, bericht, ontvangers)
+        except Exception as e:  # noqa: BLE001
+            log.warning("offerte: bericht aan de ondernemer mislukt (%s)", type(e).__name__)
+        return self.offerte_publiek(o["id"], token)
 
     def _bonnen_namen(self, fi: dict) -> list[str]:
         """De bonnen van de dagregels op deze factuur (0.4.51), in volgorde; ze komen als bijlage achter de factuur."""
@@ -1201,6 +1507,27 @@ class Facturen:
             uitkomst["melding"] = uitkomst["melding"].replace(
                 "De factuur is gemaakt, maar niet gemaild", "Niet gemaild")
         return {"factuur": _factuur_naar_buiten(self._haal_factuur(factuur_id)), "mail": uitkomst}
+
+    def _herinnering(self, factuur_id: int) -> dict:
+        """Betalingsherinnering naar de klant (met de factuur erbij), kopie naar je eigen adres."""
+        f = self._haal_factuur(factuur_id)
+        g = f["gegevens"]
+        if f["betaald"] or g.get("credit_bij") or f.get("credit_nummer") or f["credit_van"] is not None or f["totaal"] <= 0:
+            raise Fout("Voor deze factuur hoeft geen herinnering meer.", 409)
+        if not g["klant"].get("email"):
+            raise Fout("Deze klant heeft geen e-mailadres. Vul het in bij Klanten (geldt voor nieuwe facturen) "
+                       "of stuur de pdf zelf.", 409)
+        inst = self._instellingen()
+        try:
+            pdf = self._zorg_voor_pdf(f).read_bytes()
+            bericht, ontvangers = mail.maak_herinneringmail(inst, f, pdf, (f.get("herinneringen") or 0) + 1)
+            mail.verstuur(self.verzender, inst, bericht, ontvangers)
+        except mail.MailFout as e:
+            return {"factuur": _factuur_naar_buiten(f),
+                    "mail": {"gelukt": False, "melding": f"Herinnering niet gemaild: {e.zin}."}}
+        self.opslag.zet_herinnerd(factuur_id)
+        return {"factuur": _factuur_naar_buiten(self._haal_factuur(factuur_id)),
+                "mail": {"gelukt": True, "melding": "Herinnering gemaild naar de klant (en een kopie naar jou)."}}
 
     def _creditfactuur(self, factuur_id: int, mi: dict) -> dict:
         orig = self._haal_factuur(factuur_id)

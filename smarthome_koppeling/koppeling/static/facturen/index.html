@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Facturen</title>
-<meta name="theme-color" content="#3a2f5c">
+<title>Administratie</title>
+<meta name="theme-color" content="#15181c">
 <link rel="icon" href="icoon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icoon-180.png">
 <link rel="stylesheet" href="app.css">
@@ -13,7 +13,7 @@
 <body>
 <header class="kop" id="kop">
   <a class="terug" href="../../" id="terug">&larr; Jouw slimme huis</a>
-  <h1>Facturen</h1>
+  <h1>Administratie</h1>
 </header>
 
 <main id="inhoud">
@@ -26,11 +26,24 @@
   </section>
 
   <nav class="onderdelen" id="onderdelen" aria-label="Onderdelen van Facturen" hidden>
-    <a href="#dagboek" data-naar="dagboek">Dagboek</a>
-    <a href="#nieuw" data-naar="nieuw">Nieuwe factuur</a>
+    <a href="#overzicht" data-naar="overzicht">Overzicht</a>
     <a href="#facturen" data-naar="facturen">Facturen</a>
+    <a href="#nieuw" data-naar="nieuw">Nieuwe factuur</a>
+    <a href="#offertes" data-naar="offertes">Offertes</a>
+    <a href="#dagboek" data-naar="dagboek">Dagboek</a>
+    <a href="#bank" data-naar="bank">Bank</a>
+    <a href="#betalen" data-naar="betalen">Te betalen <span class="teller" id="r-teller" hidden></span></a>
     <a href="#klanten" data-naar="klanten">Klanten</a>
     <a href="#instellingen" data-naar="instellingen">Instellingen</a>
+  </nav>
+
+  <!-- Telefoon: balk onderin (zoals de bank-app), de rest onder Meer -->
+  <nav class="onderbalk" id="onderbalk" aria-label="Menu" hidden>
+    <a href="#overzicht" data-naar="overzicht"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>Overzicht</a>
+    <a href="#facturen" data-naar="facturen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8"></path></svg>Facturen</a>
+    <button type="button" class="ob-plus" id="ob-nieuw" data-groep="nieuw"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nieuw</button>
+    <a href="#bank" data-naar="bank" data-plek="4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18"></path></svg>Bank</a>
+    <button type="button" id="ob-meer" data-groep="meer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>Meer</button>
   </nav>
 
   <!-- ============ WERKDAGBOEK (0.4.24) ============ -->
@@ -141,6 +154,7 @@
   <!-- ============ NIEUWE FACTUUR ============ -->
   <section id="v-nieuw" class="weergave" hidden>
     <div id="n-invullen">
+      <p class="uitleg nadruk" id="n-offerte-band" hidden></p>
       <p class="uitleg" id="n-niet-ingesteld" hidden>Vul eerst je eigen gegevens in bij <a href="#instellingen">Instellingen</a>.</p>
       <div class="uitleg nadruk" id="n-uit-dagboek" hidden>
         <span id="n-uit-dagboek-tekst"></span>
@@ -193,6 +207,7 @@
         <span id="n-klantmail-tekst">Ook naar de klant mailen</span>
       </label>
 
+      <label class="veld smal" id="n-geldig-veld" hidden><span>Offerte geldig (dagen)</span><input id="n-geldig" type="number" min="1" max="365" value="30" inputmode="numeric"></label>
       <div class="knoppen">
         <button type="button" class="knop groot" id="n-verder">Verder: controleren</button>
       </div>
@@ -201,7 +216,7 @@
     <div id="n-controle" hidden>
       <h2 class="tussenkop">Klopt dit?</h2>
       <div class="kaart" id="c-inhoud"></div>
-      <p class="uitleg">Na "Maak factuur" ligt de factuur vast en krijgt hij zijn nummer. Je kunt hem daarna niet meer veranderen. Met "Preview PDF" zie je hem eerst, met CONCEPT erover; dan wordt er nog niets vastgelegd.</p>
+      <p class="uitleg" id="c-uitleg">Na "Maak factuur" ligt de factuur vast en krijgt hij zijn nummer. Je kunt hem daarna niet meer veranderen. Met "Preview PDF" zie je hem eerst, met CONCEPT erover; dan wordt er nog niets vastgelegd.</p>
       <div class="knoppen">
         <button type="button" class="knop groot" id="c-maak">Maak factuur</button>
         <!-- 0.4.44: de pdf zoals hij wordt, met CONCEPT erover; legt niets vast, geen nummer -->
@@ -226,8 +241,100 @@
 
   <!-- ============ FACTUREN ============ -->
   <section id="v-facturen" class="weergave" hidden>
+    <div class="f-zoekbalk">
+      <div class="f-chips" id="f-chips" role="group" aria-label="Welke facturen">
+        <button type="button" data-status="">Alle</button>
+        <button type="button" data-status="open">Open</button>
+        <button type="button" data-status="laat">Te laat</button>
+        <button type="button" data-status="betaald">Betaald</button>
+      </div>
+      <input type="search" id="f-zoek" maxlength="60" autocomplete="off" placeholder="Zoek op klant, nummer of bedrag" aria-label="Zoek een factuur">
+    </div>
+    <div class="kaart rustig f-filter" id="f-filter" hidden>
+      <span id="f-filter-tekst"></span>
+      <button type="button" class="knop zacht" id="f-filter-uit">Alle facturen</button>
+    </div>
     <p class="uitleg" id="f-leeg" hidden>Er zijn nog geen facturen.</p>
     <ul class="lijst" id="f-lijst"></ul>
+  </section>
+
+  <!-- ============ OFFERTES (0.4.57) ============ -->
+  <section id="v-offertes" class="weergave" hidden>
+    <div class="knoppen o-kop">
+      <a class="knop" href="#nieuweofferte" id="of-nieuw">+ Nieuwe offerte</a>
+    </div>
+    <p class="uitleg">Een offerte gaat altijd naar je eigen mail. Vink je "ook naar de klant" aan, dan krijgt de klant een link waarmee hij hem met één klik accepteert of afwijst. Jij krijgt daar een mail van. Is het werk klaar, dan maak je er met "Maak factuur" een factuur van.</p>
+    <p class="uitleg" id="of-leeg" hidden>Er zijn nog geen offertes.</p>
+    <ul class="lijst" id="of-lijst"></ul>
+  </section>
+
+  <!-- ============ BANK (0.4.55) ============ -->
+  <section id="v-bank" class="weergave" hidden>
+    <div class="kaart">
+      <h2>Bankafschrift inlezen</h2>
+      <p class="uitleg">Download in je bank-app of bij internetbankieren je transacties als <strong>CAMT.053</strong> (xml) of als <strong>CSV</strong>, en kies dat bestand hier. Staat het factuurnummer erbij en klopt het bedrag, dan gaat de factuur vanzelf op betaald. Twee keer hetzelfde inlezen kan geen kwaad.</p>
+      <label class="veld breed"><span>Bestand van de bank</span><input type="file" id="b-bestand" accept=".xml,.csv,.txt,.tab,text/xml,application/xml,text/csv,text/plain"></label>
+      <p class="klein" id="b-stand"></p>
+    </div>
+    <div class="knoppen b-soorten">
+      <button type="button" class="knop zacht klein-knop" data-soort="bij">Bijschrijvingen</button>
+      <button type="button" class="knop zacht klein-knop" data-soort="af">Afschrijvingen</button>
+      <button type="button" class="knop zacht klein-knop" data-soort="alles">Alles</button>
+    </div>
+    <p class="uitleg" id="b-leeg" hidden>Hier staat nog niets. Lees eerst een bankafschrift in.</p>
+    <ul class="lijst" id="b-lijst"></ul>
+  </section>
+
+  <!-- ============ TE BETALEN (12-12): rekeningen uit Outlook ============ -->
+  <section id="v-betalen" class="weergave" hidden>
+    <div class="kaart">
+      <h2>Te betalen</h2>
+      <p class="uitleg" id="r-uitleg">Stuur of sleep een rekening in Outlook naar de map <strong>Rekeningen zakelijk</strong> of <strong>Rekeningen privé</strong>. Elk kwartier lezen we die mappen: wie, hoeveel, IBAN, kenmerk en wanneer. Privé telt nooit mee in je boekhouding.</p>
+      <p class="uitleg nadruk" id="r-niet-gekoppeld" hidden>Koppel eerst je Outlook. Dat doe je bij <a id="r-account">Account</a>.</p>
+      <div class="knoppen"><button type="button" class="knop" id="r-ophalen">Nu ophalen uit Outlook</button></div>
+      <p class="klein" id="r-stand"></p>
+    </div>
+    <div class="knoppen b-soorten" id="r-filter">
+      <button type="button" class="knop zacht klein-knop" data-filter="open">Open</button>
+      <button type="button" class="knop zacht klein-knop" data-filter="prive">Privé</button>
+      <button type="button" class="knop zacht klein-knop" data-filter="zakelijk">Zakelijk</button>
+      <button type="button" class="knop zacht klein-knop" data-filter="klaar">Betaald</button>
+    </div>
+    <p class="uitleg" id="r-leeg" hidden>Niets te betalen.</p>
+    <ul class="lijst" id="r-lijst"></ul>
+  </section>
+
+  <!-- ============ OVERZICHT (0.4.56) ============ -->
+  <section id="v-overzicht" class="weergave" hidden>
+    <div class="kaart o-tedoen" id="o-tedoen" hidden>
+      <h2>Te doen</h2>
+      <ul class="o-tedoen-lijst" id="o-tedoen-lijst"></ul>
+    </div>
+    <div class="knoppen o-kop">
+      <label class="veld smal"><span>Jaar</span><select id="o-jaar"></select></label>
+      <button type="button" class="knop zacht" id="o-export">Download voor de boekhouder (csv)</button>
+    </div>
+    <div class="o-tegels" id="o-tegels"></div>
+    <div class="kaart">
+      <h2>Per maand</h2>
+      <div class="o-legenda"><span><i class="o-kleur omzet"></i>Omzet</span><span><i class="o-kleur kosten"></i>Kosten</span><span class="klein">zonder btw</span></div>
+      <div class="o-grafiek" id="o-grafiek"></div>
+      <details class="o-maanden-open">
+        <summary>Tabel per maand</summary>
+        <div class="o-tabel-doos"><table class="o-tabel" id="o-maanden"></table></div>
+      </details>
+    </div>
+    <div class="kaart">
+      <h2>Per kwartaal</h2>
+      <div class="o-tabel-doos"><table class="o-tabel" id="o-kwartalen"></table></div>
+      <p class="klein">Omzet en kosten zonder btw. Btw = wat je moet betalen: btw op je facturen min de btw die je terugkrijgt op je kosten. Omzet telt op de factuurdatum, kosten op de datum van de bank.</p>
+    </div>
+    <div class="kaart">
+      <h2>Kosten per soort</h2>
+      <p class="uitleg" id="o-geen-kosten" hidden>Nog geen kosten ingedeeld. Dat doe je bij Bank, onder Afschrijvingen.</p>
+      <table class="o-tabel o-soorten" id="o-soorten"></table>
+    </div>
+    <p class="klein">Een hulp om te zien waar je staat, geen vervanging van je boekhouder of de aangifte zelf.</p>
   </section>
 
   <!-- ============ KLANTEN ============ -->
@@ -358,12 +465,13 @@
     <div class="kaart">
       <h2>Mail</h2>
       <p class="uitleg">Elke factuur gaat als pdf naar je eigen mailadres. Zo heb je alles bij elkaar in je mail.</p>
+      <p class="uitleg" id="i-outlook" hidden></p>
       <div class="raster2">
         <label class="veld breed"><span>Mijn eigen adres</span><input id="i-mail_eigen_adres" type="email" maxlength="200" autocomplete="email" autocapitalize="none"></label>
-        <label class="veld"><span>Afzender</span><input id="i-mail_afzender" type="email" maxlength="200" autocomplete="off" autocapitalize="none"></label>
-        <label class="veld"><span>Gebruikersnaam</span><input id="i-mail_gebruiker" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-        <label class="veld"><span>Mailserver</span><input id="i-mail_server" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"></label>
-        <label class="veld"><span>Poort</span><input id="i-mail_poort" type="number" inputmode="numeric" min="1" max="65535"></label>
+        <label class="veld smtp"><span>Afzender</span><input id="i-mail_afzender" type="email" maxlength="200" autocomplete="off" autocapitalize="none"></label>
+        <label class="veld smtp"><span>Gebruikersnaam</span><input id="i-mail_gebruiker" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label class="veld smtp"><span>Mailserver</span><input id="i-mail_server" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"></label>
+        <label class="veld smtp"><span>Poort</span><input id="i-mail_poort" type="number" inputmode="numeric" min="1" max="65535"></label>
       </div>
       <p class="uitleg" id="i-wachtwoord"></p>
       <div class="knoppen">
@@ -392,6 +500,12 @@
   </div>
   <div class="kijker-paginas" id="kijker-paginas"></div>
 </div>
+
+<dialog id="blad" class="vraag blad" aria-labelledby="blad-titel">
+  <h2 id="blad-titel"></h2>
+  <div class="blad-links" id="blad-links"></div>
+  <button type="button" class="knop zacht" id="blad-sluit">Sluiten</button>
+</dialog>
 
 <dialog id="vraag" class="vraag">
   <h2 id="vraag-titel"></h2>
