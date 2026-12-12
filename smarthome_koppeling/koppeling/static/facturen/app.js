@@ -2009,8 +2009,8 @@ async function toonInstellingen() {
   toonAdministraties();
   if (staat.adm) {  // extra administratie (0.4.55): het wachtwoord staat ook in de add-on, in een eigen regel
     $('i-wachtwoord').textContent = inst.wachtwoord_aanwezig
-      ? 'Het wachtwoord van de mail is ingevuld in de add-on. Het staat niet in deze app.'
-      : 'Het wachtwoord van de mail staat niet in deze app. Een beheerder vult het in bij Instellingen → Add-ons → ' +
+      ? 'Het mailwachtwoord van deze administratie is ingevuld in de add-on. Het staat niet in deze app.'
+      : 'Het mailwachtwoord van deze administratie staat niet in deze app. Een beheerder vult het in bij Instellingen → Add-ons → ' +
         'Smarthome-koppeling → Configuratie (facturen_extra_wachtwoorden: administratie ' + staat.adm +
         ') en start de add-on daarna opnieuw.' + (inst.mail_gebruiker ? ' Het ontbreekt nu nog, dus mailen lukt nog niet.' : '');
     await toonNummer();
