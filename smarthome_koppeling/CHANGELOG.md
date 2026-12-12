@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.62
+
+- Dagboek: de tegels (soorten werk en producten) zijn weer aan te tikken.
+
 ## 0.4.61
 
 - Dagboek: het Hoeveel-veld met - en + staat weer netjes naast elkaar (was een rood blok).

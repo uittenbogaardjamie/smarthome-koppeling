@@ -351,6 +351,8 @@ async function bewaarNieuweKlant() {
 
 // Kleineondernemersregeling en btw verlegd: geen btw op de factuur (0.4.27)
 function zonderBtw(regeling) { return regeling === 'kor' || regeling === 'verlegd'; }
+// Wat er achter een bedrag staat: met of zonder btw (prijzen incl. btw voor particulieren, 12-12)
+function btwZin() { return staat.inst && staat.inst.btw_regeling === 'btw_incl' ? ' (met btw)' : ' (zonder btw)'; }
 
 function regelErbij(waarden) {
   const t = $('t-regel').content.firstElementChild.cloneNode(true);
@@ -1518,7 +1520,7 @@ function dagBedrag() {
     $('d-vrij-bewaar-veld').hidden = isKorting || $('d-vrij-bewaar-veld').hidden;
     const prijs = Math.abs(prijsCenten($('d-vrij-prijs').value));
     if (isKorting) {
-      uit.textContent = prijs > 0 ? 'Korting: ' + euroTekst(-Math.round(Math.max(n, 1) * prijs)) + ' (zonder btw)' : '';
+      uit.textContent = prijs > 0 ? 'Korting: ' + euroTekst(-Math.round(Math.max(n, 1) * prijs)) + btwZin() : '';
       return;
     }
     if (staat.onkosten) {
@@ -1530,7 +1532,7 @@ function dagBedrag() {
       return;
     }
     uit.textContent = prijs > 0 && n > 0
-      ? aantalTekst(n) + (EENHEID_KORT[$('d-vrij-eenheid').value] ? ' ' + EENHEID_KORT[$('d-vrij-eenheid').value] : '') + ' × ' + euroTekst(prijs) + ' = ' + euroTekst(Math.round(n * prijs)) + ' (zonder btw)' : '';
+      ? aantalTekst(n) + (EENHEID_KORT[$('d-vrij-eenheid').value] ? ' ' + EENHEID_KORT[$('d-vrij-eenheid').value] : '') + ' × ' + euroTekst(prijs) + ' = ' + euroTekst(Math.round(n * prijs)) + btwZin() : '';
     return;
   }
   let totaal = 0;
@@ -1700,7 +1702,7 @@ function toonOpen(open) {
       }
     }
     const tot = el('div', 'totaalrij eind');
-    tot.appendChild(el('span', null, 'Samen (zonder btw)'));
+    tot.appendChild(el('span', null, 'Samen' + btwZin()));
     tot.appendChild(el('span', 'bedrag', euroTekst(totaal)));
     kaart.appendChild(tot);
     const knoppen = el('div', 'knoppen');
@@ -2976,12 +2978,12 @@ async function rekeningenOphalen() {
   try {
     const r = await api('GET', 'api/rekeningen');
     staat.rek = r;
-    zetTeller(r.rekeningen);
+    zetRekeningTeller(r.rekeningen);
     return r.rekeningen;
   } catch (e) { return []; }
 }
 
-function zetTeller(lijst) {
+function zetRekeningTeller(lijst) {
   const n = lijst.filter((r) => r.status === 'open').length;
   const t = $('r-teller');
   if (t) { t.textContent = String(n); t.hidden = !n; }
@@ -3149,7 +3151,7 @@ $('r-ophalen').addEventListener('click', async () => {
   try {
     const r = await api('POST', 'api/rekeningen/ophalen');
     staat.rek = { ...(staat.rek || {}), rekeningen: r.rekeningen, stand: r.stand };
-    zetTeller(r.rekeningen);
+    zetRekeningTeller(r.rekeningen);
     tekenBetalen();
     meld(r.melding + (r.afgevinkt ? ' ' + r.afgevinkt + ' vanzelf op betaald (gezien in Bank).' : ''));
   } catch (e) { meld(e.message, 'fout'); }
