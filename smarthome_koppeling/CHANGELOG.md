@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.59
+
+- Jouw slimme administratie in de zijbalk vindt de add-on nu ook in de nieuwste Home Assistant (opende eerst niet).
+
 ## 0.4.58
 
 - **Jouw slimme administratie** staat als eigen item in de zijbalk van Home Assistant (alleen voor beheerders, alleen als Administratie voor dit huis open staat). Het opent meteen je administratie. Gaat Administratie dicht, dan verdwijnt het item vanzelf.

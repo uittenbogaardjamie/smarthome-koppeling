@@ -1,4 +1,4 @@
-// Jouw slimme administratie: een eigen item in de zijbalk van Home Assistant (add-on 0.4.58).
+// Jouw slimme administratie: een eigen item in de zijbalk van Home Assistant (add-on 0.4.58, 0.4.59).
 // De add-on zet dit bestand zelf neer (uit de eigen add-on, niet van het portaal) en maakt het dashboard
 // "jouw-administratie" met één kaart: deze. De kaart opent de Administratie van de add-on (lokaal/facturen/) via
 // ingress, net zoals Home Assistant dat doet voor het menu "Jouw slimme huis": een ingress-sessie aanvragen, als
@@ -50,11 +50,13 @@
         this._fout('Alleen een beheerder van Home Assistant kan de administratie openen.');
         return;
       }
-      const paneel = Object.values(h.panels || {}).find((p) => p && p.config && typeof p.config.ingress === 'string'
-        && /(^|_)smarthome_koppeling$/.test(p.config.ingress));
+      // Het menu "Jouw slimme huis": in nieuwere HA staat de add-on in config.addon, in oudere in config.ingress.
+      const slugVan = (p) => (p && p.config && (p.config.addon || p.config.ingress)) || '';
+      const paneel = Object.values(h.panels || {}).find((p) => typeof slugVan(p) === 'string'
+        && /(^|_)smarthome_koppeling$/.test(slugVan(p)));
       if (!paneel) { this._fout('De Smarthome-koppeling is niet gevonden. Staat de add-on aan?'); return; }
       try {
-        const info = await h.callWS({ type: 'supervisor/api', endpoint: '/addons/' + paneel.config.ingress + '/info', method: 'get' });
+        const info = await h.callWS({ type: 'supervisor/api', endpoint: '/addons/' + slugVan(paneel) + '/info', method: 'get' });
         await this._sessie();
         const f = document.createElement('iframe');
         f.title = 'Jouw slimme administratie';
