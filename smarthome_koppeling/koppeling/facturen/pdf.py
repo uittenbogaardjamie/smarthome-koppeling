@@ -463,6 +463,9 @@ def _bouw(f: dict, logo: bytes | None):
     if zonder:
         breedtes = (94, 20, 26, 30)
         kop = ("Omschrijving", "Aantal", "Prijs", "Bedrag")
+    elif any(r.get("incl") for r in g["regels"]):  # prijzen met btw (particulieren, 12-12)
+        breedtes = (72, 16, 30, 14, 38)
+        kop = ("Omschrijving", "Aantal", "Prijs incl.", "Btw", "Bedrag incl.")
     else:
         breedtes = (80, 18, 26, 16, 30)
         kop = ("Omschrijving", "Aantal", "Prijs", "Btw", "Bedrag")
@@ -547,8 +550,9 @@ def _bouw(f: dict, logo: bytes | None):
         doc.cel(160, 30, 6, schoon(waarde), False, 10, _ZWART, "R")
         doc.y += 6
 
-    if regeling == "btw":
-        totaalregel("Subtotaal", geld.euro(t["subtotaal"]))
+    if regeling in ("btw", "btw_incl"):
+        totaalregel("Totaal zonder btw" if any(r.get("incl") for r in g["regels"]) else "Subtotaal",
+                    geld.euro(t["subtotaal"]))
         for b in t["btw"]:
             totaalregel(f"Btw {b['tarief']}% over {geld.euro(b['grondslag'])}", geld.euro(b["btw"]))
     elif verlegd:

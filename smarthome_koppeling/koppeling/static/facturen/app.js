@@ -1127,6 +1127,7 @@ async function toonDagboek() {
 
   toonTegels();
   $('d-vrij-tarief-veld').hidden = zonderBtw(staat.inst.btw_regeling);
+  $('d-vrij-prijs').previousElementSibling.textContent = staat.inst.btw_regeling === 'btw_incl' ? 'Prijs, met btw' : 'Prijs, zonder btw';
 
   // voor wie: alleen laten kiezen als er meer dan één klant is
   const ks = $('d-klant');
@@ -2565,6 +2566,7 @@ function regelingGekozen() {
   $('i-tarief-veld').hidden = kor || $('i-verlegd').checked;
   $('i-kor-veld').hidden = !kor;
   $('i-verlegd-uitleg').hidden = !$('i-verlegd').checked;
+  $('i-incl-uitleg').hidden = !$('i-btw-incl').checked;
 }
 
 // ----- uiterlijk van de factuur (0.4.27): stijl en logo
@@ -2664,6 +2666,7 @@ async function toonInstellingen() {
   $('i-welkom').hidden = inst.ingesteld;
   for (const v of INST_VELDEN) $('i-' + v).value = inst[v] === null || inst[v] === undefined ? '' : String(inst[v]);
   $('i-btw').checked = inst.btw_regeling === 'btw';
+  $('i-btw-incl').checked = inst.btw_regeling === 'btw_incl';
   $('i-kor').checked = inst.btw_regeling === 'kor';
   $('i-verlegd').checked = inst.btw_regeling === 'verlegd';
   regelingGekozen();
@@ -2721,7 +2724,7 @@ async function bewaarInstellingen() {
   data.betaaltermijn = Number(data.betaaltermijn || 0);
   data.standaard_tarief = Number(data.standaard_tarief);
   data.mail_poort = Number(data.mail_poort || 587);
-  data.btw_regeling = $('i-kor').checked ? 'kor' : ($('i-verlegd').checked ? 'verlegd' : 'btw');
+  data.btw_regeling = $('i-kor').checked ? 'kor' : ($('i-verlegd').checked ? 'verlegd' : ($('i-btw-incl').checked ? 'btw_incl' : 'btw'));
   data.stijl = staat.stijl || 'blauw';
   try {
     const vorig = staat.inst || {};
@@ -2910,6 +2913,7 @@ function koppel() {
   $('kl-annuleer').addEventListener('click', toonKlanten);
   $('kl-weg').addEventListener('click', verwijderKlant);
   $('i-btw').addEventListener('change', regelingGekozen);
+  $('i-btw-incl').addEventListener('change', regelingGekozen);
   $('i-kor').addEventListener('change', regelingGekozen);
   $('i-verlegd').addEventListener('change', regelingGekozen);
   $('i-logo-bestand').addEventListener('change', logoGekozen);

@@ -112,19 +112,29 @@ def regel_bedrag(aantal_milli: int, prijs_centen: int) -> int:
 
 
 def totalen(regels, kor: bool) -> dict:
-    """regels: lijst met dicts {aantal, prijs, tarief}. Geeft subtotaal, btw per tarief en totaal."""
+    """regels: lijst met dicts {aantal, prijs, tarief, incl?}. Geeft subtotaal (zonder btw), btw per tarief en totaal.
+    incl (12-12, voor particulieren): de prijs is met btw; de btw rekenen we er per tarief uit (200 met 21% = 165,29
+    + 34,71), zodat het totaal precies het bedrag is dat de klant kende."""
     per_tarief: dict[int, int] = {}
+    per_tarief_incl: dict[int, int] = {}
     subtotaal = 0
     for r in regels:
         b = regel_bedrag(r["aantal"], r["prijs"])
-        subtotaal += b
-        if not kor:
+        if kor:
+            subtotaal += b
+        elif r.get("incl"):
+            per_tarief_incl[r["tarief"]] = per_tarief_incl.get(r["tarief"], 0) + b
+        else:
+            subtotaal += b
             per_tarief[r["tarief"]] = per_tarief.get(r["tarief"], 0) + b
     btw = []
-    for tarief in sorted(per_tarief, reverse=True):
-        grondslag = per_tarief[tarief]
+    for tarief in sorted(set(per_tarief) | set(per_tarief_incl), reverse=True):
+        incl = per_tarief_incl.get(tarief, 0)
+        btw_incl = afronden(incl * tarief, 100 + tarief)
+        grondslag = per_tarief.get(tarief, 0) + incl - btw_incl
+        subtotaal += incl - btw_incl
         btw.append({"tarief": tarief, "grondslag": grondslag,
-                    "btw": afronden(grondslag * tarief, 100)})
+                    "btw": afronden(per_tarief.get(tarief, 0) * tarief, 100) + btw_incl})
     btw_totaal = sum(b["btw"] for b in btw)
     return {"subtotaal": subtotaal, "btw": btw, "btw_totaal": btw_totaal,
             "totaal": subtotaal + btw_totaal}

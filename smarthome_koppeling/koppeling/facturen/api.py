@@ -203,7 +203,7 @@ INSTELLINGEN_IN = (
     ("bedrijfsnaam", _tekst(), ""), ("adres", _tekst(), ""), ("postcode", _tekst(), ""), ("plaats", _tekst(), ""),
     ("kvk", _tekst(), ""), ("btw_id", _tekst(), ""), ("iban", _tekst(), ""), ("tnv", _tekst(), ""),
     ("email", _tekst(email=True), ""), ("telefoon", _tekst(), ""),
-    ("btw_regeling", _keuze("btw", "kor", "verlegd"), "btw"), ("standaard_tarief", _keuze(21, 9, 0), 21),
+    ("btw_regeling", _keuze("btw", "btw_incl", "kor", "verlegd"), "btw"), ("standaard_tarief", _keuze(21, 9, 0), 21),
     ("kor_zin", _tekst(300), KOR_ZIN), ("betaaltermijn", _geheel(0, 365), 14),
     ("mail_server", _tekst(), ""), ("mail_poort", _geheel(1, 65535), 587), ("mail_gebruiker", _tekst(), ""),
     ("mail_afzender", _tekst(email=True), ""), ("mail_eigen_adres", _tekst(email=True), ""),
@@ -352,8 +352,8 @@ def _foutzin(e: _Ongeldig) -> str:
 
 
 # ---------------------------------------------------------------- hulpjes (uit de proef)
-def _regels_lezen(regels: list[dict], kor: bool, standaard_tarief: int, streng: bool):
-    """kor: geen btw op de factuur (kleineondernemersregeling of btw verlegd)."""
+def _regels_lezen(regels: list[dict], kor: bool, standaard_tarief: int, streng: bool, incl: bool = False):
+    """kor: geen btw op de factuur (kleineondernemersregeling of btw verlegd). incl: prijzen zijn met btw (btw_incl)."""
     """Geeft (goede regels, per regel {bedrag|fout})."""
     goed, uitkomst = [], []
     for i, r in enumerate(regels, start=1):
@@ -373,6 +373,8 @@ def _regels_lezen(regels: list[dict], kor: bool, standaard_tarief: int, streng: 
             continue
         tarief = 0 if kor else (r["tarief"] if r["tarief"] is not None else standaard_tarief)
         regel = {"omschrijving": r["omschrijving"], "aantal": aantal, "prijs": prijs, "tarief": tarief}
+        if incl and not kor:
+            regel["incl"] = True
         goed.append(regel)
         b = geld.regel_bedrag(aantal, prijs)
         uitkomst.append({"bedrag": b, "bedrag_tekst": geld.euro(b)})
@@ -1280,7 +1282,8 @@ class Facturen:
     def _berekenen(self, b: dict) -> dict:
         inst = self._instellingen()
         kor = zonder_btw(inst["btw_regeling"])
-        goed, uitkomst = _regels_lezen(b["regels"], kor, inst["standaard_tarief"], streng=False)
+        goed, uitkomst = _regels_lezen(b["regels"], kor, inst["standaard_tarief"], streng=False,
+                                       incl=inst["btw_regeling"] == "btw_incl")
         return {"regels": uitkomst, "totalen": _totalen_tekst(geld.totalen(goed, kor)),
                 "regeling": inst["btw_regeling"]}
 
@@ -1296,7 +1299,8 @@ class Facturen:
         kor = zonder_btw(inst["btw_regeling"])
         if inst["btw_regeling"] == "verlegd" and not klant.get("btw_id"):
             raise Fout("Bij btw verlegd moet het btw-id van de klant op de factuur. Vul het in bij Klanten.")
-        goed, _ = _regels_lezen(fi["regels"], kor, inst["standaard_tarief"], streng=True)
+        goed, _ = _regels_lezen(fi["regels"], kor, inst["standaard_tarief"], streng=True,
+                                incl=inst["btw_regeling"] == "btw_incl")
         if fi.get("dagboek"):
             open_ids = {r["id"] for r in self.opslag.dagregels(True, klant["id"], max_=1000)}
             if not set(fi["dagboek"]) <= open_ids:

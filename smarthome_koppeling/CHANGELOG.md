@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.60
+
+- **Prijzen inclusief btw** (voor wie aan particulieren verkoopt): kies bij Instellingen → Btw "Mijn prijzen zijn inclusief btw". Je typt de prijs die de klant betaalt; de btw wordt eruit gerekend. Bestaande facturen en andere btw-keuzes blijven precies gelijk.
+
 ## 0.4.59
 
 - Jouw slimme administratie in de zijbalk vindt de add-on nu ook in de nieuwste Home Assistant (opende eerst niet).
