@@ -464,13 +464,13 @@ def _bouw(f: dict, logo: bytes | None):
 
     # Tabel met regels: kop in de hoofdkleur, elke tweede regel licht
     if zonder:
-        breedtes = (94, 20, 26, 30)
+        breedtes = (108, 16, 22, 24)  # 13-12-2026: omschrijving breder (project, huisnummers, notitie)
         kop = ("Omschrijving", "Aantal", "Prijs", "Bedrag")
     elif any(r.get("incl") for r in g["regels"]):  # prijzen met btw (particulieren, 12-12)
         breedtes = (72, 16, 30, 14, 38)
         kop = ("Omschrijving", "Aantal", "Prijs incl.", "Btw", "Bedrag incl.")
     else:
-        breedtes = (80, 18, 26, 16, 30)
+        breedtes = (92, 16, 22, 14, 26)  # 13-12-2026: omschrijving breder
         kop = ("Omschrijving", "Aantal", "Prijs", "Btw", "Bedrag")
     uitlijn = ("L",) + ("R",) * (len(kop) - 1)
     xs = [_LINKS]
