@@ -1892,7 +1892,9 @@ function weekenVan(rijen) {
 }
 
 function toonOud(rijen) {
-  $('d-oud').hidden = rijen.length === 0;
+  // 13-12-2026 (Jamie): blok "Al op een factuur" onder het dagboek niet meer tonen.
+  $('d-oud').hidden = true;
+  return;
   const ul = $('d-oud-lijst');
   leeg(ul);
   for (const r of rijen) {

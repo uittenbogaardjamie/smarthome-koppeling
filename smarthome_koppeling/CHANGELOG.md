@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.65
+
+- Dagboek: het blok "Al op een factuur" onder het dagboek is weg (je ziet je facturen bij Facturen).
+
 ## 0.4.64
 
 - **Korting in het dagboek** samen met wat je aantikte: tik eerst je producten of werk aan, dan Korting, en vul een percentage of bedrag in. Je product blijft staan; de korting komt als eigen regel erbij. Het totaal zegt nu ook "met btw" als je prijzen inclusief btw zijn.
