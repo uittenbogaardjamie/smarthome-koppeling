@@ -215,6 +215,13 @@ const BLAD = {
   meer: { titel: 'Meer', links: [['betalen', 'Te betalen'], ['offertes', 'Offertes'], ['dagboek', 'Dagboek'], ['klanten', 'Klanten'], ['instellingen', 'Instellingen']] },
 };
 
+// Al op Nieuwe factuur en net een factuur gemaakt: "Nieuwe factuur" begint een nieuwe (zelfde #nieuw geeft geen hashchange)
+function nogEenAlsKlaar(e) {
+  if (huidige() !== 'nieuw' || staat.soort === 'offerte' || $('n-klaar').hidden) return;
+  e.preventDefault();
+  startNieuw();
+}
+
 function openBlad(groep) {
   const b = BLAD[groep];
   $('blad-titel').textContent = b.titel;
@@ -223,7 +230,7 @@ function openBlad(groep) {
   for (const [naar, tekst] of b.links) {
     const a = el('a', 'knop zacht blad-link', tekst);
     a.href = '#' + naar;
-    a.addEventListener('click', () => $('blad').close());
+    a.addEventListener('click', (e) => { $('blad').close(); if (naar === 'nieuw') nogEenAlsKlaar(e); });
     doos.appendChild(a);
   }
   if (groep === 'meer') {
@@ -2967,6 +2974,11 @@ function koppel() {
   $('c-terug').addEventListener('click', () => stapNieuw('invullen'));
   $('c-maak').addEventListener('click', maakFactuur);
   $('k-nog-een').addEventListener('click', () => startNieuw());
+  // 13-12-2026: "Nieuwe factuur" aantikken terwijl je al op Nieuwe factuur staat (bv. na Factuur gemaakt) deed niks
+  // (zelfde #nieuw, dus geen hashchange); nu begint hij dan een nieuwe.
+  for (const a of document.querySelectorAll('.onderdelen a[data-naar="nieuw"], .onderbalk a[data-naar="nieuw"]')) {
+    a.addEventListener('click', nogEenAlsKlaar);
+  }
   $('k-deel').addEventListener('click', () => staat.laatste && deel(staat.laatste));
   $('k-pdf').addEventListener('click', () => {
     if (staat.laatste) return bekijkFactuur(staat.laatste);

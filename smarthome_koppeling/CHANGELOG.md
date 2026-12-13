@@ -3,6 +3,7 @@
 ## 0.4.65
 
 - Dagboek: het blok "Al op een factuur" onder het dagboek is weg (je ziet je facturen bij Facturen).
+- Nieuwe factuur: na "Factuur is gemaakt" begint "Nieuwe factuur" (bovenin of onder Nieuw) weer een nieuwe factuur; dat deed eerst niks.
 
 ## 0.4.64
 
