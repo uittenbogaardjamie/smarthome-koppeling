@@ -458,6 +458,9 @@ def _bouw(f: dict, logo: bytes | None):
         doc.alinea(_LINKS, 170, 6, schoon(f"Creditfactuur bij factuur {g['credit_bij']}"),
                    False, 10.5, _ZWART)
         doc.y += 3
+    if g.get("betreft"):  # 13-12-2026: één regel boven de tabel, bijv. "Werk week 49"
+        doc.alinea(_LINKS, 170, 6, schoon(f"Betreft: {g['betreft']}"), True, 11, _ZWART)
+        doc.y += 3
 
     # Tabel met regels: kop in de hoofdkleur, elke tweede regel licht
     if zonder:

@@ -222,7 +222,8 @@ FACTUUR_IN = (("klant_id", _geheel(), VERPLICHT), ("datum", _datum, VERPLICHT),
               ("aanvraag", _aanvraag, None), ("dagboek", _ids(), None),
               # Administratie 0.4.57: offerte maken (zelfde invoer) en een factuur van een offerte
               ("offerte", _janee, False), ("geldig_dagen", _of_niets(_geheel(1, 365)), None),
-              ("offerte_id", _of_niets(_geheel(1)), None))
+              ("offerte_id", _of_niets(_geheel(1)), None),
+              ("betreft", _tekst(120), ""))  # 13-12-2026: één regel boven de tabel, bijv. "Werk week 49"
 OFFERTE_STATUS_IN = (("status", _keuze("open", "geaccepteerd", "afgewezen"), VERPLICHT),)
 OFFERTE_GELDIG = 30  # dagen, als je niets kiest
 OFFERTE_RE = re.compile(r"^OF-\d{4}-\d{4}$")
@@ -413,7 +414,13 @@ def _factuur_naar_buiten(f: dict) -> dict:
         "mail_fout": f["mail_fout"], "betaald": f["betaald"],
         "herinnerd_op": f.get("herinnerd_op"), "herinneringen": f.get("herinneringen") or 0,
         "klant_heeft_email": bool(g["klant"].get("email")),
+        "betreft": g.get("betreft", ""),
     }
+
+
+def _betreft(fi: dict) -> str:
+    """De betreft-regel (13-12-2026): één regel tekst, zonder enters of dubbele spaties."""
+    return " ".join(str(fi.get("betreft") or "").split())
 
 
 def _dag_kort(iso: str) -> str:
@@ -633,6 +640,8 @@ class Facturen:
         inst, klant, kor, goed = self._controleer(fi)  # opnieuw: de klant of instellingen kunnen veranderd zijn
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
         g = {**self._gegevens(inst, klant, goed), "concept": True, "bonnen": self._bonnen_namen(fi)}
+        if _betreft(fi):
+            g["betreft"] = _betreft(fi)
         if fi.get("offerte"):
             verval = fi["datum"] + timedelta(days=fi.get("geldig_dagen") or OFFERTE_GELDIG)
             g.update(offerte=True, bonnen=[])
@@ -1327,6 +1336,7 @@ class Facturen:
                            for r in goed],
                 "totalen": _totalen_tekst(geld.totalen(goed, kor)),
                 "verwacht_nummer": f"{nf['jaar']}-{nf['volgnr']:04d}",
+                "betreft": _betreft(fi),
                 "dagboek_aantal": len(fi.get("dagboek") or []),
                 "concept": self._concept_bewaar(fi)}
 
@@ -1337,6 +1347,8 @@ class Facturen:
         inst, klant, kor, goed = self._controleer(fi)
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
         gegevens = {**self._gegevens(inst, klant, goed), "bonnen": self._bonnen_namen(fi)}
+        if _betreft(fi):
+            gegevens["betreft"] = _betreft(fi)
         totaal = geld.totalen(goed, kor)["totaal"]
         if fi.get("offerte_id"):  # factuur van een offerte: moet bij dezelfde klant horen en nog niet gefactureerd
             o = self._haal_offerte(fi["offerte_id"])
@@ -1369,6 +1381,7 @@ class Facturen:
                 "factuur": {"id": o["factuur_id"], "nummer": o.get("factuur_nummer")} if o["factuur_id"] else None,
                 "gemaild": o["gemaild"], "gemaild_aan": o["gemaild_aan"], "mail_fout": o["mail_fout"],
                 "klant_heeft_email": bool(g["klant"].get("email")),
+                "betreft": g.get("betreft", ""),
                 "regels": [{"omschrijving": r["omschrijving"], "aantal_tekst": geld.aantal_tekst(r["aantal"]),
                             "prijs_tekst": geld.euro(r["prijs"]),
                             "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"]))}
@@ -1379,6 +1392,8 @@ class Facturen:
         inst, klant, kor, goed = self._controleer(fi)
         geldig = fi["datum"] + timedelta(days=fi.get("geldig_dagen") or OFFERTE_GELDIG)
         gegevens = {**self._gegevens(inst, klant, goed), "offerte": True}
+        if _betreft(fi):
+            gegevens["betreft"] = _betreft(fi)
         totaal = geld.totalen(goed, kor)["totaal"]
         oid = self.opslag.maak_offerte(fi["datum"].year, fi["datum"].isoformat(), geldig.isoformat(), klant["id"],
                                        gegevens, totaal, fi["aanvraag"])

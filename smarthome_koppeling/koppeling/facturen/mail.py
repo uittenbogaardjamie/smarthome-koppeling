@@ -110,7 +110,8 @@ def maak_factuurmail(inst: dict, f: dict, pdf: bytes, ook_naar_klant: bool, link
     bedrijf = afz.get("bedrijfsnaam", "")
 
     bericht = EmailMessage()
-    bericht["Subject"] = f"{soort} {f['nummer']} van {bedrijf}".strip()
+    betreft = " ".join(str(g.get("betreft") or "").split())  # 13-12-2026
+    bericht["Subject"] = (f"{soort} {f['nummer']} van {bedrijf}".strip() + (f" ({betreft})" if betreft else ""))
     bericht["From"] = formataddr((bedrijf, inst["mail_afzender"]))
     bericht["Message-ID"] = make_msgid(domain=inst["mail_afzender"].rsplit("@", 1)[-1])
     eigen = inst["mail_eigen_adres"]

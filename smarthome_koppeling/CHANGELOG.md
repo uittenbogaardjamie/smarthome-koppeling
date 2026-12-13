@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.66
+
+- **Betreft** op de factuur: één regel boven de tabel, bijvoorbeeld "Werk week 49". Maak je de factuur uit het dagboek, dan staat de week er vanzelf in ("Werk week 50 (7 t/m 12 dec)"). Je kunt hem aanpassen of leeg laten. Hij staat ook in het onderwerp van de mail.
+
 ## 0.4.65
 
 - Dagboek: het blok "Al op een factuur" onder het dagboek is weg (je ziet je facturen bij Facturen).

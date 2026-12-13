@@ -199,6 +199,7 @@ input[type="date"] { min-width: 0; -webkit-appearance: none; appearance: none; t
 
 /* controlescherm */
 .controle-kop { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
+.betreft { font-weight: 700; margin: 0 0 12px; }
 .tabelwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 table.regels { width: 100%; border-collapse: collapse; font-size: 16px; }
 table.regels th { text-align: left; color: var(--zacht); font-weight: 650; border-bottom: 1px solid var(--lijn); padding: 6px; }

@@ -592,6 +592,7 @@ function factuurVerzoek() {
     datum: $('n-datum').value,
     regels: regelsUitScherm().filter((r) => r.omschrijving.trim() || r.prijs.trim()),
     ook_naar_klant: $('n-klantmail').checked && !$('n-klantmail').disabled,
+    betreft: $('n-betreft').value.trim(),
   };
   if (staat.soort === 'offerte') {
     v.offerte = true;
@@ -772,6 +773,7 @@ async function naarControle() {
   blok.appendChild(links);
   blok.appendChild(rechts);
   doos.appendChild(blok);
+  if (c.betreft) doos.appendChild(el('p', 'betreft', 'Betreft: ' + c.betreft));
   doos.appendChild(regelTabel(c.regels, c.regeling));
   const tot = el('div', 'totalen');
   toonTotalen(tot, c.totalen, c.regeling);
@@ -1059,6 +1061,7 @@ async function startNieuw(voorstel) {
   if (voorstel) regelsNaarScherm(voorstel.regels);
   else regelErbij();
   $('n-datum').value = staat.status ? staat.status.vandaag : '';
+  $('n-betreft').value = voorstel && voorstel.van && !voorstel.geenDagboek ? betreftVoorstel(voorstel.van, voorstel.tot) : '';
   $('n-klant').value = voorstel ? String(voorstel.klant_id) : '';
   klantGekozen();
   toonDagboekBand();
@@ -1879,6 +1882,16 @@ function bonNaarJpeg(bestand) {
 const MAANDEN_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
 
 // ISO-week (maandag t/m zondag) van een datum 'jjjj-mm-dd'; geeft de weken van de rijen, oudste eerst
+// Betreft-regel bij een factuur uit het dagboek (13-12-2026): "Werk week 50 (7 t/m 12 dec)", over meer weken "Werk 30 nov t/m 12 dec"
+function betreftVoorstel(van, tot) {
+  tot = tot || van;
+  const kort = (iso) => { const d = new Date(iso + 'T12:00:00Z'); return d.getUTCDate() + ' ' + MAANDEN_KORT[d.getUTCMonth()]; };
+  const zelfdeMaand = van.slice(0, 7) === tot.slice(0, 7);
+  const span = van === tot ? kort(van) : (zelfdeMaand ? String(Number(van.slice(8, 10))) : kort(van)) + ' t/m ' + kort(tot);
+  const a = isoWeek(van);
+  return a.sleutel === isoWeek(tot).sleutel ? 'Werk week ' + a.nr + ' (' + span + ')' : 'Werk ' + span;
+}
+
 function isoWeek(iso) {
   const d = new Date(iso + 'T12:00:00Z');
   const dag = (d.getUTCDay() + 6) % 7;  // maandag = 0
