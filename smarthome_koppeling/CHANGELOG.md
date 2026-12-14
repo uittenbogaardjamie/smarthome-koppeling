@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.69
+
+- **Kwartaal naar je boekhouder** met één knop (Overzicht): het overzicht (csv) en de pdf van elke factuur van dat kwartaal, met een kopie aan jezelf. Je boekhouder vul je in bij Instellingen. Er gaat nooit iets vanzelf.
+- Het vinkje "Ook naar de klant mailen" blijft staan zoals je het de vorige keer zette.
+
 ## 0.4.68
 
 - **Administratie altijd live**: staat de app open, dan ververst hij vanzelf als je terugkomt en elke minuut (nooit midden in wat je invult). Na een update laadt hij vanzelf de nieuwe versie.

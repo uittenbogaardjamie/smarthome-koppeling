@@ -193,6 +193,31 @@ def maak_antwoordmail(inst: dict, o: dict, status: str, naam: str):
     return bericht, [inst["mail_eigen_adres"]]
 
 
+def maak_boekhoudermail(inst: dict, jaar: int, kw: int, csv: str, pdfs: list[tuple[str, bytes]]):
+    """Het kwartaal naar de boekhouder (14-12): het overzicht (csv) en de pdf van elke factuur, met een kopie aan jezelf.
+    Alleen als de ondernemer zelf op de knop tikt."""
+    bedrijf = inst.get("bedrijfsnaam", "")
+    naam = inst.get("boekhouder_naam", "")
+    bericht = EmailMessage()
+    bericht["Subject"] = f"Administratie K{kw} {jaar}" + (f" van {bedrijf}" if bedrijf else "")
+    bericht["From"] = formataddr((bedrijf, inst["mail_afzender"]))
+    bericht["To"] = formataddr((naam, inst["boekhouder_email"]))
+    eigen = inst["mail_eigen_adres"]
+    bericht["Bcc"] = eigen
+    bericht["Reply-To"] = inst.get("email") or inst["mail_afzender"]
+    bericht["Message-ID"] = make_msgid(domain=inst["mail_afzender"].rsplit("@", 1)[-1])
+    aantal = len(pdfs)
+    bericht.set_content(
+        f"Beste {naam or 'boekhouder'},\n\n"
+        f"Hierbij de administratie van het {kw}e kwartaal van {jaar}: het overzicht (csv, opent in Excel) met omzet, "
+        f"kosten, btw en de banktransacties, en {'geen facturen' if not aantal else ('de factuur' if aantal == 1 else f'de {aantal} facturen')}"
+        f" van dit kwartaal als pdf.\n\nMet vriendelijke groet,\n\n{inst.get('tnv') or bedrijf}\n{bedrijf}\n")
+    bericht.add_attachment(csv.encode("utf-8"), maintype="text", subtype="csv", filename=f"administratie-{jaar}-K{kw}.csv")
+    for bestand, inhoud in pdfs:
+        bericht.add_attachment(inhoud, maintype="application", subtype="pdf", filename=bestand)
+    return bericht, [inst["boekhouder_email"], eigen]
+
+
 def maak_testmail(inst: dict):
     bericht = EmailMessage()
     bericht["Subject"] = "Testmail van de factuur-app"

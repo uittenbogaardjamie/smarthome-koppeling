@@ -333,6 +333,8 @@
     <div class="knoppen o-kop">
       <label class="veld smal"><span>Jaar</span><select id="o-jaar"></select></label>
       <button type="button" class="knop zacht" id="o-export">Download voor de boekhouder (csv)</button>
+      <label class="veld smal"><span>Kwartaal</span><select id="o-kw"><option value="1">K1</option><option value="2">K2</option><option value="3">K3</option><option value="4">K4</option></select></label>
+      <button type="button" class="knop" id="o-boekhouder">Kwartaal naar boekhouder</button>
     </div>
     <div class="o-tegels" id="o-tegels"></div>
     <div class="kaart">
@@ -498,6 +500,16 @@
       <p class="uitleg" id="i-wachtwoord"></p>
       <div class="knoppen">
         <button type="button" class="knop zacht" id="i-testmail">Stuur een testmail</button>
+      </div>
+    </div>
+
+    <!-- 14-12: kwartaal met één knop naar de boekhouder (Overzicht) -->
+    <div class="kaart">
+      <h2>Boekhouder</h2>
+      <p class="uitleg">Vul je boekhouder in. Bij Overzicht stuur je dan met één knop een kwartaal: het overzicht en de pdf van elke factuur. Er gaat nooit iets vanzelf.</p>
+      <div class="raster2">
+        <label class="veld"><span>Naam</span><input id="i-boekhouder_naam" maxlength="200" autocomplete="off"></label>
+        <label class="veld"><span>Mailadres</span><input id="i-boekhouder_email" type="email" maxlength="200" autocomplete="off" autocapitalize="none"></label>
       </div>
     </div>
 

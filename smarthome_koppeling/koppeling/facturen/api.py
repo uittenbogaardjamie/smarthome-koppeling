@@ -208,7 +208,9 @@ INSTELLINGEN_IN = (
     ("mail_server", _tekst(), ""), ("mail_poort", _geheel(1, 65535), 587), ("mail_gebruiker", _tekst(), ""),
     ("mail_afzender", _tekst(email=True), ""), ("mail_eigen_adres", _tekst(email=True), ""),
     ("stijl", _keuze(*STIJLEN), STANDAARD_STIJL),
+    ("boekhouder_naam", _tekst(), ""), ("boekhouder_email", _tekst(email=True), ""),  # 14-12: kwartaal doorsturen
 )
+BOEKHOUDER_IN = (("jaar", _geheel(2000, 2099), VERPLICHT), ("kwartaal", _geheel(1, 4), VERPLICHT))
 STANDAARD_INSTELLINGEN = {naam: standaard for naam, _, standaard in INSTELLINGEN_IN}
 KLANT_IN = (("naam", _tekst(min_lengte=1), VERPLICHT), ("adres", _tekst(), ""), ("postcode", _tekst(), ""),
             ("plaats", _tekst(), ""), ("email", _tekst(email=True), ""), ("btw_id", _tekst(30), ""),
@@ -753,7 +755,13 @@ class Facturen:
         if d == ["instellingen"] and m == "GET":
             return self._lees_instellingen()
         if d == ["instellingen"] and m == "PUT":
-            return self._bewaar_instellingen(_lees(INSTELLINGEN_IN, body))
+            waarden = _lees(INSTELLINGEN_IN, body)
+            if isinstance(body, dict):  # een ouder scherm kent de boekhouder niet: dan laten staan
+                oud = self._instellingen()
+                for k in ("boekhouder_naam", "boekhouder_email"):
+                    if k not in body:
+                        waarden[k] = oud.get(k, "")
+            return self._bewaar_instellingen(waarden)
         if d == ["startnummer"] and m == "GET":
             return self._lees_startnummer(query)
         if d == ["startnummer"] and m == "PUT":
@@ -869,6 +877,8 @@ class Facturen:
         # ----- overzicht (0.4.56)
         if d == ["overzicht"] and m == "GET":
             return self._overzicht(query)
+        if d == ["overzicht", "boekhouder"] and m == "POST":
+            return self._naar_boekhouder(_lees(BOEKHOUDER_IN, body))
         if d == ["overzicht", "export"] and m == "GET":
             jaar, o, facturen, bankrijen, kor = self._overzicht_basis(query)
             return {"naam": f"administratie-{jaar}.csv", "tekst": overzicht.export_csv(o, facturen, bankrijen, kor)}
@@ -1275,6 +1285,33 @@ class Facturen:
         if not 2000 <= jaar <= 2099:
             raise Fout("Dat jaar kan niet.")
         return self.opslag.volgend_nummer(jaar)
+
+    def _naar_boekhouder(self, b: dict) -> dict:
+        """Eén kwartaal naar de boekhouder (14-12), alleen op de knop: overzicht als csv en de pdf's van de facturen."""
+        inst = self._instellingen()
+        if not inst.get("boekhouder_email"):
+            raise Fout("Vul eerst het mailadres van je boekhouder in (Instellingen).")
+        reden = mail.nog_niet_ingesteld(inst)
+        if reden:
+            raise Fout(f"Mailen lukt nog niet: {reden}.")
+        jaar, kw = b["jaar"], b["kwartaal"]
+        _, o, facturen, bankrijen, kor = self._overzicht_basis(f"jaar={jaar}")
+        csv = overzicht.export_csv(o, facturen, bankrijen, kor, kw)
+        van_kw = sorted((f for f in facturen if f["datum"].startswith(str(jaar)) and overzicht.kwartaal(f["datum"]) == kw),
+                        key=lambda f: (f["datum"], f["nummer"]))
+        if len(van_kw) > 150:
+            raise Fout("Dat zijn te veel facturen voor één mail. Download de csv en stuur ze in delen.")
+        try:
+            pdfs = [(pdf_bestandsnaam(f["nummer"]), self._zorg_voor_pdf(f).read_bytes()) for f in van_kw]
+            bericht, ontvangers = mail.maak_boekhoudermail(inst, jaar, kw, csv, pdfs)
+            mail.verstuur(self.verzender, inst, bericht, ontvangers)
+        except mail.MailFout as e:
+            raise Fout(f"Niet verstuurd: {e.zin}.") from None
+        wie = inst.get("boekhouder_naam") or inst["boekhouder_email"]
+        n = len(pdfs)
+        return {"gelukt": True, "facturen": n,
+                "melding": f"K{kw} {jaar} is naar {wie} gestuurd, met {'geen facturen' if not n else ('1 factuur' if n == 1 else f'{n} facturen')}"
+                           f" en het overzicht. Jij hebt een kopie."}
 
     def _testmail(self) -> dict:
         inst = self._instellingen()

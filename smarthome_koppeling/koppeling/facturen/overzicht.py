@@ -137,9 +137,13 @@ def _bedrag(c: int) -> str:
     return geld.bedrag_kaal(c) if c >= 0 else "-" + geld.bedrag_kaal(-c)
 
 
-def export_csv(o: dict, facturen: list[dict], bank: list[dict], kor: bool) -> str:
-    """Eén CSV (puntkomma, Excel) met het overzicht, alle facturen en alle banktransacties van het jaar."""
+def export_csv(o: dict, facturen: list[dict], bank: list[dict], kor: bool, kw: int | None = None) -> str:
+    """Eén CSV (puntkomma, Excel) met het overzicht, alle facturen en alle banktransacties van het jaar.
+    kw (14-12): alleen de facturen en de bank van dat kwartaal (het overzicht bovenaan blijft het hele jaar)."""
     j = o["jaar"]
+    if kw:
+        facturen = [f for f in facturen if f["datum"].startswith(str(j)) and kwartaal(f["datum"]) == kw]
+        bank = [b for b in bank if kwartaal(b["datum"]) == kw]
     r = [["Overzicht " + str(j)], ["", "Omzet (zonder btw)", "Kosten (zonder btw)", "Winst", "Btw op facturen",
                                    "Btw terug (voorbelasting)", "Btw te betalen"]]
     for q in o["kwartalen"] + [dict(o["totaal"], kwartaal="Jaar")]:

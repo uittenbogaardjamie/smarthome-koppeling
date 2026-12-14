@@ -376,6 +376,7 @@ function klantGekozen() {
   const vink = $('n-klantmail');
   const mailKlaar = staat.status && staat.status.mail_klaar;
   if (k && k.email && mailKlaar) {
+    if (vink.disabled) vink.checked = herinner(KLANTMAIL) === '1';  // 14-12: blijft zoals je hem de vorige keer zette
     vink.disabled = false;
     $('n-klantmail-tekst').textContent = 'Ook naar de klant mailen (' + k.email + ')';
   } else {
@@ -1138,6 +1139,7 @@ async function toonNieuw() {
 // Elke dag opschrijven wat er gedaan is (soort werk + aantal); aan het eind van de week "Factuur maken" per klant.
 // Weghalen gaat met twee tikken (de knop vraagt "Zeker?"), zonder venster: dat werkt ook in de HA-app op de iPad.
 const LAATSTE_KLANT = 'facturen.dagboek.klant';
+const KLANTMAIL = 'facturen.klantmail';
 
 const MEERWERK_SAMEN = 'facturen.meerwerk.samen';
 const meerwerkSamen = () => herinner(MEERWERK_SAMEN) === '1';
@@ -2446,6 +2448,7 @@ async function toonOverzicht() {
   const jaar = staat.overzichtJaar;
   const o = await api('GET', 'api/overzicht' + (jaar ? '?jaar=' + jaar : ''));
   staat.overzichtJaar = o.jaar;
+  zetKwartaalKeuze();
   const kies = $('o-jaar');
   leeg(kies);
   for (const j of o.jaren.length ? o.jaren : [o.jaar]) kies.appendChild(el('option', null, j)).value = String(j);
@@ -2590,6 +2593,42 @@ function tekenMaanden(doos, maanden) {
   doos.appendChild(tip);
 }
 
+// Kwartaal naar de boekhouder (14-12): alleen als je zelf tikt, met een vraag ervoor
+function zetKwartaalKeuze() {
+  if (staat.kwJaar === staat.overzichtJaar) return;  // je eigen keuze blijft staan (ook bij stil verversen)
+  staat.kwJaar = staat.overzichtJaar;
+  const nu = new Date();
+  let kw = 4;  // een vorig jaar: het laatste kwartaal
+  if (staat.overzichtJaar >= nu.getFullYear()) {
+    kw = Math.floor(nu.getMonth() / 3) + 1;
+    if (nu.getMonth() % 3 === 0 && kw > 1) kw -= 1;  // eerste maand van een kwartaal: het vorige is net klaar
+  }
+  $('o-kw').value = String(kw);
+}
+
+async function naarBoekhouder() {
+  try {
+    const inst = await api('GET', 'api/instellingen');
+    if (!inst.boekhouder_email) {
+      meld('Vul eerst je boekhouder in bij Instellingen.', 'fout');
+      location.hash = '#instellingen';
+      setTimeout(() => { const v = $('i-boekhouder_email'); if (v) { v.scrollIntoView({ block: 'center' }); v.focus(); } }, 400);
+      return;
+    }
+    const jaar = staat.overzichtJaar;
+    const kw = Number($('o-kw').value);
+    const wie = inst.boekhouder_naam || inst.boekhouder_email;
+    const a = await vraag({ titel: `K${kw} ${jaar} naar ${wie} sturen?`,
+      tekst: `Het overzicht (csv) en de pdf van elke factuur van dit kwartaal gaan naar ${inst.boekhouder_email}. Jij krijgt een kopie.`,
+      ja: 'Versturen' });
+    if (!a.ja) return;
+    $('o-boekhouder').disabled = true;
+    meld('Bezig met versturen…');
+    const r = await api('POST', 'api/overzicht/boekhouder', { jaar, kwartaal: kw });
+    meld(r.melding);
+  } catch (e) { meld(e.message, 'fout'); } finally { $('o-boekhouder').disabled = false; }
+}
+
 async function overzichtExport() {
   try {
     const uit = await api('GET', 'api/overzicht/export?jaar=' + staat.overzichtJaar);
@@ -2690,7 +2729,7 @@ async function verwijderKlant() {
 // ---------- instellingen ----------
 const INST_VELDEN = ['bedrijfsnaam', 'adres', 'postcode', 'plaats', 'email', 'telefoon', 'kvk', 'btw_id',
   'iban', 'tnv', 'betaaltermijn', 'standaard_tarief', 'kor_zin', 'mail_eigen_adres', 'mail_afzender',
-  'mail_gebruiker', 'mail_server', 'mail_poort'];
+  'mail_gebruiker', 'mail_server', 'mail_poort', 'boekhouder_naam', 'boekhouder_email'];
 
 function ibanKlopt(iban) {
   const s = iban.replace(/\s+/g, '').toUpperCase();
@@ -3054,6 +3093,8 @@ function koppel() {
     try { await toonOverzicht(); } catch (e) { meld(e.message, 'fout'); }
   });
   $('o-export').addEventListener('click', overzichtExport);
+  $('o-boekhouder').addEventListener('click', naarBoekhouder);
+  $('n-klantmail').addEventListener('change', () => { if (!$('n-klantmail').disabled) onthoud(KLANTMAIL, $('n-klantmail').checked ? '1' : ''); });
   for (const k of document.querySelectorAll('.b-soorten button')) {
     k.addEventListener('click', async () => {
       staat.bankSoort = k.dataset.soort;
