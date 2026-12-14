@@ -8,6 +8,7 @@ import logging
 import os
 import sys
 
+from .ai_doorgever import AiDoorgever
 from .chat import ChatServer
 from .instellingen import OptieFout, laad
 from .verbinding import Koppeling
@@ -19,6 +20,8 @@ async def _alles(inst) -> None:
     poort = os.environ.get("KOPPELING_CHAT_POORT")
     if not inst.op_pc or poort:
         taken.append(ChatServer(k, inst.op_pc, int(poort or 8099)).draai())
+    if not inst.op_pc or os.environ.get("KOPPELING_AI_POORT"):  # 0.4.73: AI voor de apps, via het portaal
+        taken.append(AiDoorgever(k).draai())
     await asyncio.gather(*taken)
 
 

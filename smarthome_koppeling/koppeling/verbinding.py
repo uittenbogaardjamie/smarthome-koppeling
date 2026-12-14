@@ -19,7 +19,7 @@ from pathlib import Path
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
-from . import PROTOCOL, VERSIE, administratie_paneel, grens, hafouten, huisapps, kaart, minimum, scherm, thuis, voorstel
+from . import PROTOCOL, VERSIE, administratie_paneel, ai_doorgever, grens, hafouten, huisapps, kaart, minimum, scherm, thuis, voorstel
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
@@ -307,6 +307,30 @@ class Koppeling:
                 "inhoud": b.get("inhoud") if isinstance(b.get("inhoud"), str) else "", "scherm": b.get("scherm"),
                 "facturen": b.get("facturen")}
 
+    # ---------------- AI voor de apps-add-on (0.4.73, ai_doorgever.py): via het portaal, de sleutel staat daar
+    async def ai(self, data: dict) -> dict:
+        """Eén Claude-verzoek van de apps naar het portaal. -> {status, body (base64)}; fouten in Anthropic-vorm."""
+        ws = self.ws_nu
+        if ws is None:
+            return ai_doorgever.fout(503, "api_error", "Het kastje heeft nu geen verbinding met het portaal.")
+        if len(self.apps) >= MAX_OPEN_APP * 2:
+            return ai_doorgever.fout(429, "rate_limit_error", "Even geduld: er lopen al een paar verzoeken.")
+        vid = uuid.uuid4().hex
+        f = asyncio.get_running_loop().create_future()
+        self.apps[vid] = f
+        try:
+            await ws.send(json.dumps({"type": "ai", "id": vid, **data}, ensure_ascii=False))
+            b = await asyncio.wait_for(f, ai_doorgever.WACHT)
+        except ConnectionClosed:
+            return ai_doorgever.fout(503, "api_error", "De verbinding met het portaal viel weg.")
+        except asyncio.TimeoutError:
+            return ai_doorgever.fout(504, "api_error", "Het portaal gaf geen antwoord op tijd.")
+        finally:
+            self.apps.pop(vid, None)
+        status = b.get("status") if isinstance(b.get("status"), int) else 502
+        body = b.get("body") if isinstance(b.get("body"), str) else ""
+        return {"status": status, "body": body}
+
     # ---------------- chat: vraag van een bewoner naar het portaal (ontwerp §12)
     async def vraag(self, data: dict) -> dict:
         """Stuurt een vraag uit het menu-item Assistent naar het portaal en wacht op het antwoord."""
@@ -551,7 +575,7 @@ class Koppeling:
                 f = self.vragen.get(str(bericht.get("id") or ""))
                 if f is not None and not f.done():
                     f.set_result(bericht)
-            elif bericht.get("type") in ("app_antwoord", "administratie_antwoord"):
+            elif bericht.get("type") in ("app_antwoord", "administratie_antwoord", "ai_antwoord"):
                 f = self.apps.get(str(bericht.get("id") or ""))
                 if f is not None and not f.done():
                     f.set_result(bericht)

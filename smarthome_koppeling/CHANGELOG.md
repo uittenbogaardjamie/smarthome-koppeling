@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.73
+
+- Foto's herkennen met AI in je apps (etiket in Wijn, kledingstuk in Kleding) zonder sleutel op het kastje: de add-on Mijn Slimme apps (0.3.0) vraagt het via deze koppeling aan het portaal. Alleen op het interne netwerk, alleen met de sleutel van de apps.
+
 ## 0.4.72
 
 - Een te grote foto in je apps (buiten de deur) geeft nu de melding "Die foto is te groot" in plaats van "je kastje is niet bereikbaar".
