@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.68
+
+- **Administratie altijd live**: staat de app open, dan ververst hij vanzelf als je terugkomt en elke minuut (nooit midden in wat je invult). Na een update laadt hij vanzelf de nieuwe versie.
+- Dagboek: "… samen" heet nu "Totaal …" (per project, onkosten en onderaan "Totaal nog te factureren").
+
 ## 0.4.67
 
 - Eigen prijzen per project: bij elke soort staat nu ook de eenheid, bijvoorbeeld "gewoon € 230,00 per m".

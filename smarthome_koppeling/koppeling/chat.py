@@ -32,7 +32,7 @@ from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
-from . import thuis
+from . import VERSIE, thuis
 from .facturen_adm import ADM_RE
 from .ha import HaFout
 from .rechten import RechtenFout, ha_gebruikers_lijst
@@ -246,7 +246,7 @@ class ChatServer:
         hid, naam = self._wie(h)
         await ws.send(json.dumps({"type": "welkom", "naam": naam, "gebruiker": hid or "onbekend",
                                   "portaal": portaal_adres(self.k.inst.portaal_url),
-                                  "verbonden": self.k.ws_nu is not None}, ensure_ascii=False))
+                                  "verbonden": self.k.ws_nu is not None, "versie": VERSIE}, ensure_ascii=False))
         # API-verzoeken tegelijk afhandelen (max. 4 per scherm): anders wacht bijv. de wachttekst (/api/voortgang)
         # tot de vraag zelf klaar is. Elk antwoord draagt zijn eigen nr; volgorde doet er niet toe.
         tegelijk = asyncio.Semaphore(4)

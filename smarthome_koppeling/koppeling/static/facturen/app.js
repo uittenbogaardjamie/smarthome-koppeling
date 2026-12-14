@@ -67,6 +67,11 @@ function verbind() {
     ws.onmessage = (e) => {
       let b;
       try { b = JSON.parse(e.data); } catch (er) { return; }
+      if (b && b.type === 'welkom' && b.versie) {  // 12-12: na een update van de add-on de nieuwe app laden (als het kan)
+        if (staat.versie && staat.versie !== b.versie) staat.nieuweVersie = true;
+        staat.versie = b.versie;
+        return;
+      }
       if (!b || b.type !== 'facturen_antwoord') return;  // welkom e.d. negeren
       const w = sok.wacht.get(b.nr);
       if (w) { sok.wacht.delete(b.nr); w.ok(b); }
@@ -242,6 +247,42 @@ function openBlad(groep) {
     }
   }
   $('blad').showModal();
+}
+
+// ---------- altijd live (14-12): stil verversen bij terugkomen en elke minuut, nooit midden in je invoer ----------
+const VERVERS_MS = 60000;
+const VERVERSBAAR = {
+  dagboek: () => toonDagboek(), overzicht: () => toonOverzicht(), facturen: () => toonFacturen(),
+  offertes: () => toonOffertes(), betalen: () => toonBetalen(), prijslijst: () => toonPrijslijst(),
+};
+
+function bezigMetInvoer() {
+  if (staat.bezig || staat.verversBezig || document.hidden) return true;
+  if (document.querySelector('dialog[open]')) return true;
+  const f = document.activeElement;
+  if (f && f !== document.body && f.matches('input, textarea, select, [contenteditable]')) return true;
+  if (Object.keys(staat.tellers || {}).length || staat.vrij || staat.dagKorting) return true;  // dagboek half ingevuld
+  if (($('d-notitie') && $('d-notitie').value) || ($('d-particulier') && $('d-particulier').value)) return true;
+  if ($('ws-bewerk') && !$('ws-bewerk').hidden) return true;  // prijslijst: iets aan het toevoegen of wijzigen
+  return false;
+}
+
+async function stilVerversen() {
+  if (bezigMetInvoer()) return;
+  if (staat.nieuweVersie) { location.reload(); return; }
+  const naar = VERVERSBAAR[huidige()];
+  if (!naar) return;
+  staat.verversBezig = true;
+  const y = window.scrollY;
+  try { await naar(); window.scrollTo(0, y); } catch (e) { /* stil: bij de volgende keer weer */ } finally { staat.verversBezig = false; }
+}
+
+function altijdLive() {
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) stilVerversen(); });
+  window.addEventListener('focus', stilVerversen);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) stilVerversen(); });
+  setInterval(stilVerversen, VERVERS_MS);
+  if (!VIA_PORTAAL) verbind().catch(() => {});  // haalt de versie op (welkom)
 }
 
 async function toon() {
@@ -1757,7 +1798,7 @@ function toonOpen(open) {
       totaal += sub;
       if (metKoppen && groepen.length > 1) {
         const rij = el('div', 'totaalrij d-project-sub');
-        rij.appendChild(el('span', null, (pid ? groep[0].project_tekst : 'Zonder project') + ' samen'));
+        rij.appendChild(el('span', null, 'Totaal ' + (pid ? groep[0].project_tekst : 'zonder project')));
         rij.appendChild(el('span', 'bedrag', euroTekst(sub)));
         if (pid) {
           const alleen = el('button', 'knop zacht klein-knop', 'Factuur van dit project');
@@ -1769,7 +1810,7 @@ function toonOpen(open) {
       }
     }
     const tot = el('div', 'totaalrij eind');
-    tot.appendChild(el('span', null, 'Samen' + btwZin()));
+    tot.appendChild(el('span', null, 'Totaal nog te factureren' + btwZin()));
     tot.appendChild(el('span', 'bedrag', euroTekst(totaal)));
     kaart.appendChild(tot);
     const knoppen = el('div', 'knoppen');
@@ -1834,7 +1875,7 @@ function onkostenBlok(klantId, rijen) {
   }
   blok.appendChild(ul);
   const rij = el('div', 'totaalrij d-project-sub');
-  rij.appendChild(el('span', null, 'Onkosten samen'));
+  rij.appendChild(el('span', null, 'Totaal onkosten'));
   rij.appendChild(el('span', 'bedrag', euroTekst(som)));
   const maak = el('button', 'knop zacht klein-knop', 'Onkostenfactuur maken');
   maak.type = 'button';
@@ -2930,6 +2971,7 @@ async function nieuweAdministratie() {
 // ---------- start ----------
 function koppel() {
   window.addEventListener('hashchange', toon);
+  altijdLive();
   // Via het menu naar Facturen = altijd de hele lijst (het filter komt alleen uit een tegel van het overzicht).
   const alleFacturen = () => { staat.fFilter = null; staat.fStatus = ''; $('f-zoek').value = ''; if (huidige() === 'facturen') toonFacturen(); };
   for (const a of document.querySelectorAll('.onderdelen a[data-naar="facturen"], .onderbalk a[data-naar="facturen"]')) a.addEventListener('click', alleFacturen);
