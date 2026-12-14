@@ -19,7 +19,7 @@ from pathlib import Path
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
-from . import PROTOCOL, VERSIE, administratie_paneel, grens, hafouten, kaart, minimum, scherm, thuis, voorstel
+from . import PROTOCOL, VERSIE, administratie_paneel, grens, hafouten, huisapps, kaart, minimum, scherm, thuis, voorstel
 from .ha import Ha, HaFout
 from .instellingen import Instellingen
 from .opslag import Opslag
@@ -382,6 +382,8 @@ class Koppeling:
             if data:
                 raise grens.Ongeldig("ha_fouten heeft geen data")
             return self.ha_fouten.lees(h)
+        if soort == "huisapps":  # 0.4.71: de apps van dit kastje van buitenaf (huisapps.py); niets bewaard of gelogd
+            return huisapps.verzoek(data)
         if soort in ("facturen", "facturen_pdf", "facturen_bestand"):  # 0.4.25: Facturen op de website
             return self._facturen_verzoek(soort, data)
         if soort == "status":

@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.71
+
+- Je apps (Koken, Kleding, Wijn) van de add-on **Mijn Slimme apps** ook **buiten de deur**, via de website: het portaal geeft je verzoek door aan je kastje, en de koppeling aan de apps-add-on. Alleen jij en je gezin, alleen als het voor je huis aanstaat. Je gegevens blijven op je kastje. Zonder de apps-add-on verandert er niets.
+
 ## 0.4.70
 
 - Administratie kan de **web-Administratie** tonen (als het portaal dat voor dit huis aanzet): dan zijn je Administratie in Home Assistant en op het web dezelfde. Je eigen gegevens op het kastje blijven gewoon staan. Staat het niet aan, dan verandert er niets.
