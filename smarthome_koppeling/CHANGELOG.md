@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.70
+
+- Administratie kan de **web-Administratie** tonen (als het portaal dat voor dit huis aanzet): dan zijn je Administratie in Home Assistant en op het web dezelfde. Je eigen gegevens op het kastje blijven gewoon staan. Staat het niet aan, dan verandert er niets.
+
 ## 0.4.69
 
 - **Kwartaal naar je boekhouder** met één knop (Overzicht): het overzicht (csv) en de pdf van elke factuur van dat kwartaal, met een kopie aan jezelf. Je boekhouder vul je in bij Instellingen. Er gaat nooit iets vanzelf.

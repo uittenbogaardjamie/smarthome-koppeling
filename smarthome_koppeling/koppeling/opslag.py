@@ -160,6 +160,15 @@ class Opslag:
         with _slot:
             self._schrijf("facturen_slot.json", {"open": open_ is True, "tijd": time.time()})
 
+    # ---------------- Administratie op het web (14-12): het scherm toont de web-Administratie (het portaal zegt het)
+    def administratie_extern(self) -> bool:
+        s = self._lees("administratie_extern.json", {})
+        return isinstance(s, dict) and s.get("extern") is True
+
+    def bewaar_administratie_extern(self, extern: bool) -> None:
+        with _slot:
+            self._schrijf("administratie_extern.json", {"extern": extern is True, "tijd": time.time()})
+
     # ---------------- journaal
     def journaal(self, soort: str, doel: str, oud, nieuw, ok: bool, wie: str = "portaal") -> None:
         regel = {"tijd": time.time(), "wie": wie, "soort": soort, "doel": doel, "oud": oud, "nieuw": nieuw, "ok": ok}

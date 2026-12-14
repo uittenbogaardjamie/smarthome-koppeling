@@ -238,6 +238,47 @@ class Koppeling:
         except Exception as e:  # noqa: BLE001 - nooit de koppeling breken
             log.warning("facturen: stand niet bewaard (%s)", type(e).__name__)
 
+    # ---------------- Administratie op het web (14-12, Jamie: "moet aan elkaar vast")
+    def administratie_extern(self) -> bool:
+        """Toont het scherm Administratie de web-Administratie van dit huis (via het portaal) in plaats van de eigen
+        gegevens op het kastje? Alleen het portaal zet dit (welkom of GET /); de eigen gegevens blijven gewoon staan."""
+        try:
+            return self.opslag.administratie_extern()
+        except Exception:  # noqa: BLE001 - niet te lezen: gewoon lokaal
+            return False
+
+    def neem_administratie_extern(self, waarde) -> None:
+        if type(waarde) is not bool:
+            return
+        try:
+            if self.opslag.administratie_extern() != waarde:
+                self.opslag.bewaar_administratie_extern(waarde)
+                log.info("administratie: %s (stand van het portaal)", "op het web" if waarde else "op het kastje")
+        except Exception as e:  # noqa: BLE001 - nooit de koppeling breken
+            log.warning("administratie: stand niet bewaard (%s)", type(e).__name__)
+
+    async def administratie(self, data: dict) -> dict:
+        """Eén verzoek naar de web-Administratie via het portaal. -> {status, inhoud} of {status, pdf, naam}."""
+        ws = self.ws_nu
+        if ws is None:
+            return {"status": 503, "inhoud": {"fout": "Het kastje heeft nu geen verbinding met het portaal. Probeer het zo nog eens."}}
+        if len(self.apps) >= MAX_OPEN_APP * 2:
+            return {"status": 429, "inhoud": {"fout": "Even geduld: er lopen al een paar verzoeken."}}
+        vid = uuid.uuid4().hex
+        f = asyncio.get_running_loop().create_future()
+        self.apps[vid] = f
+        try:
+            await ws.send(json.dumps({"type": "administratie", "id": vid, **data}, ensure_ascii=False))
+            b = await asyncio.wait_for(f, WACHT_APP)
+        except ConnectionClosed:
+            return {"status": 503, "inhoud": {"fout": "De verbinding met het portaal viel weg. Probeer het nog eens."}}
+        except asyncio.TimeoutError:
+            return {"status": 504, "inhoud": {"fout": "Het portaal gaf geen antwoord op tijd. Probeer het nog eens."}}
+        finally:
+            self.apps.pop(vid, None)
+        status = b.get("status") if isinstance(b.get("status"), int) else 502
+        return {"status": status, "inhoud": b.get("inhoud"), "pdf": b.get("pdf"), "naam": b.get("naam")}
+
     # ---------------- webapp: een verzoek van het scherm in HA naar het portaal (ontwerp §14)
     async def app(self, data: dict) -> dict:
         ws = self.ws_nu
@@ -452,6 +493,8 @@ class Koppeling:
                 self.neem_scherm(antw["scherm"])
             if "facturen" in antw:  # ontbreekt het (oud portaal): de bewaarde stand blijft
                 self.neem_facturen(antw["facturen"])
+            if "administratie_extern" in antw:  # 14-12
+                self.neem_administratie_extern(antw["administratie_extern"])
             asyncio.create_task(self._administratie_paneel())
             self.welkom_op = time.monotonic()
             self.ws_nu = ws
@@ -506,7 +549,7 @@ class Koppeling:
                 f = self.vragen.get(str(bericht.get("id") or ""))
                 if f is not None and not f.done():
                     f.set_result(bericht)
-            elif bericht.get("type") == "app_antwoord":
+            elif bericht.get("type") in ("app_antwoord", "administratie_antwoord"):
                 f = self.apps.get(str(bericht.get("id") or ""))
                 if f is not None and not f.done():
                     f.set_result(bericht)

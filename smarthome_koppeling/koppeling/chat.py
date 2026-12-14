@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -221,6 +222,8 @@ class ChatServer:
             self.k.neem_scherm(a["scherm"])
         if pad == "/" and a.get("facturen") is not None:  # slot van Facturen (0.4.23); ontbreekt het: niets veranderen
             self.k.neem_facturen(a["facturen"])
+        if pad == "/" and a.get("administratie_extern") is not None:  # 14-12: web-Administratie
+            self.k.neem_administratie_extern(a["administratie_extern"])
         if a["status"] != 200:
             if pad == "/":  # geen portaal: het Rechten-scherm met een melding, dat werkt altijd
                 return await self._noodpagina(b"1", hid)
@@ -473,6 +476,12 @@ class ChatServer:
         if not self._adm_mag(adm, hid):
             log.info("facturen: %s %s geweigerd (administratie)", methode, soort)
             return 403, {"fout": "Bij deze administratie mag je niet."}
+        if not adm and self.k.administratie_extern():  # 14-12: de web-Administratie, via het portaal
+            start = time.monotonic()
+            uit = await self.k.administratie({"wat": "api", "methode": methode, "pad": pad, "query": query, "body": body})
+            log.info("facturen: %s %s -> %s via het web in %s ms", methode, soort, uit["status"],
+                     int((time.monotonic() - start) * 1000))
+            return uit["status"], uit["inhoud"]
         mod = await self._facturen_module(adm)
         if mod is None:
             return (404, {"fout": "Deze administratie bestaat niet (meer)."}) if adm else (503, {"fout": ZIN_FACTUREN_STUK})
@@ -503,6 +512,15 @@ class ChatServer:
             adm = (m or mc or mo).group(1) or ""
             if not self._adm_mag(adm, hid):
                 return _tekst(403, "Bij deze administratie mag je niet.")
+            if not adm and self.k.administratie_extern():  # 14-12: de pdf uit de web-Administratie
+                uit = await self.k.administratie({"wat": "pdf", "soort": "factuur" if m else "offerte" if mo else "concept",
+                                                  "id_pdf": (m or mc or mo).group(2)})
+                if uit["status"] != 200 or not isinstance(uit.get("pdf"), str):
+                    zin = (uit.get("inhoud") or {}).get("fout") if isinstance(uit.get("inhoud"), dict) else None
+                    return _tekst(uit["status"] if 400 <= uit["status"] < 600 else 502, zin or ZIN_FACTUREN_STUK)
+                bestandsnaam = re.sub(r"[^0-9A-Za-z._-]", "", str(uit.get("naam") or ""))[:40] or "factuur.pdf"
+                return _antwoord(200, base64.b64decode(uit["pdf"]), "application/pdf",
+                                 [("Content-Disposition", f'inline; filename="{bestandsnaam}"')])
             mod = await self._facturen_module(adm)
             if mod is None:
                 return _tekst(404 if adm else 503, "Deze administratie bestaat niet (meer)." if adm else ZIN_FACTUREN_STUK)
