@@ -1257,7 +1257,7 @@ async function bewerkProject(p) {
   leeg(lijst);
   for (const w of staat.soorten.filter((x) => !x.verborgen && (x.project_id === null || x.project_id === undefined))) {
     const l = el('label', 'veld');
-    l.appendChild(el('span', null, w.naam + ' (gewoon ' + w.prijs_tekst + ')'));
+    l.appendChild(el('span', null, w.naam + ' (gewoon ' + w.prijs_tekst + ' ' + perTekst(w) + ')'));
     const inp = el('input');
     inp.inputMode = 'decimal';
     inp.maxLength = 30;
