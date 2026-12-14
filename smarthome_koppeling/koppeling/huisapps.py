@@ -107,6 +107,12 @@ def verzoek(data) -> dict:
     except urllib.error.HTTPError as e:  # 3xx/4xx/5xx van de app: gewoon doorgeven
         r = e
     except (urllib.error.URLError, OSError) as e:
+        # Een app die een te grote foto weigert, sluit de verbinding al vóór het einde van de body (0.4.72): dan is
+        # het "te groot", niet "het kastje reageert niet".
+        reden = getattr(e, "reason", e)
+        if ruw and isinstance(reden, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
+            return {"status": 413, "koppen": [["content-type", "application/json"]],
+                    "body": base64.b64encode(json.dumps({"detail": "Die foto is te groot."}).encode()).decode("ascii")}
         raise grens.Geweigerd("De apps op dit kastje reageren nu niet.") from e
     with r:
         inhoud = r.read(MAX_UIT + 1)

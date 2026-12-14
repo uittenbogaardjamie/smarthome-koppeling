@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.72
+
+- Een te grote foto in je apps (buiten de deur) geeft nu de melding "Die foto is te groot" in plaats van "je kastje is niet bereikbaar".
+
 ## 0.4.71
 
 - Je apps (Koken, Kleding, Wijn) van de add-on **Mijn Slimme apps** ook **buiten de deur**, via de website: het portaal geeft je verzoek door aan je kastje, en de koppeling aan de apps-add-on. Alleen jij en je gezin, alleen als het voor je huis aanstaat. Je gegevens blijven op je kastje. Zonder de apps-add-on verandert er niets.
