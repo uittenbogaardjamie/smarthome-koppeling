@@ -417,6 +417,7 @@ function regelErbij(waarden) {
     if (waarden.tarief !== null && waarden.tarief !== undefined) t.querySelector('.r-tarief').value = String(waarden.tarief);
     if (waarden.korting) t.querySelector('.r-korting').value = waarden.korting;
     if (waarden.dagboek_ids && waarden.dagboek_ids.length) t.dataset.dagboek = JSON.stringify(waarden.dagboek_ids);
+    zetOpmaak(t, waarden);
   }
   // telefoon: bij cijfers geen %-toets, dus een knop die % erachter zet of weghaalt (0.4.52)
   t.querySelector('.r-korting-pct').addEventListener('click', (e) => {
@@ -431,7 +432,7 @@ function regelErbij(waarden) {
     // en je kunt hem terugzetten.
     const ids = rijDagboek(t);
     if (ids.length && staat.dagboek) {
-      staat.weggezet.push({ omschrijving: t.querySelector('.r-omschrijving').value, aantal: t.querySelector('.r-aantal').value,
+      staat.weggezet.push({ ...rijOpmaak(t), omschrijving: t.querySelector('.r-omschrijving').value, aantal: t.querySelector('.r-aantal').value,
         prijs: t.querySelector('.r-prijs').value, tarief: t.querySelector('.r-tarief').value,
         korting: t.querySelector('.r-korting').value, dagboek_ids: ids });
     }
@@ -439,6 +440,7 @@ function regelErbij(waarden) {
     else {
       for (const i of t.querySelectorAll('input')) i.value = i.classList.contains('r-aantal') ? '1' : '';
       delete t.dataset.dagboek;
+      zetOpmaak(t, {});
     }
     toonWeggezet();
     herbereken();
@@ -530,17 +532,19 @@ function regelsMetRij() {
   const kor = staat.inst && zonderBtw(staat.inst.btw_regeling);
   const uit = [];
   [...$('n-regels').children].forEach((r, i) => {
+    const opmaak = rijOpmaak(r);
     const regel = {
       omschrijving: r.querySelector('.r-omschrijving').value,
       aantal: r.querySelector('.r-aantal').value,
       prijs: r.querySelector('.r-prijs').value,
       tarief: kor ? null : Number(r.querySelector('.r-tarief').value),
+      ...opmaak,
     };
     uit.push({ regel, rij: i });
     const k = regelKorting(r);
     if (k.centen > 0) {
       uit.push({ rij: i, korting: k.centen, regel: { omschrijving: k.oms, aantal: '1',
-        prijs: '-' + euroTekst(k.centen).slice(2), tarief: regel.tarief } });
+        prijs: '-' + euroTekst(k.centen).slice(2), tarief: regel.tarief, ...(opmaak.dag ? { dag: opmaak.dag, in: true } : {}) } });
     }
   });
   return uit;
@@ -679,6 +683,27 @@ async function meerwerkSamenWissel() {
   } catch (e) { meld(e.message, 'fout'); }
 }
 
+// Opmaak uit het dagboek (15-12, voorbeeld C): dag = kopje op de factuur, sub = klein eronder, in = ingesprongen
+function zetOpmaak(rij, w) {
+  const o = {};
+  if (w.dag) o.dag = w.dag;
+  if (w.sub) o.sub = w.sub;
+  if (w.in) o.in = true;
+  if (Object.keys(o).length) rij.dataset.opmaak = JSON.stringify(o); else delete rij.dataset.opmaak;
+  let info = rij.querySelector('.r-opmaak');
+  const tekst = [o.dag, o.sub].filter(Boolean).join(' \u00b7 ');
+  if (!tekst) { if (info) info.remove(); return; }
+  if (!info) {
+    info = el('p', 'r-opmaak klein');
+    const oms = rij.querySelector('.r-omschrijving');
+    (oms.closest('.veld') || oms.parentNode).appendChild(info);
+  }
+  info.textContent = (o.in ? '\u21b3 ' : '') + tekst;
+}
+function rijOpmaak(rij) {
+  try { return JSON.parse(rij.dataset.opmaak || '{}'); } catch (e) { return {}; }
+}
+
 function rijDagboek(rij) {
   try { return JSON.parse(rij.dataset.dagboek || '[]'); } catch (e) { return []; }
 }
@@ -775,9 +800,23 @@ function regelTabel(regels, regeling) {
   thead.appendChild(kop);
   tabel.appendChild(thead);
   const tbody = el('tbody');
+  const metDagen = regels.some((r) => r.dag);
+  if (metDagen) tabel.classList.add('met-dagen');
+  let vorigeDag = null;
   for (const r of regels) {
-    const tr = el('tr');
-    tr.appendChild(el('td', 'oms', r.omschrijving));
+    if (r.dag && r.dag !== vorigeDag) {
+      const kopRij = el('tr', 'dag-kop');
+      const td = el('td', null, r.dag);
+      td.colSpan = kor ? 4 : 5;
+      kopRij.appendChild(td);
+      tbody.appendChild(kopRij);
+    }
+    vorigeDag = r.dag || null;
+    const tr = el('tr', r.in ? 'ingesprongen' : null);
+    const oms = el('td', 'oms');
+    oms.appendChild(el(metDagen && !r.in ? 'strong' : 'span', null, r.omschrijving));
+    if (r.sub) oms.appendChild(el('span', 'oms-sub', r.sub));
+    tr.appendChild(oms);
     tr.appendChild(el('td', 'getal', r.aantal_tekst));
     tr.appendChild(el('td', 'getal', r.prijs_tekst));
     if (!kor) tr.appendChild(el('td', 'getal', r.tarief + '%'));
