@@ -1103,7 +1103,9 @@ async function startNieuw(voorstel) {
   if (voorstel) regelsNaarScherm(voorstel.regels);
   else regelErbij();
   $('n-datum').value = staat.status ? staat.status.vandaag : '';
-  $('n-betreft').value = voorstel && voorstel.van && !voorstel.geenDagboek ? betreftVoorstel(voorstel.van, voorstel.tot) : '';
+  // 15-12 (Jamie): één project staat één keer bij Betreft, de regels zelf noemen het dan niet meer
+  $('n-betreft').value = voorstel && voorstel.van && !voorstel.geenDagboek
+    ? ((voorstel.project && !voorstel.onkosten ? voorstel.project + ', ' : '') + betreftVoorstel(voorstel.van, voorstel.tot)).slice(0, 120) : '';
   $('n-klant').value = voorstel ? String(voorstel.klant_id) : '';
   klantGekozen();
   toonDagboekBand();
