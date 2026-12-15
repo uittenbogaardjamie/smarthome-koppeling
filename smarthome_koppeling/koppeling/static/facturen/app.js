@@ -1397,9 +1397,15 @@ function leesAantal(tekst) {
 }
 const aantalTekst = (n) => String(n).replace('.', ',');
 
+// onkosten en een losse korting gaan niet samen met aangetikt werk; meerwerk en iets anders wel (15-12)
+function vrijLos() {
+  return !!staat.vrij && (!!staat.onkosten || /^\s*korting/i.test($('d-vrij-naam').value));
+}
+const heeftTellers = () => Object.values(staat.tellers || {}).some((n) => n > 0);
+
 function zetTeller(id, n) {
   if (n > 0) staat.tellers[id] = Math.round(n * 1000) / 1000; else delete staat.tellers[id];
-  if (staat.vrij) { staat.vrij = false; staat.onkosten = false; $('d-vrij').hidden = true; }
+  if (vrijLos()) { staat.vrij = false; staat.onkosten = false; $('d-vrij').hidden = true; $('d-vrij-naam').value = ''; }
   toonTegels();
   dagBedrag();
 }
@@ -1461,43 +1467,55 @@ function toonTegels() {
     s.appendChild(tegel);
   }
   if (metKopjes) s.appendChild(el('h3', 'd-soorten-kop', 'Iets anders'));
-  const vrij = el('button', 'd-soort d-soort-vrij' + (staat.vrij ? ' gekozen' : ''));
+  const isMeerwerk = !!staat.vrij && !staat.onkosten && /^\s*meerwerk/i.test($('d-vrij-naam').value);
+  const vrijAan = !!staat.vrij && !staat.onkosten && !isMeerwerk && !/^\s*korting/i.test($('d-vrij-naam').value);
+  const vrij = el('button', 'd-soort d-soort-vrij' + (vrijAan ? ' gekozen' : ''));
   vrij.type = 'button';
-  vrij.setAttribute('aria-pressed', staat.vrij ? 'true' : 'false');
+  vrij.setAttribute('aria-pressed', vrijAan ? 'true' : 'false');
   vrij.appendChild(el('strong', null, 'Iets anders'));
   vrij.appendChild(el('span', null, 'zelf invullen'));
   vrij.addEventListener('click', () => {
-    staat.vrij = !staat.vrij;
+    staat.vrij = !vrijAan;  // 15-12: kan samen met wat je aantikte (komt er als losse regel bij)
     staat.onkosten = false;
-    if (staat.vrij) staat.tellers = {};  // iets anders schrijf je los op
+    $('d-vrij-naam').value = $('d-vrij-naam').value.replace(/^(Meerwerk|Korting):\s*/i, '');
+    if (!staat.vrij) $('d-vrij-naam').value = '';
     toonTegels();
     dagBedrag();
     if (staat.vrij) $('d-vrij-naam').focus();
   });
   s.appendChild(vrij);
   // Meerwerk (0.4.45): iets anders met 'Meerwerk: ' ervoor, zodat het op de factuur herkenbaar is
-  const meer = el('button', 'd-soort d-soort-vrij');
+  // 15-12 (pa): meerwerk kan samen met wat je aantikte, bijvoorbeeld 2 keukens plus meerwerk op dezelfde dag
+  const meer = el('button', 'd-soort d-soort-vrij' + (isMeerwerk ? ' gekozen' : ''));
   meer.type = 'button';
+  meer.setAttribute('aria-pressed', isMeerwerk ? 'true' : 'false');
   meer.appendChild(el('strong', null, 'Meerwerk'));
-  meer.appendChild(el('span', null, 'zelf invullen'));
+  meer.appendChild(el('span', null, Object.values(staat.tellers).some((n) => n > 0) ? 'erbij, zelf invullen' : 'zelf invullen'));
   meer.addEventListener('click', () => {
+    const n = $('d-vrij-naam');
+    if (isMeerwerk) {  // nog een keer tikken: meerwerk weg
+      staat.vrij = false;
+      n.value = '';
+      toonTegels();
+      dagBedrag();
+      return;
+    }
     staat.vrij = true;
-    staat.tellers = {};
+    staat.onkosten = false;
+    n.value = 'Meerwerk: ' + n.value.replace(/^(Meerwerk|Korting):\s*/i, '');
     toonTegels();
     dagBedrag();
-    const n = $('d-vrij-naam');
-    if (!/^Meerwerk:/i.test(n.value)) n.value = 'Meerwerk: ' + n.value;
     n.focus();
     n.setSelectionRange(n.value.length, n.value.length);
   });
   s.appendChild(meer);
   // Korting (0.4.46): iets anders met 'Korting: ' ervoor; het kastje maakt er altijd een min-bedrag van
-  const heeftTellers = Object.values(staat.tellers).some((n) => n > 0);
-  if (!heeftTellers) staat.dagKorting = false;
+  const metTellers = heeftTellers();
+  if (!metTellers) staat.dagKorting = false;
   const kort = el('button', 'd-soort d-soort-vrij' + (staat.dagKorting ? ' gekozen' : ''));
   kort.type = 'button';
   kort.appendChild(el('strong', null, 'Korting'));
-  kort.appendChild(el('span', null, heeftTellers ? 'op wat je aantikte' : 'bedrag eraf'));
+  kort.appendChild(el('span', null, metTellers ? 'op wat je aantikte' : 'bedrag eraf'));
   kort.addEventListener('click', () => {
     // 12-12: is er al iets aangetikt, dan korting daarop (samen opschrijven); anders een losse kortingsregel
     if (Object.values(staat.tellers || {}).some((n) => n > 0)) {
@@ -1538,7 +1556,7 @@ function toonTegels() {
   });
   s.appendChild(onk);
   $('d-vrij').hidden = !staat.vrij;
-  if (staat.vrij) staat.dagKorting = false;
+  if (vrijLos()) staat.dagKorting = false;
   $('d-korting-vak').hidden = !staat.dagKorting;
   const pv = $('d-project').value;
   $('d-vrij-bewaar-veld').hidden = !pv || pv === GEEN_PROJECT || !!staat.onkosten;  // bij Nieuw project en Particulier kan het ook
@@ -1574,8 +1592,8 @@ function dagAantal() { return leesAantal($('d-aantal').value); }
 function dagBedrag() {
   const uit = $('d-bedrag');
   const tellers = staat.tellers || {};
-  $('d-apart-veld').hidden = !!staat.vrij || Object.keys(tellers).length < 2;
-  if (staat.vrij) {
+  $('d-apart-veld').hidden = Object.keys(tellers).length < 2;
+  if (staat.vrij && (vrijLos() || !heeftTellers())) {
     const n = dagAantal();
     const isKorting = /^\s*korting/i.test($('d-vrij-naam').value);
     $('d-vrij-bewaar-veld').hidden = isKorting || $('d-vrij-bewaar-veld').hidden;
@@ -1599,8 +1617,18 @@ function dagBedrag() {
   const { totaal, delen } = dagTotaal();
   const k = dagKorting(totaal);
   if (k && k.centen) delen.push('korting ' + euroTekst(k.centen));
+  let erbij = 0;  // meerwerk of iets anders erbij (15-12)
+  if (staat.vrij) {
+    const n = dagAantal();
+    const prijs = Math.abs(prijsCenten($('d-vrij-prijs').value));
+    if (prijs > 0 && n > 0) {
+      erbij = Math.round(n * prijs);
+      const naam = $('d-vrij-naam').value.trim() || 'iets anders';
+      delen.push((n !== 1 ? aantalTekst(n) + ' × ' : '') + naam + ' ' + euroTekst(erbij));
+    }
+  }
   const btw = staat.inst && staat.inst.btw_regeling === 'btw_incl' ? ' met btw' : ' zonder btw';
-  uit.textContent = delen.length ? 'Totaal: ' + euroTekst(totaal - (k && k.centen || 0)) + btw + ' (' + delen.join(', ') + ')'
+  uit.textContent = delen.length ? 'Totaal: ' + euroTekst(totaal - (k && k.centen || 0) + erbij) + btw + ' (' + delen.join(', ') + ')'
     + (k && k.fout ? '. ' + k.fout : '') : '';
 }
 
@@ -1618,7 +1646,7 @@ function dagTotaal() {
 
 // Korting op wat je aantikte (12-12): null = geen korting, anders {centen, oms} of {fout}
 function dagKorting(totaal) {
-  if (!staat.dagKorting || staat.vrij) return null;
+  if (!staat.dagKorting || vrijLos() || !heeftTellers()) return null;
   const t = $('d-korting-invoer').value.trim().replace(/%\s*$/, '');
   if (!t) return null;
   if (staat.dagKortingEuro) {
@@ -1660,7 +1688,7 @@ async function dagBewaren() {
   const vrij = !!staat.vrij;
   const items = Object.entries(staat.tellers || {}).map(([id, n]) => ({ werksoort_id: Number(id), aantal: aantalTekst(n) }));
   if (!vrij && !items.length) { meld('Tik aan wat je gedaan hebt.', 'fout'); return; }
-  const korting = vrij ? null : dagKorting(dagTotaal().totaal);
+  const korting = items.length ? dagKorting(dagTotaal().totaal) : null;
   if (korting && korting.fout) { meld(korting.fout, 'fout'); $('d-korting-invoer').focus(); return; }
   if (vrij && !$('d-vrij-naam').value.trim()) { meld('Vul in wat je gedaan hebt.', 'fout'); $('d-vrij-naam').focus(); return; }
   if (vrij && !$('d-vrij-prijs').value.trim()) { meld('Vul de prijs in.', 'fout'); $('d-vrij-prijs').focus(); return; }
@@ -1703,15 +1731,18 @@ async function dagBewaren() {
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value), project_id: Number(project),
         eenheid: $('d-vrij-eenheid').value });
     }
-    const r = await api('POST', 'api/dagboek', {
-      datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: null, notitie, tot,
-      project_id: project !== GEEN_PROJECT ? Number(project) : null,
-      ...(vrijSoort ? { aantal: $('d-aantal').value, werksoort_id: vrijSoort.id } : vrij ? { aantal: $('d-aantal').value,
+    const basis = { datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: null, notitie, tot,
+      project_id: project !== GEEN_PROJECT ? Number(project) : null };
+    const vrijRegel = () => api('POST', 'api/dagboek', { ...basis,
+      ...(vrijSoort ? { aantal: $('d-aantal').value, werksoort_id: vrijSoort.id } : { aantal: $('d-aantal').value,
         omschrijving: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value, eenheid: $('d-vrij-eenheid').value,
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value),
-        ...(onkosten ? { onkosten: true, bon, met_btw: true } : {}) }
-        : { aantal: '1', items, apart: $('d-apart').checked }),
-    });
+        ...(onkosten ? { onkosten: true, bon, met_btw: true } : {}) }) });
+    // 15-12: eerst wat je aantikte, dan meerwerk of iets anders als eigen regel op dezelfde dag
+    const r = items.length ? await api('POST', 'api/dagboek', { ...basis, aantal: '1', items, apart: $('d-apart').checked })
+      : await vrijRegel();
+    let rVrij = items.length ? null : (vrij ? r : null);
+    let vrijFout = '';
     let kortingFout = '';
     if (korting && korting.centen) {
       try {
@@ -1722,14 +1753,28 @@ async function dagBewaren() {
         kortingFout = e.message;
       }
     }
+    if (items.length && vrij) {
+      try { rVrij = await vrijRegel(); } catch (e) { vrijFout = e.message; }
+    }
     onthoud(LAATSTE_KLANT, klant);
-    if (!vrij) onthoud(APART, $('d-apart').checked ? '1' : '');
-    if (kortingFout) meld('Opgeschreven, maar de korting niet: ' + kortingFout + ' Zet hem er los bij met Korting.', 'fout');
-    else meld('Opgeschreven: ' + r.dag_tekst + ', ' + (vrij ? regelTekst(r) : (r.totaal_tekst || r.bedrag_tekst)) +
-      (korting && korting.centen ? ', met ' + euroTekst(korting.centen) + ' korting' : '') + (r.project_tekst ? ' op ' + r.project_tekst : '') + '.');
+    if (items.length) onthoud(APART, $('d-apart').checked ? '1' : '');
+    const wat = (items.length ? (r.totaal_tekst || r.bedrag_tekst) : '') +
+      (korting && korting.centen ? ', met ' + euroTekst(korting.centen) + ' korting' : '') +
+      (rVrij ? (items.length ? ', plus ' + regelTekst(rVrij) + ' (' + rVrij.bedrag_tekst + ')' : regelTekst(rVrij)) : '');
+    if (vrijFout) meld('Opgeschreven, maar ' + ($('d-vrij-naam').value.trim() || 'het meerwerk') + ' niet: ' + vrijFout +
+      ' Het staat nog ingevuld: tik nog een keer op Opschrijven.', 'fout');
+    else if (kortingFout) meld('Opgeschreven, maar de korting niet: ' + kortingFout + ' Zet hem er los bij met Korting.', 'fout');
+    else meld('Opgeschreven: ' + r.dag_tekst + ', ' + wat + (r.project_tekst ? ' op ' + r.project_tekst : '') + '.');
     staat.tellers = {};
     staat.dagKorting = false;
     $('d-korting-invoer').value = '';
+    if (vrijFout) {  // alleen het meerwerk blijft staan, zodat je het nog een keer kunt opschrijven
+      if (vrijSoort) $('d-vrij-bewaar').checked = false;  // de knop bestaat al
+      toonTegels();
+      dagBedrag();
+      await toonDagboek();
+      return;
+    }
     staat.vrij = false;
     staat.onkosten = false;
     $('d-bon').value = '';
