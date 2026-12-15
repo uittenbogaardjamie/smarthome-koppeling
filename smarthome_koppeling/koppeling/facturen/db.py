@@ -200,6 +200,8 @@ class Opslag:
             if "onkosten" not in kolommen:  # onkosten (0.4.51): op een eigen factuur, eventueel met een bon
                 con.execute("ALTER TABLE dagboek ADD COLUMN onkosten INTEGER NOT NULL DEFAULT 0")
                 con.execute("ALTER TABLE dagboek ADD COLUMN bon TEXT")
+            if "volgorde" not in kolommen:  # 15-12: zelf verschuiven binnen een dag (pijltjes); leeg = vanzelf
+                con.execute("ALTER TABLE dagboek ADD COLUMN volgorde INTEGER")
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(bank)").fetchall()}
             if "categorie" not in kolommen:  # 0.4.56: soort kosten ('' = nog niet ingedeeld) en btw-tarief
                 con.execute("ALTER TABLE bank ADD COLUMN categorie TEXT NOT NULL DEFAULT ''")
@@ -460,6 +462,23 @@ class Opslag:
                 "FROM dagboek d JOIN klanten k ON k.id = d.klant_id LEFT JOIN facturen f ON f.id = d.factuur_id "
                 "LEFT JOIN projecten p ON p.id = d.project_id")
 
+    _DAG_PLEK = ("CASE WHEN d.werksoort_id IS NOT NULL THEN 0 WHEN lower(d.omschrijving) LIKE 'korting%' THEN 3 "
+                 "WHEN lower(d.omschrijving) LIKE 'meerwerk%' THEN 2 ELSE 1 END")
+
+    def zet_dagvolgorde(self, ids: list[int]) -> None:
+        """Pijltjes (15-12): de open regels van één dag, klant en project in deze volgorde."""
+        with self._schrijf() as con:
+            rijen = [con.execute("SELECT id, datum, klant_id, project_id, factuur_id FROM dagboek WHERE id = ?",
+                                 (i,)).fetchone() for i in ids]
+            if any(r is None for r in rijen):
+                raise OpslagFout("Een van deze regels bestaat niet (meer). Ververs het dagboek.", 404)
+            if any(r["factuur_id"] is not None for r in rijen):
+                raise OpslagFout("Een van deze regels staat al op een factuur. Ververs het dagboek.")
+            if len({(r["datum"], r["klant_id"], r["project_id"]) for r in rijen}) != 1:
+                raise OpslagFout("Je kunt alleen regels van dezelfde dag en hetzelfde project verschuiven.")
+            for plek, i in enumerate(ids):
+                con.execute("UPDATE dagboek SET volgorde = ? WHERE id = ?", (plek, i))
+
     def dagregels(self, open_: bool, klant_id: int | None = None, max_: int = 500,
                   project_id: int | None = None) -> list[dict]:
         """open_=True: alles wat nog niet op een factuur staat (oudste eerst). False: de laatst gefactureerde.
@@ -472,7 +491,10 @@ class Opslag:
         if project_id is not None:
             sql += " AND d.project_id = ?"
             args.append(project_id)
-        sql += " ORDER BY d.datum, d.id" if open_ else " ORDER BY d.datum DESC, d.id DESC"
+        # binnen een dag: eerst wat je zelf met de pijltjes zette, anders het aangetikte werk, dan iets anders, meerwerk
+        # en korting (Jamie 15-12); zo staat het ook op de factuur
+        sql += (" ORDER BY d.datum, d.volgorde IS NULL, d.volgorde, " + self._DAG_PLEK + ", d.id") if open_ \
+            else " ORDER BY d.datum DESC, d.id DESC"
         sql += " LIMIT ?"
         args.append(max_)
         with self._lees() as con:

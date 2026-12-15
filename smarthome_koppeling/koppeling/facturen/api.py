@@ -285,6 +285,7 @@ VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geh
                ("van", _of_niets(_datum), None), ("tot", _of_niets(_datum), None),
                ("onkosten", _janee, False),  # 0.4.51: alleen de onkosten (eigen factuur), anders alles behalve onkosten
                ("meerwerk_samen", _janee, False))  # 0.4.53: meerwerk van één dag op één regel
+VOLGORDE_IN = (("ids", _ids(50), VERPLICHT),)
 PROJECT_IN = (("klant_id", _geheel(), VERPLICHT), ("naam", _tekst(100, min_lengte=1), VERPLICHT),
               ("aannemer", _tekst(100), ""))
 PROJECT_WIJZIG_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("klaar", _janee, False),
@@ -909,6 +910,12 @@ class Facturen:
             return self._dagregel_erbij(_lees(DAGREGEL_IN, body))
         if d == ["dagboek", "voorstel"] and m == "POST":
             return self._dagboek_voorstel(_lees(VOORSTEL_IN, body))
+        if d == ["dagboek", "volgorde"] and m == "POST":  # 15-12: pijltjes, zelf verschuiven binnen een dag
+            ids = _lees(VOLGORDE_IN, body)["ids"]
+            if not ids or len(ids) < 2:
+                raise Fout("Kies minstens twee regels.")
+            self.opslag.zet_dagvolgorde(ids)
+            return {"ok": True}
         if n == 3 and d[0] == "dagboek" and d[2] == "bon" and m == "GET":
             did = _id(d[1], "dagregel_id")
             rij = next((x for x in self.opslag.dagregels(True, max_=1000) + self.opslag.dagregels(False, max_=1000)
