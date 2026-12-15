@@ -202,6 +202,11 @@ class Opslag:
                 con.execute("ALTER TABLE dagboek ADD COLUMN bon TEXT")
             if "volgorde" not in kolommen:  # 15-12: zelf verschuiven binnen een dag (pijltjes); leeg = vanzelf
                 con.execute("ALTER TABLE dagboek ADD COLUMN volgorde INTEGER")
+            if "bouwnr" not in kolommen:  # bouwnummer als eigen vakje (15-12, betere invoer voor de factuur)
+                con.execute("ALTER TABLE dagboek ADD COLUMN bouwnr TEXT NOT NULL DEFAULT ''")
+                self._eenheid_uit_namen(con)  # één keer, bij dezelfde update
+            if "adres" not in {r["name"] for r in con.execute("PRAGMA table_info(projecten)").fetchall()}:  # 15-12
+                con.execute("ALTER TABLE projecten ADD COLUMN adres TEXT NOT NULL DEFAULT ''")
             kolommen = {r["name"] for r in con.execute("PRAGMA table_info(bank)").fetchall()}
             if "categorie" not in kolommen:  # 0.4.56: soort kosten ('' = nog niet ingedeeld) en btw-tarief
                 con.execute("ALTER TABLE bank ADD COLUMN categorie TEXT NOT NULL DEFAULT ''")
@@ -458,9 +463,27 @@ class Opslag:
             if con.execute("DELETE FROM werksoorten WHERE id = ?", (wid,)).rowcount == 0:
                 raise OpslagFout("Dit soort werk bestaat niet (meer).", 404)
 
-    _DAG_SQL = ("SELECT d.*, k.naam AS klant_naam, f.nummer AS factuur_nummer, p.naam AS project_naam, p.aannemer AS project_aannemer "
+    _DAG_SQL = ("SELECT d.*, k.naam AS klant_naam, f.nummer AS factuur_nummer, p.naam AS project_naam, p.aannemer AS project_aannemer, p.adres AS project_adres "
                 "FROM dagboek d JOIN klanten k ON k.id = d.klant_id LEFT JOIN facturen f ON f.id = d.factuur_id "
                 "LEFT JOIN projecten p ON p.id = d.project_id")
+
+    @staticmethod
+    def _eenheid_uit_namen(con) -> None:
+        """15-12 (Jamie): 'Keuken monteren per m1' wordt 'Keuken monteren' met eenheid m. Alleen als de eenheid nog
+        stuk is of al klopt, en als er nog geen soort werk met die kale naam is. Prijzen en dagboek blijven gelijk."""
+        from .api import PER_EENHEID, PER_IN_NAAM  # noqa: PLC0415 (api importeert db)
+        rijen = con.execute("SELECT id, naam, eenheid FROM werksoorten").fetchall()
+        namen = {r["naam"].strip().lower() for r in rijen}
+        for r in rijen:
+            m = PER_IN_NAAM.search(r["naam"])
+            if not m:
+                continue
+            eenheid = PER_EENHEID[m.group(1).lower()]
+            kaal = r["naam"][:m.start()].strip(" -–,")
+            if not kaal or (r["eenheid"] or "stuk") not in ("stuk", eenheid) or kaal.lower() in namen:
+                continue
+            con.execute("UPDATE werksoorten SET naam = ?, eenheid = ? WHERE id = ?", (kaal, eenheid, r["id"]))
+            namen.add(kaal.lower())
 
     _DAG_PLEK = ("CASE WHEN d.werksoort_id IS NOT NULL THEN 0 WHEN lower(d.omschrijving) LIKE 'korting%' THEN 3 "
                  "WHEN lower(d.omschrijving) LIKE 'meerwerk%' THEN 2 ELSE 1 END")
@@ -511,10 +534,10 @@ class Opslag:
             nu = datetime.now().isoformat(timespec="seconds")
             return [con.execute(
                 "INSERT INTO dagboek (datum, klant_id, werksoort_id, omschrijving, aantal, prijs, tarief, notitie, "
-                "project_id, tot, eenheid, onkosten, bon, gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "project_id, tot, eenheid, onkosten, bon, bouwnr, gemaakt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (r["datum"], r["klant_id"], r["werksoort_id"], r["omschrijving"], r["aantal"], r["prijs"],
                  r["tarief"], r["notitie"], r.get("project_id"), r.get("tot"), r.get("eenheid") or "stuk",
-                 1 if r.get("onkosten") else 0, r.get("bon"), nu)).lastrowid for r in rijen]
+                 1 if r.get("onkosten") else 0, r.get("bon"), r.get("bouwnr") or "", nu)).lastrowid for r in rijen]
 
     def bon_in_gebruik(self, naam: str) -> bool:
         with self._lees() as con:
@@ -547,7 +570,7 @@ class Opslag:
             r = con.execute(self._PROJECT_SQL + " WHERE p.id = ?", (pid,)).fetchone()
         return dict(r) if r else None
 
-    def nieuw_project(self, klant_id: int, naam: str, aannemer: str = "") -> int:
+    def nieuw_project(self, klant_id: int, naam: str, aannemer: str = "", adres: str = "") -> int:
         """Bestaat er bij deze klant al een project met deze naam (hoofdletters tellen niet), dan dat project
         (weer uit 'klaar' gehaald) in plaats van een tweede; een ingevulde aannemer komt er dan bij."""
         with self._schrijf() as con:
@@ -559,14 +582,18 @@ class Opslag:
                 con.execute("UPDATE projecten SET klaar = 0 WHERE id = ?", (r["id"],))
                 if aannemer:
                     con.execute("UPDATE projecten SET aannemer = ? WHERE id = ?", (aannemer, r["id"]))
+                if adres:
+                    con.execute("UPDATE projecten SET adres = ? WHERE id = ?", (adres, r["id"]))
                 return r["id"]
             if con.execute("SELECT COUNT(*) FROM projecten").fetchone()[0] >= MAX_PROJECTEN:
                 raise OpslagFout("Er kunnen geen projecten meer bij. Haal eerst oude projecten weg.")
-            return con.execute("INSERT INTO projecten (klant_id, naam, aannemer, klaar, gemaakt) VALUES (?, ?, ?, 0, ?)",
-                               (klant_id, naam, aannemer, datetime.now().isoformat(timespec="seconds"))).lastrowid
+            return con.execute("INSERT INTO projecten (klant_id, naam, aannemer, adres, klaar, gemaakt) "
+                               "VALUES (?, ?, ?, ?, 0, ?)",
+                               (klant_id, naam, aannemer, adres, datetime.now().isoformat(timespec="seconds"))).lastrowid
 
-    def wijzig_project(self, pid: int, naam: str, klaar: bool, aannemer: str | None = None) -> None:
-        """aannemer None = laten zoals hij is."""
+    def wijzig_project(self, pid: int, naam: str, klaar: bool, aannemer: str | None = None,
+                       adres: str | None = None) -> None:
+        """aannemer/adres None = laten zoals hij is."""
         with self._schrijf() as con:
             r = con.execute("SELECT klant_id FROM projecten WHERE id = ?", (pid,)).fetchone()
             if not r:
@@ -577,6 +604,8 @@ class Opslag:
             con.execute("UPDATE projecten SET naam = ?, klaar = ? WHERE id = ?", (naam, 1 if klaar else 0, pid))
             if aannemer is not None:
                 con.execute("UPDATE projecten SET aannemer = ? WHERE id = ?", (aannemer, pid))
+            if adres is not None:
+                con.execute("UPDATE projecten SET adres = ? WHERE id = ?", (adres, pid))
 
     def project_prijzen(self, pid: int) -> dict[int, int]:
         with self._lees() as con:
