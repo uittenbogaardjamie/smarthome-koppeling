@@ -1323,6 +1323,7 @@ function toonProjectenLijst() {
     k.type = 'button';
     k.appendChild(el('strong', null, p.naam));
     if (p.aannemer) k.appendChild(el('span', 'klein', 'Aannemer: ' + p.aannemer));
+    if (p.adres) k.appendChild(el('span', 'klein', p.adres));
     if (p.open) k.appendChild(el('span', 'klein', p.open + (p.open === 1 ? ' dag' : ' dagen') + ' nog niet gefactureerd'));
     if (p.klaar) k.appendChild(el('span', 'label', 'klaar'));
     k.addEventListener('click', () => bewerkProject(p));
@@ -1365,6 +1366,7 @@ async function bewerkProject(p) {
   $('pr-titel').textContent = p ? 'Project wijzigen' : 'Nieuw project';
   $('pr-naam').value = p ? p.naam : '';
   $('pr-aannemer').value = p ? p.aannemer : '';
+  $('pr-adres').value = p ? (p.adres || '') : '';
   $('pr-klaar').checked = !!(p && p.klaar);
   $('pr-klaar-veld').hidden = !p;
   // weg kan zolang niets van dit project op een factuur staat; open dagen blijven staan, zonder project
@@ -1378,13 +1380,14 @@ async function bewaarProject() {
   const p = staat.projectBewerk;
   try {
     const aannemer = $('pr-aannemer').value;
+    const adres = $('pr-adres').value;
     const eigen = $('pr-eigen').checked;
     const prijzen = {};
     for (const inp of $('pr-prijzen-lijst').querySelectorAll('input')) prijzen[inp.dataset.soort] = inp.value.trim();
     const pid = p ? p.id
-      : (await api('POST', 'api/projecten', { klant_id: staat.klantBewerk, naam: $('pr-naam').value, aannemer })).id;
+      : (await api('POST', 'api/projecten', { klant_id: staat.klantBewerk, naam: $('pr-naam').value, aannemer, adres })).id;
     if (p || eigen) {
-      await api('PUT', 'api/projecten/' + pid, { naam: $('pr-naam').value, klaar: $('pr-klaar').checked, aannemer,
+      await api('PUT', 'api/projecten/' + pid, { naam: $('pr-naam').value, klaar: $('pr-klaar').checked, aannemer, adres,
         eigen_prijzen: eigen, ...(eigen ? { prijzen } : {}) });
     }
     meld('Project bewaard.');
@@ -1764,12 +1767,13 @@ async function dagBewaren() {
     } else if (project === 'nieuw') {
       // eerst het project; bestaat de naam al bij deze klant, dan krijg je dat project terug
       const p = await api('POST', 'api/projecten', { klant_id: Number(klant), naam: nieuweNaam,
-        aannemer: $('d-project-aannemer').value });
+        aannemer: $('d-project-aannemer').value, adres: $('d-project-adres').value });
       project = String(p.id);
       staat.projecten = (staat.projecten || []).filter((x) => x.id !== p.id).concat([p]);
       vulProjectKeuze(project);
       $('d-project-nieuw').value = '';
       $('d-project-aannemer').value = '';
+      $('d-project-adres').value = '';
     }
     const onkosten = vrij && !!staat.onkosten;
     const bon = onkosten && $('d-bon').files[0] ? await bonNaarJpeg($('d-bon').files[0]) : null;
@@ -1780,7 +1784,8 @@ async function dagBewaren() {
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value), project_id: Number(project),
         eenheid: $('d-vrij-eenheid').value });
     }
-    const basis = { datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: null, notitie, tot,
+    const bouwnr = $('d-bouwnr').value.trim();
+    const basis = { datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: null, notitie, bouwnr, tot,
       project_id: project !== GEEN_PROJECT ? Number(project) : null };
     const vrijRegel = () => api('POST', 'api/dagboek', { ...basis,
       ...(vrijSoort ? { aantal: $('d-aantal').value, werksoort_id: vrijSoort.id } : { aantal: $('d-aantal').value,
@@ -1795,7 +1800,7 @@ async function dagBewaren() {
     let kortingFout = '';
     if (korting && korting.centen) {
       try {
-        await api('POST', 'api/dagboek', { datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: null, notitie, tot,
+        await api('POST', 'api/dagboek', { datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: null, notitie, bouwnr, tot,
           project_id: project !== GEEN_PROJECT ? Number(project) : null, aantal: '1', omschrijving: korting.oms,
           prijs: euroTekst(korting.centen).slice(2), eenheid: 'stuk', tarief: null });
       } catch (e) {
@@ -1831,6 +1836,7 @@ async function dagBewaren() {
     if (vrijSoort) meld('Opgeschreven, en ' + vrijSoort.naam + ' staat nu als knop bij dit project.');
     $('d-aantal').value = '1';
     $('d-notitie').value = '';
+    $('d-bouwnr').value = '';
     $('d-particulier').value = '';
     zetMeerDagen(false);
     $('d-vrij-naam').value = '';
@@ -1909,7 +1915,8 @@ function toonOpen(open) {
         const li = el('li', 'dag' + (zelfdeDag ? ' dag-zelfde' : ''));
         const links = el('div', 'dag-tekst');
         links.appendChild(el('strong', zelfdeDag ? 'dag-datum-stil' : null, r.dag_tekst));
-        links.appendChild(regelVak(r, r.notitie ? ' (' + r.notitie + ')' : ''));
+        const extra = [r.bouwnr ? 'nr ' + r.bouwnr : '', r.notitie].filter(Boolean).join(' · ');
+        links.appendChild(regelVak(r, extra ? ' (' + extra + ')' : ''));
         li.appendChild(links);
         li.appendChild(el('span', 'dag-bedrag', r.bedrag_tekst));
         if (metPijlen) li.appendChild(pijlen(perDag.get(dagSleutel(r)), r));

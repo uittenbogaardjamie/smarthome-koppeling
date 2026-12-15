@@ -235,6 +235,10 @@ TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{30,64}$")
 # eenheid van een soort werk (0.4.45): de prijs geldt per stuk, per meter, per m² of per uur
 EENHEDEN = ("stuk", "m", "m2", "uur")
 EENHEID_KORT = {"stuk": "", "m": "m", "m2": "m²", "uur": "uur"}
+# 'per m1', 'per meter', 'per m2', 'per uur' achter een naam (15-12): dat is de eenheid
+PER_EENHEID = {"m1": "m", "m¹": "m", "m": "m", "meter": "m", "strekkende meter": "m", "m2": "m2", "m²": "m2",
+               "uur": "uur", "stuk": "stuk", "st": "stuk"}
+PER_IN_NAAM = re.compile(r"\s+(?:per|/)\s*(strekkende meter|meter|m1|m¹|m2|m²|m|uur|stuk|st)\.?\s*$", re.I)
 
 
 def _per(eenheid: str | None) -> str:
@@ -276,6 +280,7 @@ ITEM_IN = (("werksoort_id", _geheel(), VERPLICHT), ("aantal", _tekst(30, kaal=Tr
 DAGREGEL_IN = (("datum", _datum, VERPLICHT), ("klant_id", _geheel(), VERPLICHT),
                ("werksoort_id", _of_niets(_geheel()), VERPLICHT), ("aantal", _tekst(30, kaal=True), VERPLICHT),
                ("notitie", _tekst(100), ""), ("project_id", _of_niets(_geheel()), None),
+               ("bouwnr", _tekst(20), ""),  # 15-12: bouwnummer als eigen vakje (betere invoer, nette factuur)
                ("omschrijving", _tekst(100), ""), ("prijs", _tekst(30, kaal=True), ""),
                ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("tot", _of_niets(_datum), None),
                ("items", _of_niets(_lijst(ITEM_IN, 1, 50)), None), ("apart", _janee, False),
@@ -289,9 +294,10 @@ VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geh
                ("meerwerk_samen", _janee, False))  # 0.4.53: meerwerk van één dag op één regel
 VOLGORDE_IN = (("ids", _ids(50), VERPLICHT),)
 PROJECT_IN = (("klant_id", _geheel(), VERPLICHT), ("naam", _tekst(100, min_lengte=1), VERPLICHT),
-              ("aannemer", _tekst(100), ""))
+              ("aannemer", _tekst(100), ""), ("adres", _tekst(80), ""))  # adres bij het project (15-12)
 PROJECT_WIJZIG_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("klaar", _janee, False),
-                     ("aannemer", _of_niets(_tekst(100)), None), ("eigen_prijzen", _of_niets(_janee), None),
+                     ("aannemer", _of_niets(_tekst(100)), None), ("adres", _of_niets(_tekst(80)), None),
+                     ("eigen_prijzen", _of_niets(_janee), None),
                      ("prijzen", _prijslijst, None))
 STARTNUMMER_IN = (("jaar", _geheel(2000, 2099), VERPLICHT), ("volgnr", _geheel(1, 9999), VERPLICHT))
 BETAALD_IN = (("betaald", _janee, VERPLICHT),)
@@ -481,11 +487,27 @@ def _dagregel_naar_buiten(r: dict) -> dict:
             "klant_naam": r["klant_naam"], "werksoort_id": r["werksoort_id"], "omschrijving": r["omschrijving"],
             "aantal_tekst": geld.aantal_tekst(r["aantal"]), "prijs_tekst": geld.euro(r["prijs"]),
             "eenheid": r.get("eenheid") or "stuk", "per": _per(r.get("eenheid")),
-            "bedrag": b, "bedrag_tekst": geld.euro(b), "notitie": r["notitie"],
+            "bedrag": b, "bedrag_tekst": geld.euro(b), "notitie": r["notitie"], "bouwnr": r.get("bouwnr") or "",
+            "project_adres": r.get("project_adres") or "",
             "project_id": r.get("project_id"), "project_naam": r.get("project_naam") or "",
             "project_aannemer": r.get("project_aannemer") or "", "project_tekst": _project_tekst(r),
             "factuur_nummer": r.get("factuur_nummer"),
             "onkosten": bool(r.get("onkosten")), "bon": bool(r.get("bon"))}
+
+
+BOUWNR_VOOR_RE = re.compile(r"^\s*(?:#|(?:bouw|huis)\s*-?\s*(?:nr|nummer)\.?|nr\.?|nummer)\s*:?\s*", re.I)
+
+
+def _bouwnr_kaal(tekst: str) -> str:
+    """Bouw- of huisnummer (Jamie 15-12): '#387', 'bouwnr 387', 'huisnr 12' -> '387', '12'. Op de factuur 'nr 387'."""
+    return BOUWNR_VOOR_RE.sub("", str(tekst or "")).strip()
+
+
+def _extra_tekst(r: dict, met_adres: bool = True) -> str:
+    """Wat klein onder het werk komt, naast het project: adres van het project, bouwnummer, notitie."""
+    delen = [r.get("project_adres") or "" if met_adres else "",
+             f"nr {r['bouwnr']}" if r.get("bouwnr") else "", r.get("notitie") or ""]
+    return " \u00b7 ".join(x for x in delen if x)
 
 
 def _project_tekst(r: dict) -> str:
@@ -496,7 +518,8 @@ def _project_tekst(r: dict) -> str:
 
 def _project_naar_buiten(p: dict, prijzen: dict[int, int] | None = None) -> dict:
     return {"id": p["id"], "klant_id": p["klant_id"], "klant_naam": p["klant_naam"], "naam": p["naam"],
-            "aannemer": p.get("aannemer") or "", "eigen_prijzen": bool(p.get("eigen_prijzen")),
+            "aannemer": p.get("aannemer") or "", "adres": p.get("adres") or "",
+            "eigen_prijzen": bool(p.get("eigen_prijzen")),
             "prijzen": {str(w): geld.bedrag_kaal(c) for w, c in (prijzen or {}).items()},
             "klaar": bool(p["klaar"]), "gebruikt": p.get("gebruikt", 0), "open": p.get("open", 0)}
 
@@ -512,6 +535,7 @@ def _geen_korting_knop(body) -> None:
 
 
 def _werksoort_lezen(w: dict) -> dict:
+    w = _eenheid_uit_naam(w)
     try:
         prijs = geld.lees_bedrag(w["prijs"])
     except geld.GeldFout as e:
@@ -519,6 +543,22 @@ def _werksoort_lezen(w: dict) -> dict:
     if prijs <= 0:
         raise Fout("De prijs moet meer dan € 0,00 zijn.")
     return dict(w, prijs=prijs)
+
+
+def _eenheid_uit_naam(w: dict) -> dict:
+    """'Keuken monteren per m1' -> naam 'Keuken monteren', eenheid m (Jamie 15-12: eenheid apart, niet in de naam).
+    Alleen als de eenheid nog 'per stuk' is of al dezelfde is; anders blijft de naam zoals hij is."""
+    naam, eenheid = w.get("naam"), w.get("eenheid") or "stuk"
+    if not isinstance(naam, str):
+        return w
+    m = PER_IN_NAAM.search(naam)
+    if not m:
+        return w
+    uit_naam = PER_EENHEID[m.group(1).lower()]
+    kaal = naam[:m.start()].strip(" -–,")
+    if not kaal or eenheid not in ("stuk", uit_naam):
+        return w
+    return dict(w, naam=kaal, eenheid=uit_naam)
 
 
 def _per_erbij(r: dict) -> str:
@@ -538,7 +578,8 @@ def _meerwerk_samen(rijen: list[dict]) -> list[dict]:
     groepen: dict[tuple, list[dict]] = {}
     for r in rijen:
         if MEERWERK_RE.match(r["omschrijving"]) and r["prijs"] > 0:
-            groepen.setdefault((r["datum"], r.get("tot"), r.get("project_id"), r["notitie"], r["tarief"]), []).append(r)
+            groepen.setdefault((r["datum"], r.get("tot"), r.get("project_id"), r["notitie"], r.get("bouwnr") or "",
+                                r["tarief"]), []).append(r)
     samen = {id(g[0]): g for g in groepen.values() if len(g) > 1}
     weg = {id(r) for g in samen.values() for r in g[1:]}
     uit = []
@@ -578,8 +619,11 @@ def _voorstel_regels(rijen: list[dict], meerwerk_samen: bool = False) -> list[di
     een = _een_project(rijen)
 
     def sub(r, zelfde_project=False):  # ingesprongen onder werk van hetzelfde project: project niet nog eens
-        return " \u00b7 ".join(x for x in ([] if een or zelfde_project else [_project_tekst(r)]) + [r["notitie"]]
-                               if x)
+        # één project: project en adres staan bij Betreft; hier alleen bouwnummer en notitie
+        kaal = een or zelfde_project
+        if zelfde_project and vorige and r.get("bouwnr") == vorige[2]:
+            r = {**r, "bouwnr": ""}  # zelfde nummer als het werk erboven: niet nog eens
+        return " \u00b7 ".join(x for x in ("" if kaal else _project_tekst(r), _extra_tekst(r, not kaal)) if x)
     if meerwerk_samen:
         rijen = _meerwerk_samen(rijen)
     if len(rijen) <= 50:
@@ -593,11 +637,12 @@ def _voorstel_regels(rijen: list[dict], meerwerk_samen: bool = False) -> list[di
             uit.append(regel(f"{r['omschrijving']}{_per_erbij(r)}", r["aantal"], r["prijs"], r["tarief"],
                              r.get("_ids") or [r["id"]], **_opmaak({"dag": dag, "sub": sub(r, ingesprongen),
                                           "in": ingesprongen})))
-            vorige = (dag, r.get("project_id"))
+            vorige = (dag, r.get("project_id"), r.get("bouwnr") or "")
         return uit
     groepen: dict[tuple, dict] = {}
     for r in rijen:
-        oms = " \u2013 ".join(x for x in (r["omschrijving"] + _per_erbij(r), "" if een else _project_tekst(r)) if x)
+        oms = " \u2013 ".join(x for x in (r["omschrijving"] + _per_erbij(r), "" if een else _project_tekst(r),
+                                          f"nr {r['bouwnr']}" if r.get("bouwnr") else "") if x)
         g = groepen.setdefault((oms, r["prijs"], r["tarief"]),
                                {"aantal": 0, "van": r["datum"], "tot": r["datum"], "ids": []})
         g["aantal"] += r["aantal"]
@@ -987,7 +1032,7 @@ class Facturen:
             return [_project_naar_buiten(p, alle.get(p["id"])) for p in self.opslag.projecten()]
         if d == ["projecten"] and m == "POST":
             p = _lees(PROJECT_IN, body)
-            pid = self.opslag.nieuw_project(p["klant_id"], p["naam"], p["aannemer"])
+            pid = self.opslag.nieuw_project(p["klant_id"], p["naam"], p["aannemer"], p["adres"])
             return _project_naar_buiten(self.opslag.project(pid), self.opslag.project_prijzen(pid))
         if n == 2 and d[0] == "projecten" and m == "PUT":
             pid = _id(d[1], "project_id")
@@ -999,7 +1044,7 @@ class Facturen:
                     if not tekst.strip():
                         continue  # leeg = standaardprijs
                     prijzen[wid] = _werksoort_lezen({"prijs": tekst})["prijs"]
-            self.opslag.wijzig_project(pid, p["naam"], p["klaar"], p["aannemer"])
+            self.opslag.wijzig_project(pid, p["naam"], p["klaar"], p["aannemer"], p["adres"])
             if p["eigen_prijzen"] is not None or prijzen is not None:
                 aan = p["eigen_prijzen"] if p["eigen_prijzen"] is not None else bool(self.opslag.project(pid)["eigen_prijzen"])
                 self.opslag.zet_eigen_prijzen(pid, aan, prijzen)
@@ -1030,6 +1075,7 @@ class Facturen:
         p = self._project_van_klant(r["project_id"], r["klant_id"])
         eigen = self.opslag.project_prijzen(p["id"]) if p and p["eigen_prijzen"] else {}
         basis = {"datum": r["datum"].isoformat(), "klant_id": r["klant_id"], "notitie": r["notitie"],
+                 "bouwnr": _bouwnr_kaal(r["bouwnr"]),
                  "project_id": p["id"] if p else None, "tot": tot.isoformat() if tot else None}
         if r["onkosten"]:
             return self._onkosten_erbij(r, basis)
@@ -1206,6 +1252,9 @@ class Facturen:
         project = _project_tekst({"project_naam": p["naam"], "project_aannemer": p["aannemer"]}) if p else ""
         if not project and _een_project(rijen):  # Factuur van alles, maar het is toch maar één project
             project = _project_tekst(rijen[0])
+        adres = (p.get("adres") if p else rijen[0].get("project_adres") if project else "") or ""
+        if project and adres:  # 15-12: adres van het project hoort bij Betreft
+            project = f"{project}, {adres}"
         return {"klant_id": klant["id"], "project": project,
                 "regels": _voorstel_regels(rijen, v["meerwerk_samen"]), "dagboek": [r["id"] for r in rijen],
                 "meerwerk_samen": v["meerwerk_samen"],

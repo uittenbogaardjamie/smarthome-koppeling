@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.4.78
+
+- Dagboek: **Bouw- of huisnummer** als eigen vakje. Op de factuur staat het altijd hetzelfde onder het werk: "De Oorden (Dura Vermeer) · nr 387". "#387" of "bouwnr 387" wordt vanzelf "387". Bij meerwerk met hetzelfde nummer staat het nummer er niet nog eens.
+- Projecten hebben een **adres** (mag leeg). Is de factuur van één project, dan staat het adres bij Betreft; anders klein onder het werk.
+- **Eenheid niet meer in de naam**: "Keuken monteren per m1" wordt bij deze update één keer "Keuken monteren" met eenheid per m (prijzen en het dagboek blijven gelijk). Typ je later "per m1" achter een naam, dan gebeurt hetzelfde.
+
 ## 0.4.77
 
 - **Nieuwe opbouw van de factuur uit het dagboek** (voorbeeld C): per dag een kopje met de datum ("Dinsdag 15 december"), daaronder het werk vetgedrukt met project en extra klein en grijs eronder. Meerwerk en korting staan ingesprongen onder het werk van die dag.
