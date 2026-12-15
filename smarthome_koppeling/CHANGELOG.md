@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.4.75
+
+- Dagboek, Nog niet gefactureerd: binnen een dag staat het aangetikte werk (bijvoorbeeld de keukens) altijd bovenaan, daaronder iets anders, meerwerk en korting.
+- Aantal en omschrijving in twee kolommen: een lange omschrijving loopt door onder de tekst, niet onder het aantal.
+- Het opstartlog noemt weer de juiste versie.
+
 ## 0.4.74
 
 - Dagboek: **meerwerk samen met wat je aantikte**. Tik bijvoorbeeld 2 keukens aan en daarna Meerwerk: beide komen in één keer in je dagboek (het meerwerk als eigen regel op dezelfde dag en hetzelfde project). Ook "Iets anders" kan er nu bij. Nog een keer op Meerwerk tikken haalt het weer weg. Onkosten en een losse korting blijven apart.
