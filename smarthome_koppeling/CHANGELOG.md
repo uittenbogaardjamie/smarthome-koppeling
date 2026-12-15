@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.79
+
+- Het logo linksboven bij "Mijn huis" was in Home Assistant een kapot plaatje: de add-on levert het nu zelf mee.
+
 ## 0.4.78
 
 - Dagboek: **Bouw- of huisnummer** als eigen vakje. Op de factuur staat het altijd hetzelfde onder het werk: "De Oorden (Dura Vermeer) · nr 387". "#387" of "bouwnr 387" wordt vanzelf "387". Bij meerwerk met hetzelfde nummer staat het nummer er niet nog eens.
