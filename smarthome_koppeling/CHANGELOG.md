@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.4.76
+
+- Dagboek, Nog niet gefactureerd: **pijltjes** om een regel binnen zijn dag omhoog of omlaag te zetten (alleen als er op die dag meer regels staan). Die volgorde wordt bewaard en geldt ook op de factuur.
+- Op de factuur uit het dagboek staat binnen een dag het aangetikte werk voor meerwerk en korting, net als in het dagboek.
+- **Vaste opbouw van de factuurregels** uit het dagboek: datum – werk – project (aannemer) – extra. Is alles van één project, dan staat dat project één keer bij Betreft en zijn de regels kort: datum – werk – extra. Geen dubbele eenheid meer ("per m1 per m").
+
 ## 0.4.75
 
 - Dagboek, Nog niet gefactureerd: binnen een dag staat het aangetikte werk (bijvoorbeeld de keukens) altijd bovenaan, daaronder iets anders, meerwerk en korting.

@@ -1103,7 +1103,9 @@ async function startNieuw(voorstel) {
   if (voorstel) regelsNaarScherm(voorstel.regels);
   else regelErbij();
   $('n-datum').value = staat.status ? staat.status.vandaag : '';
-  $('n-betreft').value = voorstel && voorstel.van && !voorstel.geenDagboek ? betreftVoorstel(voorstel.van, voorstel.tot) : '';
+  // 15-12 (Jamie): één project staat één keer bij Betreft, de regels zelf noemen het dan niet meer
+  $('n-betreft').value = voorstel && voorstel.van && !voorstel.geenDagboek
+    ? ((voorstel.project && !voorstel.onkosten ? voorstel.project + ', ' : '') + betreftVoorstel(voorstel.van, voorstel.tot)).slice(0, 120) : '';
   $('n-klant').value = voorstel ? String(voorstel.klant_id) : '';
   klantGekozen();
   toonDagboekBand();
@@ -1815,9 +1817,9 @@ function toonOpen(open) {
   leeg(doos);
   const nieuwste = herinner(OPEN_NIEUWSTE) === '1';
   const richting = nieuwste ? -1 : 1;
-  // binnen een dag altijd eerst het aangetikte werk, dan iets anders, meerwerk en korting (Jamie 15-12: meerwerk onder de keukens)
-  const plek = (r) => r.werksoort_id ? 0 : /^\s*korting/i.test(r.omschrijving) ? 3 : /^\s*meerwerk/i.test(r.omschrijving) ? 2 : 1;
-  open = [...open].sort((a, b) => richting * String(a.datum).localeCompare(String(b.datum)) || plek(a) - plek(b) || a.id - b.id);
+  // binnen een dag de volgorde van het kastje: eerst wat je met de pijltjes zette, anders het aangetikte werk, dan iets
+  // anders, meerwerk en korting (Jamie 15-12). Sorteren is stabiel, dus alleen de datum draait om.
+  open = [...open].sort((a, b) => richting * String(a.datum).localeCompare(String(b.datum)));
   if (open.length > 1) {
     const balk = el('div', 'd-volgorde');
     const knop = el('button', 'knop zacht klein-knop', nieuwste ? 'Datum \u2193 nieuwste eerst' : 'Datum \u2191 oudste eerst');
@@ -1847,6 +1849,14 @@ function toonOpen(open) {
     }
     const groepen = [...perProject.entries()].sort((a, b) => (a[0] === 0) - (b[0] === 0));
     const metKoppen = groepen.some(([pid]) => pid !== 0);
+    // pijltjes (15-12): alleen als er ergens op één dag meer regels staan; dan in de hele kaart een vaste kolom
+    const dagSleutel = (r) => (r.project_id || 0) + '|' + r.datum;
+    const perDag = new Map();
+    for (const r of rijen) {
+      if (!perDag.has(dagSleutel(r))) perDag.set(dagSleutel(r), []);
+      perDag.get(dagSleutel(r)).push(r);
+    }
+    const metPijlen = [...perDag.values()].some((d) => d.length > 1);
     let totaal = 0;
     for (const [pid, groep] of groepen) {
       let sub = 0;
@@ -1863,6 +1873,7 @@ function toonOpen(open) {
         links.appendChild(regelVak(r, r.notitie ? ' (' + r.notitie + ')' : ''));
         li.appendChild(links);
         li.appendChild(el('span', 'dag-bedrag', r.bedrag_tekst));
+        if (metPijlen) li.appendChild(pijlen(perDag.get(dagSleutel(r)), r));
         li.appendChild(zekerKnop('Weg', async () => {
           try { await api('DELETE', 'api/dagboek/' + r.id); meld('Weggehaald.'); await toonDagboek(); } catch (e) { meld(e.message, 'fout'); }
         }));
@@ -1908,6 +1919,27 @@ function toonOpen(open) {
     if (onkosten.length) kaart.appendChild(onkostenBlok(klantId, onkosten));
     doos.appendChild(kaart);
   }
+}
+
+// Pijltjes (15-12, Jamie): een regel binnen zijn dag een plek omhoog of omlaag; zo komt hij ook op de factuur
+function pijlen(dag, r) {
+  const vak = el('div', 'dag-pijlen');
+  const i = dag.indexOf(r);
+  const knop = (tekst, naar, label) => {
+    const b = el('button', 'knop zacht dag-pijl', tekst);
+    b.type = 'button';
+    b.setAttribute('aria-label', label + ': ' + regelTekst(r));
+    const j = i + naar;
+    if (dag.length < 2 || j < 0 || j >= dag.length) { b.disabled = true; b.classList.add('stil'); return b; }
+    b.addEventListener('click', async () => {
+      const ids = dag.map((x) => x.id);
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      try { await api('POST', 'api/dagboek/volgorde', { ids }); await toonDagboek(); } catch (e) { meld(e.message, 'fout'); }
+    });
+    return b;
+  };
+  vak.append(knop('\u2191', -1, 'Omhoog'), knop('\u2193', 1, 'Omlaag'));
+  return vak;
 }
 
 // Onkosten (0.4.51): apart, met de bon te bekijken en een eigen factuur

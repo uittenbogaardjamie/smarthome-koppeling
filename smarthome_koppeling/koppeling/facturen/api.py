@@ -285,6 +285,7 @@ VOORSTEL_IN = (("klant_id", _geheel(), VERPLICHT), ("project_id", _of_niets(_geh
                ("van", _of_niets(_datum), None), ("tot", _of_niets(_datum), None),
                ("onkosten", _janee, False),  # 0.4.51: alleen de onkosten (eigen factuur), anders alles behalve onkosten
                ("meerwerk_samen", _janee, False))  # 0.4.53: meerwerk van één dag op één regel
+VOLGORDE_IN = (("ids", _ids(50), VERPLICHT),)
 PROJECT_IN = (("klant_id", _geheel(), VERPLICHT), ("naam", _tekst(100, min_lengte=1), VERPLICHT),
               ("aannemer", _tekst(100), ""))
 PROJECT_WIJZIG_IN = (("naam", _tekst(100, min_lengte=1), VERPLICHT), ("klaar", _janee, False),
@@ -495,7 +496,10 @@ def _werksoort_lezen(w: dict) -> dict:
 
 
 def _per_erbij(r: dict) -> str:
-    """' per m' achter de omschrijving op de factuur; niets bij per stuk (zoals voor 0.4.45)."""
+    """' per m' achter de omschrijving op de factuur; niets bij per stuk (zoals voor 0.4.45), en niets als de naam zelf
+    al 'per ...' zegt ('Keuken monteren per m1', anders stond er 'per m1 per m')."""
+    if re.search(r"\bper\b", r.get("omschrijving") or "", re.I):
+        return ""
     return f" {_per(r.get('eenheid'))}" if EENHEID_KORT.get(r.get("eenheid") or "stuk") else ""
 
 
@@ -528,6 +532,11 @@ def _meerwerk_samen(rijen: list[dict]) -> list[dict]:
     return uit
 
 
+def _een_project(rijen: list[dict]) -> bool:
+    """Alles uit het dagboek hoort bij hetzelfde project: dan staat het project één keer bij Betreft (Jamie 15-12)."""
+    return bool(rijen) and rijen[0].get("project_id") is not None and len({r.get("project_id") for r in rijen}) == 1
+
+
 def _voorstel_regels(rijen: list[dict], meerwerk_samen: bool = False) -> list[dict]:
     """Open dagregels -> regels voor een nieuwe factuur. Eén regel per dag ('ma 30 nov: Blokjes plaatsen (Project X)');
     zijn het er meer dan 50, dan één regel per soort werk, project en prijs ('Blokjes plaatsen, Project X (30 nov t/m
@@ -538,20 +547,22 @@ def _voorstel_regels(rijen: list[dict], meerwerk_samen: bool = False) -> list[di
         return {"omschrijving": oms[:200], "aantal": geld.aantal_tekst(aantal), "prijs": geld.bedrag_kaal(prijs),
                 "tarief": tarief, "dagboek_ids": ids}
 
+    # vaste opbouw (Jamie 15-12): datum – werk – project (aannemer) – extra. Eén project: dat staat bij Betreft, dan
+    # alleen datum – werk – extra.
+    een = _een_project(rijen)
+
     def erbij(r):
-        # vaste volgorde op de factuur (Jamie 9-12): aannemer, project, extra informatie
-        extra = ", ".join(x for x in (r.get("project_aannemer") or "", r.get("project_naam") or "", r["notitie"]) if x)
-        return f" ({extra})" if extra else ""
+        delen = ([] if een else [_project_tekst(r)]) + [r["notitie"]]
+        return "".join(f" \u2013 {x}" for x in delen if x)
     if meerwerk_samen:
         rijen = _meerwerk_samen(rijen)
     if len(rijen) <= 50:
-        return [regel(f"{_dagen_kort(r['datum'], r.get('tot'))}: {r['omschrijving']}{_per_erbij(r)}{erbij(r)}",
+        return [regel(f"{_dagen_kort(r['datum'], r.get('tot'))} \u2013 {r['omschrijving']}{_per_erbij(r)}{erbij(r)}",
                       r["aantal"], r["prijs"], r["tarief"], r.get("_ids") or [r["id"]])
                 for r in rijen]
     groepen: dict[tuple, dict] = {}
     for r in rijen:
-        oms = ", ".join(x for x in (r["omschrijving"] + _per_erbij(r), r.get("project_aannemer") or "",
-                                    r.get("project_naam") or "") if x)
+        oms = " \u2013 ".join(x for x in (r["omschrijving"] + _per_erbij(r), "" if een else _project_tekst(r)) if x)
         g = groepen.setdefault((oms, r["prijs"], r["tarief"]),
                                {"aantal": 0, "van": r["datum"], "tot": r["datum"], "ids": []})
         g["aantal"] += r["aantal"]
@@ -909,6 +920,12 @@ class Facturen:
             return self._dagregel_erbij(_lees(DAGREGEL_IN, body))
         if d == ["dagboek", "voorstel"] and m == "POST":
             return self._dagboek_voorstel(_lees(VOORSTEL_IN, body))
+        if d == ["dagboek", "volgorde"] and m == "POST":  # 15-12: pijltjes, zelf verschuiven binnen een dag
+            ids = _lees(VOLGORDE_IN, body)["ids"]
+            if not ids or len(ids) < 2:
+                raise Fout("Kies minstens twee regels.")
+            self.opslag.zet_dagvolgorde(ids)
+            return {"ok": True}
         if n == 3 and d[0] == "dagboek" and d[2] == "bon" and m == "GET":
             did = _id(d[1], "dagregel_id")
             rij = next((x for x in self.opslag.dagregels(True, max_=1000) + self.opslag.dagregels(False, max_=1000)
@@ -1152,6 +1169,8 @@ class Facturen:
             raise Fout("Voor dit project staat niets open in het dagboek." if p
                        else "Voor deze klant staat niets open in het dagboek.")
         project = _project_tekst({"project_naam": p["naam"], "project_aannemer": p["aannemer"]}) if p else ""
+        if not project and _een_project(rijen):  # Factuur van alles, maar het is toch maar één project
+            project = _project_tekst(rijen[0])
         return {"klant_id": klant["id"], "project": project,
                 "regels": _voorstel_regels(rijen, v["meerwerk_samen"]), "dagboek": [r["id"] for r in rijen],
                 "meerwerk_samen": v["meerwerk_samen"],
