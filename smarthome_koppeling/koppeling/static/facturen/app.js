@@ -1385,6 +1385,14 @@ function metEenheid(n, naam, eenheid) {
   return n === 1 ? naam : aantalTekst(n) + ' × ' + naam;
 }
 const perTekst = (w) => w.per || 'per stuk';
+// 15-12 (Jamie): aantal en omschrijving als twee kolommen, zodat lange tekst onder de tekst doorloopt en niet onder de 1
+function regelVak(r, erachter) {
+  const kort = EENHEID_KORT[r.eenheid || 'stuk'];
+  const vak = el('span', 'dag-regel');
+  vak.appendChild(el('span', 'dag-aantal', r.aantal_tekst + (kort ? ' ' + kort : ' \u00d7')));
+  vak.appendChild(el('span', 'dag-oms', r.omschrijving + (erachter || '')));
+  return vak;
+}
 // dagregel op het scherm: '12,5 m Blad' of, zoals altijd, '1 × Kast'
 function regelTekst(r) {
   const kort = EENHEID_KORT[r.eenheid || 'stuk'];
@@ -1807,7 +1815,9 @@ function toonOpen(open) {
   leeg(doos);
   const nieuwste = herinner(OPEN_NIEUWSTE) === '1';
   const richting = nieuwste ? -1 : 1;
-  open = [...open].sort((a, b) => richting * (String(a.datum).localeCompare(String(b.datum)) || a.id - b.id));
+  // binnen een dag altijd eerst het aangetikte werk, dan iets anders, meerwerk en korting (Jamie 15-12: meerwerk onder de keukens)
+  const plek = (r) => r.werksoort_id ? 0 : /^\s*korting/i.test(r.omschrijving) ? 3 : /^\s*meerwerk/i.test(r.omschrijving) ? 2 : 1;
+  open = [...open].sort((a, b) => richting * String(a.datum).localeCompare(String(b.datum)) || plek(a) - plek(b) || a.id - b.id);
   if (open.length > 1) {
     const balk = el('div', 'd-volgorde');
     const knop = el('button', 'knop zacht klein-knop', nieuwste ? 'Datum \u2193 nieuwste eerst' : 'Datum \u2191 oudste eerst');
@@ -1850,7 +1860,7 @@ function toonOpen(open) {
         const li = el('li', 'dag' + (zelfdeDag ? ' dag-zelfde' : ''));
         const links = el('div', 'dag-tekst');
         links.appendChild(el('strong', zelfdeDag ? 'dag-datum-stil' : null, r.dag_tekst));
-        links.appendChild(el('span', null, regelTekst(r) + (r.notitie ? ' (' + r.notitie + ')' : '')));
+        links.appendChild(regelVak(r, r.notitie ? ' (' + r.notitie + ')' : ''));
         li.appendChild(links);
         li.appendChild(el('span', 'dag-bedrag', r.bedrag_tekst));
         li.appendChild(zekerKnop('Weg', async () => {
@@ -1911,7 +1921,7 @@ function onkostenBlok(klantId, rijen) {
     const li = el('li', 'dag');
     const links = el('div', 'dag-tekst');
     links.appendChild(el('strong', null, r.dag_tekst));
-    links.appendChild(el('span', null, regelTekst(r) + (r.notitie ? ' (' + r.notitie + ')' : '') + (r.bon ? '' : ' · geen bon')));
+    links.appendChild(regelVak(r, (r.notitie ? ' (' + r.notitie + ')' : '') + (r.bon ? '' : ' · geen bon')));
     li.appendChild(links);
     li.appendChild(el('span', 'dag-bedrag', r.bedrag_tekst));
     if (r.bon) {

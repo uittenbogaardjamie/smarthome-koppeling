@@ -350,14 +350,17 @@ div.d-soort { padding: 0; display: flex; flex-direction: column; }
 /* 15-12: nog niet gefactureerd netjes in twee kolommen (datum | wat), dezelfde dag de datum maar één keer */
 .dagen .dag-tekst { flex-wrap: nowrap; }
 .dagen .dag-tekst strong { flex: 0 0 84px; }
-.dagen .dag-tekst span { flex: 1; min-width: 0; }
+.dagen .dag-tekst > span { flex: 1; min-width: 0; }
+.dag-regel { display: flex; gap: 6px; }
+.dag-aantal { flex: none; min-width: 3.4em; white-space: nowrap; }
+.dag-oms { flex: 1; min-width: 0; }
 .dagen .dag:has(+ .dag-zelfde) { border-bottom-color: transparent; padding-bottom: 2px; }
 .dagen .dag-zelfde { padding-top: 2px; }
 .dag-datum-stil { color: transparent; user-select: none; }
 .d-volgorde { display: flex; justify-content: flex-end; margin: 0 0 10px; }
 @media (max-width: 420px) {
   .dagen .dag-tekst { flex-direction: column; }
-  .dagen .dag-tekst strong, .dagen .dag-tekst span { flex: none; }
+  .dagen .dag-tekst strong, .dagen .dag-tekst > span { flex: none; }
   .dagen .dag-zelfde .dag-datum-stil { display: none; }
 }
 .klein-knop { min-height: 44px; padding: 6px 14px; font-size: 15px; }
