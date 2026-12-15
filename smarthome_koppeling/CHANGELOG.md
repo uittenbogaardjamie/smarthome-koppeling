@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.4.74
+
+- Dagboek: **meerwerk samen met wat je aantikte**. Tik bijvoorbeeld 2 keukens aan en daarna Meerwerk: beide komen in één keer in je dagboek (het meerwerk als eigen regel op dezelfde dag en hetzelfde project). Ook "Iets anders" kan er nu bij. Nog een keer op Meerwerk tikken haalt het weer weg. Onkosten en een losse korting blijven apart.
+- Dagboek, **Nog niet gefactureerd**: op datum (oudste eerst; met het pijltje zet je de nieuwste bovenaan, dat wordt onthouden). Elke regel ziet er hetzelfde uit: datum links, wat je deed rechts ernaast (op de telefoon eronder). Werk van dezelfde dag staat bij elkaar onder één datum.
+
 ## 0.4.73
 
 - Foto's herkennen met AI in je apps (etiket in Wijn, kledingstuk in Kleding) zonder sleutel op het kastje: de add-on Mijn Slimme apps (0.3.0) vraagt het via deze koppeling aan het portaal. Alleen op het interne netwerk, alleen met de sleutel van de apps.
