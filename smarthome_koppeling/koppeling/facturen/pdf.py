@@ -100,6 +100,7 @@ def jpeg_maten(data: bytes) -> tuple[int, int, int] | None:
 
 # Tabel
 _REGELHOOGTE = 5.6
+_SUBHOOGTE = 4.4  # 15-12: kleine grijze regel onder het werk (voorbeeld C)
 _PAD_V, _PAD_H = 1.6, 1.2
 
 
@@ -479,39 +480,72 @@ def _bouw(f: dict, logo: bytes | None):
     kophoogte = _REGELHOOGTE + 2 * _PAD_V
     tel = [0]
 
-    def tabelrij(cellen: list[list[str]], vet: bool, n: int, kleur=_ZWART, vlak=None):
-        """Tekent n regels hoog; elke cel verticaal in het midden."""
+    # 15-12 (Jamie, voorbeeld C): regels uit het dagboek met een dag krijgen per dag een kopje, het werk vet met
+    # project/extra klein en grijs eronder, meerwerk ingesprongen; dan geen streepjes maar een lijntje per regel
+    met_dagen = any(r.get("dag") for r in g["regels"])
+
+    def tabelrij(cellen: list[list], vet: bool, n: int, kleur=_ZWART, vlak=None):
+        """Tekent n regels hoog; elke cel verticaal in het midden (met dagen: bovenaan). Een regel in een cel is
+        tekst, of (tekst, vet, grootte, kleur, inspringen)."""
         if vlak:
             doc.vlak(_LINKS, doc.y, sum(breedtes), n * _REGELHOOGTE + 2 * _PAD_V, vlak)
+        hoogte = n * _REGELHOOGTE
+        if met_dagen:  # kleine grijze regels (project/extra) staan dichter op elkaar
+            hoogte = max([sum(_SUBHOOGTE if isinstance(r, tuple) and r[2] < 10 else _REGELHOOGTE for r in c)
+                          for c in cellen] + [_REGELHOOGTE])
         for x, w, regels, al in zip(xs, breedtes, cellen, uitlijn):
-            dy = (n - len(regels)) * _REGELHOOGTE / 2
-            for i, regel in enumerate(regels):
-                doc.cel(x, w, _REGELHOOGTE, regel, vet, 10, kleur, al, marge=_PAD_H,
-                        y=doc.y + _PAD_V + dy + i * _REGELHOOGTE)
-        doc.y += n * _REGELHOOGTE + 2 * _PAD_V
+            dy = 0 if met_dagen else (n - len(regels)) * _REGELHOOGTE / 2
+            for regel in regels:
+                t, v, gr, k, ins = regel if isinstance(regel, tuple) else (regel, vet, 10, kleur, 0.0)
+                h = _SUBHOOGTE if gr < 10 else _REGELHOOGTE
+                doc.cel(x + ins, w - ins, h, t, v, gr, k, al, marge=_PAD_H, y=doc.y + _PAD_V + dy)
+                dy += h
+        doc.y += hoogte + 2 * _PAD_V
 
     def tabelkop():
         tabelrij([[k] for k in kop], True, 1, kleur=_WIT, vlak=hoofd)
         return doc.y
 
     def gewone_rij(cellen, n):
-        tabelrij(cellen, False, n, vlak=_STREEP if tel[0] % 2 else None)
+        if met_dagen:
+            tabelrij(cellen, False, n)
+            doc.lijn(_LINKS, doc.y, _LINKS + sum(breedtes), doc.y, _meng(_LIJN, 0.5))
+        else:
+            tabelrij(cellen, False, n, vlak=_STREEP if tel[0] % 2 else None)
 
-    rijen = []
+    rijen = []  # (kopje of None, cellen)
+    vorige_dag = None
     for r in g["regels"]:
-        teksten = [schoon(r["omschrijving"]), geld.aantal_tekst(r["aantal"]),
-                   schoon(geld.euro(r["prijs"]))]
+        teksten = [geld.aantal_tekst(r["aantal"]), schoon(geld.euro(r["prijs"]))]
         if not zonder:
             teksten.append(f"{r['tarief']}%")
         teksten.append(schoon(geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"]))))
-        rijen.append([_breek(s, w - 2 * _PAD_H, False, 10) for s, w in zip(teksten, breedtes)])
+        ins = 5.0 if r.get("in") else 0.0
+        w0 = breedtes[0] - 2 * _PAD_H - ins
+        vet = met_dagen and not r.get("in")
+        oms = [(s, vet, 10, _ZWART, ins) for s in _breek(schoon(r["omschrijving"]), w0, vet, 10)]
+        if r.get("sub"):
+            oms += [(s, False, 8.5, _GRIJS, ins) for s in _breek(schoon(r["sub"]), w0, False, 8.5)]
+        kopje = schoon(r["dag"]) if r.get("dag") and r["dag"] != vorige_dag else None
+        vorige_dag = r.get("dag")
+        rijen.append((kopje, [oms] + [_breek(s, w - 2 * _PAD_H, False, 10) for s, w in zip(teksten, breedtes[1:])]))
+    daghoogte = _REGELHOOGTE + 2 * _PAD_V
 
-    eerste_rij = max(len(c) for c in rijen[0]) if rijen else 1
-    if not doc.past(kophoogte + eerste_rij * _REGELHOOGTE + 2 * _PAD_V):
+    eerste_rij = max(len(c) for c in rijen[0][1]) if rijen else 1
+    if not doc.past(kophoogte + (daghoogte if rijen and rijen[0][0] else 0) + eerste_rij * _REGELHOOGTE + 2 * _PAD_V):
         doc.nieuwe_pagina()
     bovenkant = tabelkop()
-    for cellen in rijen:
+    for kopje, cellen in rijen:
         n = max(len(c) for c in cellen)
+        if kopje:
+            # het kopje blijft bij (het begin van) zijn eerste regel
+            if not doc.past(daghoogte + min(n, 2) * _REGELHOOGTE + 2 * _PAD_V):
+                doc.nieuwe_pagina()
+                bovenkant = tabelkop()
+            doc.cel(_LINKS, sum(breedtes), _REGELHOOGTE, kopje, True, 10.5, hoofd, "L", marge=_PAD_H,
+                    y=doc.y + _PAD_V + 1.5)
+            doc.y += daghoogte
+            doc.lijn(_LINKS, doc.y, _LINKS + sum(breedtes), doc.y, _meng(accent, 0.6))
         begin = 0
         while begin < n:
             ruimte = int((_BREUK - doc.y - 2 * _PAD_V) / _REGELHOOGTE + 1e-9)

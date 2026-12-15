@@ -217,7 +217,9 @@ KLANT_IN = (("naam", _tekst(min_lengte=1), VERPLICHT), ("adres", _tekst(), ""), 
             ("verborgen", _janee, False), ("particulier", _janee, False))
 REGEL_IN = (("omschrijving", _tekst(), ""), ("aantal", _tekst(30, kaal=True), ""),
             ("prijs", _tekst(30, kaal=True), ""), ("tarief", _keuze(21, 9, 0, of_niets=True), None),
-            ("dagboek_ids", _ids(), None))  # uit het voorstel (0.4.49); mag mee, wordt niet gebruikt
+            ("dagboek_ids", _ids(), None),  # uit het voorstel (0.4.49); mag mee, wordt niet gebruikt
+            # 15-12 (Jamie, voorbeeld C): per dag een kopje, het werk vet met project/extra klein eronder, meerwerk ingesprongen
+            ("dag", _tekst(60), ""), ("sub", _tekst(200), ""), ("in", _janee, False))
 BEREKEN_IN = (("regels", _lijst(REGEL_IN, 0, 50), []),)
 FACTUUR_IN = (("klant_id", _geheel(), VERPLICHT), ("datum", _datum, VERPLICHT),
               ("regels", _lijst(REGEL_IN, 1, 50), VERPLICHT), ("ook_naar_klant", _janee, False),
@@ -376,13 +378,21 @@ def _regels_lezen(regels: list[dict], kor: bool, standaard_tarief: int, streng: 
             uitkomst.append({"fout": str(e)})
             continue
         tarief = 0 if kor else (r["tarief"] if r["tarief"] is not None else standaard_tarief)
-        regel = {"omschrijving": r["omschrijving"], "aantal": aantal, "prijs": prijs, "tarief": tarief}
+        regel = {"omschrijving": r["omschrijving"], "aantal": aantal, "prijs": prijs, "tarief": tarief, **_opmaak(r)}
         if incl and not kor:
             regel["incl"] = True
         goed.append(regel)
         b = geld.regel_bedrag(aantal, prijs)
         uitkomst.append({"bedrag": b, "bedrag_tekst": geld.euro(b)})
     return goed, uitkomst
+
+
+def _opmaak(r: dict) -> dict:
+    """Opmaak van een regel (15-12): dag (kopje), sub (klein eronder), in (ingesprongen). Alleen wat er is."""
+    uit = {k: r[k] for k in ("dag", "sub") if r.get(k)}
+    if r.get("in"):
+        uit["in"] = True
+    return uit
 
 
 def _totalen_tekst(t: dict) -> dict:
@@ -405,7 +415,7 @@ def _factuur_naar_buiten(f: dict) -> dict:
     t = geld.totalen(g["regels"], kor)
     regels = [{"omschrijving": r["omschrijving"], "aantal_tekst": geld.aantal_tekst(r["aantal"]),
                "prijs_tekst": geld.euro(r["prijs"]), "tarief": None if kor else r["tarief"],
-               "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"]))}
+               "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"])), **_opmaak(r)}
               for r in g["regels"]]
     return {
         "id": f["id"], "nummer": f["nummer"], "datum": f["datum"],
@@ -430,6 +440,22 @@ def _dag_kort(iso: str) -> str:
     """'2026-11-30' -> 'ma 30 nov'."""
     d = date.fromisoformat(iso)
     return f"{DAGEN[d.weekday()]} {d.day} {MAANDEN_KORT[d.month - 1]}"
+
+
+DAGEN_LANG = ("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag")
+MAANDEN_LANG = ("januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober",
+                "november", "december")
+
+
+def _dagen_lang(van: str, tot: str | None) -> str:
+    """Kopje op de factuur (15-12): 'Dinsdag 15 december', meer dagen 'Maandag 14 t/m woensdag 16 december'."""
+    a = date.fromisoformat(van)
+    lang = lambda d: f"{DAGEN_LANG[d.weekday()]} {d.day} {MAANDEN_LANG[d.month - 1]}"  # noqa: E731
+    if not tot or tot == van:
+        return lang(a)
+    b = date.fromisoformat(tot)
+    begin = f"{DAGEN_LANG[a.weekday()]} {a.day}" if (a.month, a.year) == (b.month, b.year) else lang(a)
+    return f"{begin} t/m {lang(b)[0].lower()}{lang(b)[1:]}"
 
 
 def _dagen_kort(van: str, tot: str | None) -> str:
@@ -541,25 +567,34 @@ def _voorstel_regels(rijen: list[dict], meerwerk_samen: bool = False) -> list[di
     """Open dagregels -> regels voor een nieuwe factuur. Eén regel per dag ('ma 30 nov: Blokjes plaatsen (Project X)');
     zijn het er meer dan 50, dan één regel per soort werk, project en prijs ('Blokjes plaatsen, Project X (30 nov t/m
     4 dec)')."""
-    def regel(oms, aantal, prijs, tarief, ids):
+    def regel(oms, aantal, prijs, tarief, ids, **opmaak):
         # dagboek_ids (0.4.49): welke dagregels in deze regel zitten; haal je de regel van de factuur, dan blijven
         # alleen die dagregels open in het dagboek
         return {"omschrijving": oms[:200], "aantal": geld.aantal_tekst(aantal), "prijs": geld.bedrag_kaal(prijs),
-                "tarief": tarief, "dagboek_ids": ids}
+                "tarief": tarief, "dagboek_ids": ids, **opmaak}
 
     # vaste opbouw (Jamie 15-12): datum – werk – project (aannemer) – extra. Eén project: dat staat bij Betreft, dan
     # alleen datum – werk – extra.
     een = _een_project(rijen)
 
-    def erbij(r):
-        delen = ([] if een else [_project_tekst(r)]) + [r["notitie"]]
-        return "".join(f" \u2013 {x}" for x in delen if x)
+    def sub(r, zelfde_project=False):  # ingesprongen onder werk van hetzelfde project: project niet nog eens
+        return " \u00b7 ".join(x for x in ([] if een or zelfde_project else [_project_tekst(r)]) + [r["notitie"]]
+                               if x)
     if meerwerk_samen:
         rijen = _meerwerk_samen(rijen)
     if len(rijen) <= 50:
-        return [regel(f"{_dagen_kort(r['datum'], r.get('tot'))} \u2013 {r['omschrijving']}{_per_erbij(r)}{erbij(r)}",
-                      r["aantal"], r["prijs"], r["tarief"], r.get("_ids") or [r["id"]])
-                for r in rijen]
+        # voorbeeld C (Jamie 15-12): per dag een kopje, het werk met project en extra klein eronder; meerwerk en
+        # korting ingesprongen onder het werk van die dag
+        uit, vorige = [], None
+        for r in rijen:
+            dag = _dagen_lang(r["datum"], r.get("tot"))
+            bij = bool(MEERWERK_RE.match(r["omschrijving"]) or re.match(r"^\s*korting", r["omschrijving"], re.I))
+            ingesprongen = bij and vorige is not None and vorige[0] == dag and vorige[1] == r.get("project_id")
+            uit.append(regel(f"{r['omschrijving']}{_per_erbij(r)}", r["aantal"], r["prijs"], r["tarief"],
+                             r.get("_ids") or [r["id"]], **_opmaak({"dag": dag, "sub": sub(r, ingesprongen),
+                                          "in": ingesprongen})))
+            vorige = (dag, r.get("project_id"))
+        return uit
     groepen: dict[tuple, dict] = {}
     for r in rijen:
         oms = " \u2013 ".join(x for x in (r["omschrijving"] + _per_erbij(r), "" if een else _project_tekst(r)) if x)
@@ -1388,7 +1423,7 @@ class Facturen:
                             "aantal_tekst": geld.aantal_tekst(r["aantal"]),
                             "prijs_tekst": geld.euro(r["prijs"]),
                             "tarief": None if kor else r["tarief"],
-                            "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"]))}
+                            "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"])), **_opmaak(r)}
                            for r in goed],
                 "totalen": _totalen_tekst(geld.totalen(goed, kor)),
                 "verwacht_nummer": f"{nf['jaar']}-{nf['volgnr']:04d}",
@@ -1440,7 +1475,7 @@ class Facturen:
                 "betreft": g.get("betreft", ""),
                 "regels": [{"omschrijving": r["omschrijving"], "aantal_tekst": geld.aantal_tekst(r["aantal"]),
                             "prijs_tekst": geld.euro(r["prijs"]),
-                            "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"]))}
+                            "bedrag_tekst": geld.euro(geld.regel_bedrag(r["aantal"], r["prijs"])), **_opmaak(r)}
                            for r in g["regels"]]}
 
     def _maak_offerte(self, fi: dict) -> dict:

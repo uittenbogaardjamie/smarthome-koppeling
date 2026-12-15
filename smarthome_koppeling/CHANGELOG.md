@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.4.77
+
+- **Nieuwe opbouw van de factuur uit het dagboek** (voorbeeld C): per dag een kopje met de datum ("Dinsdag 15 december"), daaronder het werk vetgedrukt met project en extra klein en grijs eronder. Meerwerk en korting staan ingesprongen onder het werk van die dag.
+- Dezelfde opbouw in het scherm Nieuwe factuur (klein onder de omschrijving) en bij Controleren.
+- De factuur zelf heeft hiervoor geen andere getallen: alleen de opmaak is anders. Een factuur met meer dan 50 regels blijft per soort werk samengevat.
+
 ## 0.4.76
 
 - Dagboek, Nog niet gefactureerd: **pijltjes** om een regel binnen zijn dag omhoog of omlaag te zetten (alleen als er op die dag meer regels staan). Die volgorde wordt bewaard en geldt ook op de factuur.
