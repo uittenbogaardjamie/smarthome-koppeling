@@ -1799,9 +1799,24 @@ async function dagBewaren() {
 }
 
 // Wat nog niet op een factuur staat, per klant, met onderaan de knop om er een factuur van te maken.
+// 15-12 (Jamie): op datum, met een pijltje om oudste/nieuwste eerst te kiezen (onthouden)
+const OPEN_NIEUWSTE = 'facturen.dagboek.nieuwste';
 function toonOpen(open) {
+  staat.openRijen = open;
   const doos = $('d-open');
   leeg(doos);
+  const nieuwste = herinner(OPEN_NIEUWSTE) === '1';
+  const richting = nieuwste ? -1 : 1;
+  open = [...open].sort((a, b) => richting * (String(a.datum).localeCompare(String(b.datum)) || a.id - b.id));
+  if (open.length > 1) {
+    const balk = el('div', 'd-volgorde');
+    const knop = el('button', 'knop zacht klein-knop', nieuwste ? 'Datum \u2193 nieuwste eerst' : 'Datum \u2191 oudste eerst');
+    knop.type = 'button';
+    knop.setAttribute('aria-label', 'Volgorde: ' + (nieuwste ? 'nieuwste' : 'oudste') + ' eerst. Tik om om te draaien.');
+    knop.addEventListener('click', () => { onthoud(OPEN_NIEUWSTE, nieuwste ? '' : '1'); toonOpen(staat.openRijen); });
+    balk.appendChild(knop);
+    doos.appendChild(balk);
+  }
   const perKlant = new Map();
   for (const r of open) {
     if (!perKlant.has(r.klant_id)) perKlant.set(r.klant_id, []);
@@ -1813,26 +1828,28 @@ function toonOpen(open) {
     const rijen = alleRijen.filter((r) => !r.onkosten);
     const onkosten = alleRijen.filter((r) => r.onkosten);
     if (!rijen.length) { kaart.appendChild(onkostenBlok(klantId, onkosten)); doos.appendChild(kaart); continue; }
-    // per project een blokje (op naam, zonder project als laatste); zonder projecten blijft het één lijst
+    // per project een blokje (op datum van het eerste werk, zonder project als laatste); zonder projecten één lijst
     const perProject = new Map();
     for (const r of rijen) {
       const sleutel = r.project_id || 0;
       if (!perProject.has(sleutel)) perProject.set(sleutel, []);
       perProject.get(sleutel).push(r);
     }
-    const groepen = [...perProject.entries()].sort((a, b) => (a[0] === 0) - (b[0] === 0) ||
-      a[1][0].project_naam.localeCompare(b[1][0].project_naam, 'nl'));
+    const groepen = [...perProject.entries()].sort((a, b) => (a[0] === 0) - (b[0] === 0));
     const metKoppen = groepen.some(([pid]) => pid !== 0);
     let totaal = 0;
     for (const [pid, groep] of groepen) {
       let sub = 0;
       if (metKoppen) kaart.appendChild(el('h3', 'd-project-kop', pid ? groep[0].project_tekst : 'Zonder project'));
       const ul = el('ul', 'lijst dagen');
+      let vorigeDag = null;
       for (const r of groep) {
         sub += r.bedrag;
-        const li = el('li', 'dag');
+        const zelfdeDag = r.dag_tekst === vorigeDag;  // dezelfde dag: de datum maar één keer zichtbaar
+        vorigeDag = r.dag_tekst;
+        const li = el('li', 'dag' + (zelfdeDag ? ' dag-zelfde' : ''));
         const links = el('div', 'dag-tekst');
-        links.appendChild(el('strong', null, r.dag_tekst));
+        links.appendChild(el('strong', zelfdeDag ? 'dag-datum-stil' : null, r.dag_tekst));
         links.appendChild(el('span', null, regelTekst(r) + (r.notitie ? ' (' + r.notitie + ')' : '')));
         li.appendChild(links);
         li.appendChild(el('span', 'dag-bedrag', r.bedrag_tekst));
