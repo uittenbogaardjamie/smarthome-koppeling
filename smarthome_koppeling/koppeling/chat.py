@@ -45,6 +45,8 @@ LOKAAL = {
     "/lokaal/rechten.html": ("rechten.html", "text/html; charset=utf-8"),
     "/lokaal/rechten.js": ("rechten.js", "text/javascript; charset=utf-8"),
     "/lokaal/rechten.css": ("rechten.css", "text/css; charset=utf-8"),
+    # 15-12: het portaalscherm toont linksboven apps/icoon.svg (Mijn Slimme); in HA komt dat hier, anders kapot plaatje
+    "/apps/icoon.svg": ("icoon-apps.svg", "image/svg+xml"),
 }
 # Letters (0.4.31): zelf meegeleverd i.p.v. Google Fonts. /fonts/ voor portaal.css (ingress-pad), /lokaal/fonts/ voor Facturen.
 LETTERS_MAP = STATISCH / "fonts"
