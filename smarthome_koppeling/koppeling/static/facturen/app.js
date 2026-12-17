@@ -261,7 +261,7 @@ function bezigMetInvoer() {
   if (document.querySelector('dialog[open]')) return true;
   const f = document.activeElement;
   if (f && f !== document.body && f.matches('input, textarea, select, [contenteditable]')) return true;
-  if (Object.keys(staat.tellers || {}).length || staat.vrij || staat.dagKorting) return true;  // dagboek half ingevuld
+  if (Object.keys(staat.tellers || {}).length || Object.keys(staat.maat || {}).length || staat.vrij || staat.dagKorting) return true;  // dagboek half ingevuld
   if (($('d-notitie') && $('d-notitie').value) || ($('d-particulier') && $('d-particulier').value)) return true;
   if ($('ws-bewerk') && !$('ws-bewerk').hidden) return true;  // prijslijst: iets aan het toevoegen of wijzigen
   return false;
@@ -1447,6 +1447,36 @@ function leesAantal(tekst) {
   const t = String(tekst || '').replace(/\s/g, '').replace(',', '.');
   return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
 }
+
+// 17-12 (pa): meters, m² en uren typ je in plaats van ze aan te tikken. Bij meter mag het ook in cm of mm
+// ("480 cm", "4800 mm", "4m80"), en optellen mag ("2,4 + 2,4"). in = waar een kaal getal in staat (m, cm of mm).
+// Uit: het aantal in de eenheid van het werk (meter, m², uur), op de mm af, of NaN als het niet te lezen is.
+const MAAT_DEEL = { m: 1, cm: 0.01, mm: 0.001 };
+function leesMaat(tekst, eenheid, inn) {
+  const t = String(tekst || '').toLowerCase().replace(/\s+/g, '').replace(/meter|mtr|m1/g, 'm');
+  if (!t) return NaN;
+  let som = 0;
+  for (const deel of t.split('+')) {
+    const getal = (x) => Number(x.replace(',', '.'));
+    let m;
+    if (eenheid === 'm' && (m = /^(\d+)m(\d{2,3})$/.exec(deel))) som += getal(m[1] + '.' + m[2]);          // 4m80
+    else if (eenheid === 'm' && (m = /^(\d+(?:[.,]\d+)?)(mm|cm|m)?$/.exec(deel))) som += getal(m[1]) * MAAT_DEEL[m[2] || inn || 'm'];
+    else if (eenheid === 'uur' && (m = /^(\d+)[:u](\d{2})$/.exec(deel))) som += Number(m[1]) + Number(m[2]) / 60;  // 1:30
+    else if (eenheid === 'uur' && (m = /^(\d+(?:[.,]\d+)?)(min|u|uur)?$/.exec(deel))) som += getal(m[1]) / (m[2] === 'min' ? 60 : 1);
+    else if (eenheid === 'm2' && (m = /^(\d+(?:[.,]\d+)?)(m2|m²)?$/.exec(deel))) som += getal(m[1]);
+    else if ((m = /^(\d+(?:[.,]\d+)?)$/.exec(deel))) som += getal(m[1]);
+    else return NaN;
+  }
+  som = Math.round(som * 1000) / 1000;
+  return som > 0 ? som : NaN;
+}
+const MAAT_EENHEDEN = ['m', 'm2', 'uur'];
+const isMaat = (w) => MAAT_EENHEDEN.includes(w.eenheid);
+const MAAT_VRAAG = { m: 'Hoeveel meter?', m2: 'Hoeveel m²?', uur: 'Hoeveel uur?', stuk: 'Hoeveel?' };
+const MAAT_IN = 'facturen.dagboek.maat';  // m, cm of mm: wat je de vorige keer koos (per apparaat)
+function maatIn() {
+  try { const v = localStorage.getItem(MAAT_IN); return MAAT_DEEL[v] ? v : 'm'; } catch (e) { return 'm'; }
+}
 const aantalTekst = (n) => String(n).replace('.', ',');
 
 // onkosten en een losse korting gaan niet samen met aangetikt werk; meerwerk en iets anders wel (15-12)
@@ -1460,6 +1490,71 @@ function zetTeller(id, n) {
   if (vrijLos()) { staat.vrij = false; staat.onkosten = false; $('d-vrij').hidden = true; $('d-vrij-naam').value = ''; }
   toonTegels();
   dagBedrag();
+}
+
+// Het invulvak op een tegel per meter, m² of uur (17-12): typen, bij meter kiezen in m, cm of mm, met wat het wordt
+function maatVak(w) {
+  const m = staat.maat[w.id];
+  const vak = el('div', 'd-maat');
+  const rij = el('div', 'd-maat-rij');
+  const inp = el('input');
+  inp.id = 'd-maat-' + w.id;
+  inp.inputMode = 'decimal';
+  inp.maxLength = 30;
+  inp.autocomplete = 'off';
+  inp.enterKeyHint = 'done';
+  inp.value = m.tekst;
+  inp.placeholder = w.eenheid === 'uur' ? 'bijv. 1,5' : (m.in === 'cm' ? 'bijv. 480' : m.in === 'mm' ? 'bijv. 4800' : 'bijv. 4,8');
+  inp.setAttribute('aria-label', MAAT_VRAAG[w.eenheid] + ' ' + w.naam);
+  const eenheidTekst = el('span', 'd-maat-eenheid', w.eenheid === 'm' ? m.in : EENHEID_KORT[w.eenheid]);
+  const weg = el('button', 'knop zacht d-maat-weg', '\u00d7');
+  weg.type = 'button';
+  weg.setAttribute('aria-label', w.naam + ' weghalen');
+  weg.addEventListener('click', () => { delete staat.maat[w.id]; delete staat.tellers[w.id]; toonTegels(); dagBedrag(); });
+  rij.append(inp, eenheidTekst, weg);
+  vak.appendChild(el('span', 'd-maat-vraag', MAAT_VRAAG[w.eenheid]));
+  vak.appendChild(rij);
+  if (w.eenheid === 'm') {
+    const keus = el('div', 'd-maat-in');
+    keus.setAttribute('role', 'group');
+    keus.setAttribute('aria-label', 'Getal in');
+    for (const x of ['m', 'cm', 'mm']) {
+      const k = el('button', 'knop' + (m.in === x ? '' : ' zacht'), x);
+      k.type = 'button';
+      k.setAttribute('aria-pressed', m.in === x ? 'true' : 'false');
+      k.addEventListener('click', () => {
+        m.in = x;
+        try { localStorage.setItem(MAAT_IN, x); } catch (e) { /* geen opslag: dan alleen nu */ }
+        lees();
+        toonTegels();
+        dagBedrag();
+        const v = $('d-maat-' + w.id);
+        if (v) v.focus();
+      });
+      keus.appendChild(k);
+    }
+    vak.appendChild(keus);
+  }
+  const uit = el('span', 'd-maat-uit');
+  uit.setAttribute('aria-live', 'polite');
+  vak.appendChild(uit);
+  // wat er staat, meteen in de teller (zonder de tegels opnieuw te tekenen, dan blijft het toetsenbord open)
+  function lees() {
+    m.tekst = inp.value;
+    const n = leesMaat(inp.value, w.eenheid, m.in);
+    if (n > 0) staat.tellers[w.id] = n; else delete staat.tellers[w.id];
+    const kort = EENHEID_KORT[w.eenheid];
+    const getypt = inp.value.trim();
+    m.fout = !!getypt && !(n > 0);
+    uit.className = 'd-maat-uit' + (m.fout ? ' fout' : '');
+    // laat zien wat het wordt als dat anders is dan wat je typte (cm, mm, optellen, 4m80)
+    uit.textContent = m.fout ? 'Typ een getal, bijvoorbeeld ' + (w.eenheid === 'uur' ? '1,5 of 1:30' : '4,8')
+      : n > 0 && aantalTekst(n) !== getypt.replace('.', ',') ? '= ' + aantalTekst(n) + ' ' + kort : '';
+  }
+  lees();
+  inp.addEventListener('input', () => { lees(); dagBedrag(); });
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+  return vak;
 }
 
 // gewone soorten werk plus die van het gekozen project (0.4.43); die van het project achteraan
@@ -1476,7 +1571,9 @@ function toonTegels() {
   const alleZichtbaar = zichtbareSoorten();
   const zichtbaar = alleZichtbaar.filter((w) => w.soort !== 'product').concat(alleZichtbaar.filter((w) => w.soort === 'product'));
   const metKopjes = zichtbaar.some((w) => w.soort === 'product');
+  staat.maat = staat.maat || {};
   for (const id of Object.keys(staat.tellers)) if (!zichtbaar.some((w) => String(w.id) === id)) delete staat.tellers[id];
+  for (const id of Object.keys(staat.maat)) if (!zichtbaar.some((w) => String(w.id) === id)) delete staat.maat[id];
   const s = $('d-soorten');
   leeg(s);
   let vorigeSoort = null;
@@ -1486,14 +1583,27 @@ function toonTegels() {
     vorigeSoort = soort;
     const n = staat.tellers[w.id] || 0;
     const pr = projectPrijs(w);
-    const tegel = el('div', 'd-soort' + (n > 0 ? ' gekozen' : ''));
+    const maat = isMaat(w);
+    const tegel = el('div', 'd-soort' + (n > 0 || (maat && staat.maat[w.id]) ? ' gekozen' : ''));
     const b = el('button', 'd-soort-knop');
     b.type = 'button';
     b.setAttribute('aria-label', w.naam + ', ' + pr.tekst + ' ' + perTekst(w) + (n > 0 ? ', ' + aantalTekst(n) + ' gekozen' : '') +
-      '. Tik voor één meer.');
+      (maat ? '. Tik om in te vullen ' + MAAT_VRAAG[w.eenheid].toLowerCase() : '. Tik voor één meer.'));
     b.appendChild(el('strong', null, w.naam));
     b.appendChild(el('span', null, pr.tekst + ' ' + perTekst(w) + (pr.eigen ? ' (dit project)' : '') +
       (w.project_id !== null && w.project_id !== undefined ? ' · alleen dit project' : '')));
+    if (maat) {
+      // 17-12 (pa): tikken vraagt hoeveel; er komt niet vanzelf 1 bij
+      b.addEventListener('click', () => {
+        if (!staat.maat[w.id]) { staat.maat[w.id] = { tekst: '', in: maatIn() }; toonTegels(); dagBedrag(); }
+        const v = $('d-maat-' + w.id);
+        if (v) v.focus();
+      });
+      tegel.appendChild(b);
+      if (staat.maat[w.id]) tegel.appendChild(maatVak(w));
+      s.appendChild(tegel);
+      continue;
+    }
     b.addEventListener('click', () => zetTeller(w.id, (staat.tellers[w.id] || 0) + 1));
     tegel.appendChild(b);
     if (n > 0) {
@@ -1580,7 +1690,7 @@ function toonTegels() {
     staat.dagKorting = false;
     staat.vrij = true;
     staat.onkosten = false;
-    staat.tellers = {};
+    staat.tellers = {}; staat.maat = {};
     toonTegels();
     const n = $('d-vrij-naam');
     n.value = 'Korting: ' + n.value.replace(/^(Meerwerk|Korting):\s*/i, '');
@@ -1598,7 +1708,7 @@ function toonTegels() {
   onk.addEventListener('click', () => {
     staat.vrij = true;
     staat.onkosten = true;
-    staat.tellers = {};
+    staat.tellers = {}; staat.maat = {};
     toonTegels();
     const n = $('d-vrij-naam');
     n.value = n.value.replace(/^(Meerwerk|Korting):\s*/i, '') || 'Parkeren';
@@ -1639,9 +1749,14 @@ function zetMeerDagen(aan) {
   }
 }
 
-function dagAantal() { return leesAantal($('d-aantal').value); }
+function dagAantal() { return leesMaat($('d-aantal').value, $('d-vrij-eenheid').value, 'm'); }
+// wat naar het kastje gaat: het gelezen getal (480 cm wordt 4,8), anders wat er staat (dan legt het kastje uit wat er mis is)
+function dagAantalTekst() { const n = dagAantal(); return n > 0 ? aantalTekst(n) : $('d-aantal').value; }
+// de vraag boven het aantal past bij de eenheid (17-12): Hoeveel meter? / Hoeveel uur?
+function zetAantalVraag() { $('d-aantal-label').textContent = MAAT_VRAAG[$('d-vrij-eenheid').value] || 'Hoeveel?'; }
 
 function dagBedrag() {
+  zetAantalVraag();
   const uit = $('d-bedrag');
   const tellers = staat.tellers || {};
   $('d-apart-veld').hidden = Object.keys(tellers).length < 2;
@@ -1739,6 +1854,16 @@ async function dagBewaren() {
   const klant = $('d-klant').value;
   const vrij = !!staat.vrij;
   const items = Object.entries(staat.tellers || {}).map(([id, n]) => ({ werksoort_id: Number(id), aantal: aantalTekst(n) }));
+  // 17-12: een tegel per meter of uur die open staat maar niet goed is ingevuld
+  const maatFout = Object.entries(staat.maat || {}).find(([id, m]) => m.fout || (!m.tekst.trim() && !staat.tellers[id]));
+  if (maatFout) {
+    const w = (staat.soorten || []).find((x) => String(x.id) === maatFout[0]);
+    meld(maatFout[1].fout ? (w ? w.naam + ': ' : '') + 'dat getal snap ik niet. Typ bijvoorbeeld 4,8.'
+      : (w ? w.naam + ': ' : '') + MAAT_VRAAG[w ? w.eenheid : 'stuk'].toLowerCase().replace(/\?$/, '') + '? Vul het in of tik op \u00d7.', 'fout');
+    const v = $('d-maat-' + maatFout[0]);
+    if (v) v.focus();
+    return;
+  }
   if (!vrij && !items.length) { meld('Tik aan wat je gedaan hebt.', 'fout'); return; }
   const korting = items.length ? dagKorting(dagTotaal().totaal) : null;
   if (korting && korting.fout) { meld(korting.fout, 'fout'); $('d-korting-invoer').focus(); return; }
@@ -1788,7 +1913,7 @@ async function dagBewaren() {
     const basis = { datum: $('d-datum').value, klant_id: Number(klant), werksoort_id: null, notitie, bouwnr, tot,
       project_id: project !== GEEN_PROJECT ? Number(project) : null };
     const vrijRegel = () => api('POST', 'api/dagboek', { ...basis,
-      ...(vrijSoort ? { aantal: $('d-aantal').value, werksoort_id: vrijSoort.id } : { aantal: $('d-aantal').value,
+      ...(vrijSoort ? { aantal: dagAantalTekst(), werksoort_id: vrijSoort.id } : { aantal: dagAantalTekst(),
         omschrijving: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value, eenheid: $('d-vrij-eenheid').value,
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value),
         ...(onkosten ? { onkosten: true, bon, met_btw: true } : {}) }) });
@@ -1819,7 +1944,7 @@ async function dagBewaren() {
       ' Het staat nog ingevuld: tik nog een keer op Opschrijven.', 'fout');
     else if (kortingFout) meld('Opgeschreven, maar de korting niet: ' + kortingFout + ' Zet hem er los bij met Korting.', 'fout');
     else meld('Opgeschreven: ' + r.dag_tekst + ', ' + wat + (r.project_tekst ? ' op ' + r.project_tekst : '') + '.');
-    staat.tellers = {};
+    staat.tellers = {}; staat.maat = {};
     staat.dagKorting = false;
     $('d-korting-invoer').value = '';
     if (vrijFout) {  // alleen het meerwerk blijft staan, zodat je het nog een keer kunt opschrijven

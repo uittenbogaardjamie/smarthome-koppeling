@@ -324,6 +324,20 @@ div.d-soort { padding: 0; display: flex; flex-direction: column; }
 .d-soort-teller .knop, .d-soort-teller input { min-height: 52px; min-width: 0; width: 100%; padding: 0; }
 .d-soort.gekozen .d-soort-teller .knop, .d-soort.gekozen .d-soort-teller input {
   background: rgba(0, 0, 0, .1); color: var(--aan-ink); border-color: transparent; }
+.d-maat { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px; }
+.d-maat-vraag { font-size: 14px; font-weight: 600; }
+.d-maat-rij { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: center; gap: 6px; }
+.d-maat-rij input { min-height: 52px; min-width: 0; width: 100%; padding: 0 10px; text-align: center; font-size: 22px; font-weight: 700; }
+.d-maat-eenheid { font-size: 18px; font-weight: 700; min-width: 2ch; }
+.d-maat-weg { min-height: 44px; padding: 0; font-size: 22px; }
+.d-maat-in { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.d-maat-in .knop { min-height: 40px; padding: 0; font-size: 15px; }
+.d-maat-uit { min-height: 1.2em; font-size: 14px; }
+.d-maat-uit.fout { font-weight: 700; }
+.d-soort.gekozen .d-maat span { color: var(--aan-ink); }
+.d-soort.gekozen .d-maat .knop.zacht, .d-soort.gekozen .d-maat input {
+  background: rgba(0, 0, 0, .1); color: var(--aan-ink); border-color: transparent; }
+.d-soort.gekozen .d-maat .knop:not(.zacht) { background: var(--aan-ink); color: var(--aan); border-color: transparent; }
 .pr-prijzen { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 12px; }
 #d-vrij { margin: 0 0 16px; }
 .d-datums { display: flex; align-items: center; gap: 8px; }
