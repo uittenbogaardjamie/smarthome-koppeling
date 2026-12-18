@@ -485,7 +485,7 @@ class Opslag:
             con.execute("UPDATE werksoorten SET naam = ?, eenheid = ? WHERE id = ?", (kaal, eenheid, r["id"]))
             namen.add(kaal.lower())
 
-    _DAG_PLEK = ("CASE WHEN d.werksoort_id IS NOT NULL THEN 0 WHEN lower(d.omschrijving) LIKE 'korting%' THEN 3 "
+    _DAG_PLEK = ("CASE WHEN d.werksoort_id IS NOT NULL THEN 0 WHEN lower(d.omschrijving) LIKE 'korting%' OR lower(d.omschrijving) LIKE 'afkoop%' THEN 3 "
                  "WHEN lower(d.omschrijving) LIKE 'meerwerk%' THEN 2 ELSE 1 END")
 
     def zet_dagvolgorde(self, ids: list[int]) -> None:

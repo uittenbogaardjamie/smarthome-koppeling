@@ -529,6 +529,11 @@ def _is_korting(omschrijving: str) -> bool:
     return str(omschrijving or "").strip().lower().startswith("korting")
 
 
+def _is_min_regel(omschrijving: str) -> bool:
+    """Korting of afkoop (0.4.81, pa: 'Afkoop' bij Thuis de showroom): altijd een min-regel in het dagboek."""
+    return _is_korting(omschrijving) or str(omschrijving or "").strip().lower().startswith("afkoop")
+
+
 def _geen_korting_knop(body) -> None:
     if isinstance(body, dict) and _is_korting(body.get("naam")):
         raise Fout("Korting is geen vaste knop: gebruik de tegel Korting in het dagboek, of + Korting op de factuur.")
@@ -632,7 +637,7 @@ def _voorstel_regels(rijen: list[dict], meerwerk_samen: bool = False) -> list[di
         uit, vorige = [], None
         for r in rijen:
             dag = _dagen_lang(r["datum"], r.get("tot"))
-            bij = bool(MEERWERK_RE.match(r["omschrijving"]) or re.match(r"^\s*korting", r["omschrijving"], re.I))
+            bij = bool(MEERWERK_RE.match(r["omschrijving"]) or re.match(r"^\s*(korting|afkoop)", r["omschrijving"], re.I))
             ingesprongen = bij and vorige is not None and vorige[0] == dag and vorige[1] == r.get("project_id")
             uit.append(regel(f"{r['omschrijving']}{_per_erbij(r)}", r["aantal"], r["prijs"], r["tarief"],
                              r.get("_ids") or [r["id"]], **_opmaak({"dag": dag, "sub": sub(r, ingesprongen),
@@ -1095,13 +1100,14 @@ class Facturen:
                 raise Fout("Vul in wat je gedaan hebt.")
             if not r["prijs"].strip():
                 raise Fout("Vul de prijs in.")
-            if _is_korting(r["omschrijving"]):  # korting (0.4.46): altijd een min-bedrag, wat er ook getypt is
+            if _is_min_regel(r["omschrijving"]):  # korting/afkoop (0.4.46/0.4.81): altijd een min-bedrag
                 try:
                     korting = abs(geld.lees_bedrag(r["prijs"]))
                 except geld.GeldFout as e:
                     raise Fout(str(e)) from None
                 if not korting:
-                    raise Fout("Vul het bedrag van de korting in.")
+                    raise Fout("Vul het bedrag van de " + ("afkoop" if not _is_korting(r["omschrijving"]) else "korting")
+                               + " in.")
                 naam = r["omschrijving"].strip().rstrip(":").strip() or "Korting"  # "Korting: " zonder reden
                 w = {"id": None, "naam": naam, "prijs": -korting, "tarief": r["tarief"], "eenheid": "stuk"}
             else:

@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.81
+
+- **Afkoop** naast korting: een regel die met "Afkoop" begint (bijvoorbeeld "Afkoop" bij Thuis de showroom) wordt in het dagboek altijd een min-bedrag, net als korting. Op de factuur staat hij als eigen regel ingesprongen onder het werk van die dag en gaat hij van het totaal af. Een afkoop wordt niet in de regel erboven geschoven (een korting wel).
+
 ## 0.4.79
 
 - Het logo linksboven bij "Mijn huis" was in Home Assistant een kapot plaatje: de add-on levert het nu zelf mee.
