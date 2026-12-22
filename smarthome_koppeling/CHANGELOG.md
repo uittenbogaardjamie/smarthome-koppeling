@@ -1,12 +1,16 @@
 # Wijzigingen
 
-## 0.4.80
+## 0.4.82
 
 - Dagboek: **meters, m² en uren typ je in**. Tik op werk per meter (bijvoorbeeld Keuken monteren) en het vraagt meteen "Hoeveel meter?", met het toetsenbord open. Er komt niet meer vanzelf 1 bij.
 - Bij meter kies je onder het vakje **m, cm of mm** (de keuze wordt onthouden). "480" in cm wordt 4,8 m. Typen mag ook als "480 cm", "4800 mm", "4m80" of "2,4 + 2,4". Eronder staat wat het wordt ("= 4,8 m").
 - Bij uren mag "1,5" of "1:30". Met × haal je het werk weer weg.
 - Werk per stuk blijft zoals het was: tik is er één bij, met − en +.
 - Iets anders en Meerwerk: de vraag past bij de eenheid ("Hoeveel meter?") en cm, mm en optellen werken daar ook.
+
+## 0.4.81
+
+- **Afkoop** naast korting: een regel die met "Afkoop" begint (bijvoorbeeld "Afkoop" bij Thuis de showroom) wordt in het dagboek altijd een min-bedrag, net als korting. Op de factuur staat hij als eigen regel ingesprongen onder het werk van die dag en gaat hij van het totaal af. Een afkoop wordt niet in de regel erboven geschoven (een korting wel).
 
 ## 0.4.79
 

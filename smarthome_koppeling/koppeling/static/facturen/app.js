@@ -482,7 +482,7 @@ function kortingErbij(procent) {
     for (const r of regelsUitScherm()) {
       const p = prijsCenten(r.prijs);
       const a = Number(String(r.aantal || '1').replace(/\./g, '').replace(',', '.'));
-      if (p > 0 && a > 0 && !/^\s*korting/i.test(r.omschrijving)) sub += Math.round(a * p);
+      if (p > 0 && a > 0 && !/^\s*(korting|afkoop)/i.test(r.omschrijving)) sub += Math.round(a * p);
     }
     if (!sub) { meld('Zet eerst de regels erin, dan reken ik het percentage uit.', 'fout'); return; }
     centen = Math.round(sub * pct / 100);
@@ -1481,7 +1481,7 @@ const aantalTekst = (n) => String(n).replace('.', ',');
 
 // onkosten en een losse korting gaan niet samen met aangetikt werk; meerwerk en iets anders wel (15-12)
 function vrijLos() {
-  return !!staat.vrij && (!!staat.onkosten || /^\s*korting/i.test($('d-vrij-naam').value));
+  return !!staat.vrij && (!!staat.onkosten || /^\s*(korting|afkoop)/i.test($('d-vrij-naam').value));
 }
 const heeftTellers = () => Object.values(staat.tellers || {}).some((n) => n > 0);
 
@@ -1630,7 +1630,7 @@ function toonTegels() {
   }
   if (metKopjes) s.appendChild(el('h3', 'd-soorten-kop', 'Iets anders'));
   const isMeerwerk = !!staat.vrij && !staat.onkosten && /^\s*meerwerk/i.test($('d-vrij-naam').value);
-  const vrijAan = !!staat.vrij && !staat.onkosten && !isMeerwerk && !/^\s*korting/i.test($('d-vrij-naam').value);
+  const vrijAan = !!staat.vrij && !staat.onkosten && !isMeerwerk && !/^\s*(korting|afkoop)/i.test($('d-vrij-naam').value);
   const vrij = el('button', 'd-soort d-soort-vrij' + (vrijAan ? ' gekozen' : ''));
   vrij.type = 'button';
   vrij.setAttribute('aria-pressed', vrijAan ? 'true' : 'false');
@@ -1762,11 +1762,12 @@ function dagBedrag() {
   $('d-apart-veld').hidden = Object.keys(tellers).length < 2;
   if (staat.vrij && (vrijLos() || !heeftTellers())) {
     const n = dagAantal();
-    const isKorting = /^\s*korting/i.test($('d-vrij-naam').value);
+    const isKorting = /^\s*(korting|afkoop)/i.test($('d-vrij-naam').value);
     $('d-vrij-bewaar-veld').hidden = isKorting || $('d-vrij-bewaar-veld').hidden;
     const prijs = Math.abs(prijsCenten($('d-vrij-prijs').value));
     if (isKorting) {
-      uit.textContent = prijs > 0 ? 'Korting: ' + euroTekst(-Math.round(Math.max(n, 1) * prijs)) + btwZin() : '';
+      const woord = /^\s*afkoop/i.test($('d-vrij-naam').value) ? 'Afkoop: ' : 'Korting: ';
+      uit.textContent = prijs > 0 ? woord + euroTekst(-Math.round(Math.max(n, 1) * prijs)) + btwZin() : '';
       return;
     }
     if (staat.onkosten) {
@@ -1903,7 +1904,7 @@ async function dagBewaren() {
     const onkosten = vrij && !!staat.onkosten;
     const bon = onkosten && $('d-bon').files[0] ? await bonNaarJpeg($('d-bon').files[0]) : null;
     let vrijSoort = null;
-    if (vrij && !onkosten && $('d-vrij-bewaar').checked && project !== GEEN_PROJECT && !/^\s*korting/i.test($('d-vrij-naam').value)) {
+    if (vrij && !onkosten && $('d-vrij-bewaar').checked && project !== GEEN_PROJECT && !/^\s*(korting|afkoop)/i.test($('d-vrij-naam').value)) {
       // eerst de nieuwe knop bij dit project, dan de dag met die knop
       vrijSoort = await api('POST', 'api/werksoorten', { naam: $('d-vrij-naam').value, prijs: $('d-vrij-prijs').value,
         tarief: $('d-vrij-tarief').value === '' ? null : Number($('d-vrij-tarief').value), project_id: Number(project),
