@@ -223,6 +223,7 @@ REGEL_IN = (("omschrijving", _tekst(), ""), ("aantal", _tekst(30, kaal=True), ""
 BEREKEN_IN = (("regels", _lijst(REGEL_IN, 0, 50), []),)
 FACTUUR_IN = (("klant_id", _geheel(), VERPLICHT), ("datum", _datum, VERPLICHT),
               ("regels", _lijst(REGEL_IN, 1, 50), VERPLICHT), ("ook_naar_klant", _janee, False),
+              ("ook_naar_boekhouder", _janee, False),  # 30-12: deze factuur ook naar de boekhouder
               ("aanvraag", _aanvraag, None), ("dagboek", _ids(), None),
               # Administratie 0.4.57: offerte maken (zelfde invoer) en een factuur van een offerte
               ("offerte", _janee, False), ("geldig_dagen", _of_niets(_geheel(1, 365)), None),
@@ -311,7 +312,7 @@ BANK_NEGEER_IN = (("genegeerd", _janee, VERPLICHT),)
 # 0.4.56: afschrijving indelen. categorie '' = weer leeg; tarief None = het standaardtarief van de soort.
 BANK_DEEL_IN = (("categorie", _keuze("", *overzicht.CATEGORIEEN), VERPLICHT),
                 ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("onthoud", _janee, True))
-MAIL_IN = (("ook_naar_klant", _janee, False),)
+MAIL_IN = (("ook_naar_klant", _janee, False), ("ook_naar_boekhouder", _janee, False))
 LOGO_IN = (("data", _tekst(4 * LOGO_MAX, min_lengte=1, kaal=True), VERPLICHT),)  # te groot: nette zin bij het lezen
 KLANTVELDEN = ("naam", "adres", "postcode", "plaats", "email", "btw_id")
 
@@ -822,7 +823,7 @@ class Facturen:
             raise Fout("Deze factuur bestaat niet.", 404)
         return f
 
-    def _mail_factuur(self, f: dict, ook_naar_klant: bool) -> dict:
+    def _mail_factuur(self, f: dict, ook_naar_klant: bool, ook_naar_boekhouder: bool = False) -> dict:
         inst = self._instellingen()
         naar_klant = bool(ook_naar_klant and f["gegevens"]["klant"].get("email"))
         try:
@@ -836,6 +837,17 @@ class Facturen:
         aan = ", ".join(ontvangers)
         self.opslag.zet_mailstatus(f["id"], True, aan, "")
         wie = "naar jou en naar de klant" if naar_klant else "naar je eigen mailadres"
+        if not (ook_naar_boekhouder and inst.get("boekhouder_email")):
+            return {"gelukt": True, "melding": f"De factuur is gemaild {wie}."}
+        # 30-12: de boekhouder krijgt een eigen mail; lukt die niet, dan is de factuur zelf wel gewoon verstuurd
+        try:
+            bericht, extra = mail.maak_factuur_boekhoudermail(inst, f, pdf)
+            mail.verstuur(self.verzender, inst, bericht, extra)
+        except mail.MailFout as e:
+            return {"gelukt": False,
+                    "melding": f"De factuur is gemaild {wie}, maar niet naar de boekhouder: {e.zin}."}
+        self.opslag.zet_mailstatus(f["id"], True, ", ".join([aan, *extra]), "")
+        wie = "naar jou, de klant en de boekhouder" if naar_klant else "naar jou en naar de boekhouder"
         return {"gelukt": True, "melding": f"De factuur is gemaild {wie}."}
 
     def _route(self, m: str, pad: str, query: str, body):
@@ -1357,6 +1369,7 @@ class Facturen:
         inst = self._instellingen()
         return {"ingesteld": _is_ingesteld(inst),
                 "mail_klaar": not mail.nog_niet_ingesteld(inst),
+                "boekhouder": inst.get("boekhouder_email") or "",  # 30-12: vinkje bij een nieuwe factuur
                 "dagboek": any(not w["verborgen"] for w in self.opslag.werksoorten()),
                 "vandaag": date.today().isoformat()}
 
@@ -1489,7 +1502,7 @@ class Facturen:
     def _maak_factuur(self, fi: dict) -> dict:
         al = self.opslag.factuur_bij_aanvraag(fi["aanvraag"]) if fi["aanvraag"] else None
         if al is not None:  # dubbel gedrukt: de dagregels staan dan al op deze factuur
-            return self._na_maken(al, fi["ook_naar_klant"])
+            return self._na_maken(al, fi["ook_naar_klant"], fi["ook_naar_boekhouder"])
         inst, klant, kor, goed = self._controleer(fi)
         verval = fi["datum"] + timedelta(days=inst["betaaltermijn"])
         gegevens = {**self._gegevens(inst, klant, goed), "bonnen": self._bonnen_namen(fi)}
@@ -1508,7 +1521,7 @@ class Facturen:
                                        dagboek=fi.get("dagboek"))
         if fi.get("offerte_id"):
             self.opslag.offerte_gefactureerd(fi["offerte_id"], fid)
-        return self._na_maken(fid, fi["ook_naar_klant"])
+        return self._na_maken(fid, fi["ook_naar_klant"], fi["ook_naar_boekhouder"])
 
     # ----- offertes (0.4.57)
     def _haal_offerte(self, oid: int) -> dict:
@@ -1653,7 +1666,7 @@ class Facturen:
             "regels": goed,
         }
 
-    def _na_maken(self, fid: int, ook_naar_klant: bool) -> dict:
+    def _na_maken(self, fid: int, ook_naar_klant: bool, ook_naar_boekhouder: bool = False) -> dict:
         f = self._haal_factuur(fid)
         if f["gemaild"]:  # dubbel verzoek: al klaar
             return {"factuur": _factuur_naar_buiten(f),
@@ -1662,12 +1675,12 @@ class Facturen:
             self._zorg_voor_pdf(f)
         except Exception as e:  # noqa: BLE001 - de factuur staat er; de pdf komt bij openen opnieuw
             log.error("facturen: pdf maken mislukt (%s)", type(e).__name__)
-        uitkomst = self._mail_factuur(f, ook_naar_klant)
+        uitkomst = self._mail_factuur(f, ook_naar_klant, ook_naar_boekhouder)
         return {"factuur": _factuur_naar_buiten(self._haal_factuur(fid)), "mail": uitkomst}
 
     def _mail_opnieuw(self, factuur_id: int, mi: dict) -> dict:
         f = self._haal_factuur(factuur_id)
-        uitkomst = self._mail_factuur(f, mi["ook_naar_klant"])
+        uitkomst = self._mail_factuur(f, mi["ook_naar_klant"], mi["ook_naar_boekhouder"])
         if not uitkomst["gelukt"]:
             uitkomst["melding"] = uitkomst["melding"].replace(
                 "De factuur is gemaakt, maar niet gemaild", "Niet gemaild")
@@ -1716,4 +1729,4 @@ class Facturen:
         totaal = geld.totalen(gegevens["regels"], zonder_btw(og["regeling"]))["totaal"]
         fid = self.opslag.maak_factuur(vandaag.year, vandaag.isoformat(), vandaag.isoformat(),
                                        orig["klant_id"], gegevens, totaal, credit_van=orig["id"])
-        return self._na_maken(fid, mi["ook_naar_klant"])
+        return self._na_maken(fid, mi["ook_naar_klant"], mi["ook_naar_boekhouder"])

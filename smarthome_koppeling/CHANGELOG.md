@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 0.4.83
+
+- Nieuwe factuur: onder "Ook naar de klant mailen" staat nu **Ook naar de boekhouder mailen**. De keuze blijft staan voor de volgende factuur. Het mailadres vul je in bij Instellingen, onder Boekhouder.
+- De boekhouder krijgt een eigen mail met de pdf; je klant ziet daar niets van. Lukt die mail niet, dan is de factuur zelf wel gewoon verstuurd en staat dat erbij.
+- Ook bij "Mail opnieuw" en bij een creditfactuur kun je de boekhouder aanvinken.
+
 ## 0.4.82
 
 - Dagboek: **meters, m² en uren typ je in**. Tik op werk per meter (bijvoorbeeld Keuken monteren) en het vraagt meteen "Hoeveel meter?", met het toetsenbord open. Er komt niet meer vanzelf 1 bij.

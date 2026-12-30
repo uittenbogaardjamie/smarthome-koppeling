@@ -193,6 +193,11 @@
         <input type="checkbox" id="n-klantmail">
         <span id="n-klantmail-tekst">Ook naar de klant mailen</span>
       </label>
+      <!-- 30-12: elke factuur ook naar de boekhouder; de keuze blijft staan -->
+      <label class="vink" id="n-boekmail-label">
+        <input type="checkbox" id="n-boekmail">
+        <span id="n-boekmail-tekst">Ook naar de boekhouder mailen</span>
+      </label>
 
       <label class="veld smal" id="n-geldig-veld" hidden><span>Offerte geldig (dagen)</span><input id="n-geldig" type="number" min="1" max="365" value="30" inputmode="numeric"></label>
       <div class="knoppen">
@@ -509,7 +514,7 @@
     <!-- 14-12: kwartaal met één knop naar de boekhouder (Overzicht) -->
     <div class="kaart">
       <h2>Boekhouder</h2>
-      <p class="uitleg">Vul je boekhouder in. Bij Overzicht stuur je dan met één knop een kwartaal: het overzicht en de pdf van elke factuur. Er gaat nooit iets vanzelf.</p>
+      <p class="uitleg">Vul je boekhouder in. Bij een nieuwe factuur kun je dan "Ook naar de boekhouder mailen" aanvinken. Bij Overzicht stuur je met één knop een kwartaal: het overzicht en de pdf van elke factuur.</p>
       <div class="raster2">
         <label class="veld"><span>Naam</span><input id="i-boekhouder_naam" maxlength="200" autocomplete="off"></label>
         <label class="veld"><span>Mailadres</span><input id="i-boekhouder_email" type="email" maxlength="200" autocomplete="off" autocapitalize="none"></label>
@@ -558,6 +563,7 @@
   <h2 id="vraag-titel"></h2>
   <p id="vraag-tekst"></p>
   <label class="vink" id="vraag-vink-label" hidden><input type="checkbox" id="vraag-vink"><span id="vraag-vink-tekst"></span></label>
+  <label class="vink" id="vraag-vink2-label" hidden><input type="checkbox" id="vraag-vink2"><span id="vraag-vink2-tekst"></span></label>
   <div class="knoppen">
     <button type="button" class="knop" id="vraag-ja"></button>
     <button type="button" class="knop zacht" id="vraag-nee">Annuleren</button>
