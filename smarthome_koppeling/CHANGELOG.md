@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.4.84
+
+- De keuze bij **Ook naar de boekhouder mailen** staat nu op het kastje: zet je hem aan op je telefoon, dan staat hij ook op de iPad aan.
+
 ## 0.4.83
 
 - Nieuwe factuur: onder "Ook naar de klant mailen" staat nu **Ook naar de boekhouder mailen**. De keuze blijft staan voor de volgende factuur. Het mailadres vul je in bij Instellingen, onder Boekhouder.

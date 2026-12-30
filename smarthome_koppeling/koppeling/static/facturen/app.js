@@ -391,7 +391,7 @@ function klantGekozen() {
   }
 }
 
-// 30-12: "Ook naar de boekhouder mailen", onder de klant. De keuze blijft staan voor de volgende factuur.
+// 30-12: "Ook naar de boekhouder mailen", onder de klant. De keuze staat op het kastje: gelijk op elk apparaat.
 function boekhouderMail() { return (staat.status && staat.status.mail_klaar && staat.status.boekhouder) || ''; }
 
 function zetBoekmail() {
@@ -399,7 +399,7 @@ function zetBoekmail() {
   const vink = $('n-boekmail');
   $('n-boekmail-label').hidden = staat.soort === 'offerte' || !(staat.status && staat.status.mail_klaar);
   vink.disabled = !adres;
-  vink.checked = !!adres && herinner(BOEKMAIL) === '1';
+  vink.checked = !!adres && !!staat.status.boekhouder_aan;
   $('n-boekmail-tekst').textContent = adres ? 'Ook naar de boekhouder mailen (' + adres + ')'
     : 'Ook naar de boekhouder mailen: vul eerst het mailadres in bij Instellingen';
 }
@@ -1203,7 +1203,6 @@ async function toonNieuw() {
 // Weghalen gaat met twee tikken (de knop vraagt "Zeker?"), zonder venster: dat werkt ook in de HA-app op de iPad.
 const LAATSTE_KLANT = 'facturen.dagboek.klant';
 const KLANTMAIL = 'facturen.klantmail';
-const BOEKMAIL = 'facturen.boekmail';
 
 const MEERWERK_SAMEN = 'facturen.meerwerk.samen';
 const meerwerkSamen = () => herinner(MEERWERK_SAMEN) === '1';
@@ -2525,7 +2524,7 @@ async function maakCredit(f) {
       f.totalen.totaal_tekst + ' terug). Daarmee streep je factuur ' + f.nummer + ' weg. Dit kan niet ongedaan.',
     ja: 'Creditfactuur maken',
     vink: f.klant_heeft_email ? 'Ook naar de klant mailen (' + f.klant.email + ')' : null,
-    vink2: boek ? 'Ook naar de boekhouder mailen (' + boek + ')' : null, vink2Aan: herinner(BOEKMAIL) === '1',
+    vink2: boek ? 'Ook naar de boekhouder mailen (' + boek + ')' : null, vink2Aan: !!staat.status.boekhouder_aan,
   });
   if (!a.ja) return;
   try {
@@ -3396,7 +3395,11 @@ function koppel() {
   });
   $('o-export').addEventListener('click', overzichtExport);
   $('o-boekhouder').addEventListener('click', naarBoekhouder);
-  $('n-boekmail').addEventListener('change', () => onthoud(BOEKMAIL, $('n-boekmail').checked ? '1' : ''));
+  $('n-boekmail').addEventListener('change', async () => {
+    const aan = $('n-boekmail').checked;
+    staat.status.boekhouder_aan = aan;
+    try { await api('PUT', 'api/boekhouder/vinkje', { aan }); } catch (e) { meld('Je keuze geldt nu wel, maar is niet onthouden: ' + e.message, 'fout'); }
+  });
   $('n-klantmail').addEventListener('change', () => { if (!$('n-klantmail').disabled) onthoud(KLANTMAIL, $('n-klantmail').checked ? '1' : ''); });
   for (const k of document.querySelectorAll('.b-soorten button')) {
     k.addEventListener('click', async () => {
