@@ -313,6 +313,7 @@ BANK_NEGEER_IN = (("genegeerd", _janee, VERPLICHT),)
 BANK_DEEL_IN = (("categorie", _keuze("", *overzicht.CATEGORIEEN), VERPLICHT),
                 ("tarief", _keuze(21, 9, 0, of_niets=True), None), ("onthoud", _janee, True))
 MAIL_IN = (("ook_naar_klant", _janee, False), ("ook_naar_boekhouder", _janee, False))
+BOEKVINK_IN = (("aan", _janee, VERPLICHT),)
 LOGO_IN = (("data", _tekst(4 * LOGO_MAX, min_lengte=1, kaal=True), VERPLICHT),)  # te groot: nette zin bij het lezen
 KLANTVELDEN = ("naam", "adres", "postcode", "plaats", "email", "btw_id")
 
@@ -876,6 +877,10 @@ class Facturen:
             s = _lees(STARTNUMMER_IN, body)
             self.opslag.zet_startnummer(s["jaar"], s["volgnr"])
             return self.opslag.volgend_nummer(s["jaar"])
+        if d == ["boekhouder", "vinkje"] and m == "PUT":  # "Ook naar de boekhouder mailen": onthouden voor elk apparaat
+            aan = _lees(BOEKVINK_IN, body)["aan"]
+            self.opslag.bewaar_instellingen({"boekhouder_vinkje": aan})
+            return {"aan": aan}
         if d == ["mail", "test"] and m == "POST":
             return self._testmail()
         if d == ["logo"] and m == "GET":
@@ -1370,6 +1375,7 @@ class Facturen:
         return {"ingesteld": _is_ingesteld(inst),
                 "mail_klaar": not mail.nog_niet_ingesteld(inst),
                 "boekhouder": inst.get("boekhouder_email") or "",  # 30-12: vinkje bij een nieuwe factuur
+                "boekhouder_aan": bool(inst.get("boekhouder_vinkje")),  # staat hier, dus gelijk op elk apparaat
                 "dagboek": any(not w["verborgen"] for w in self.opslag.werksoorten()),
                 "vandaag": date.today().isoformat()}
 
