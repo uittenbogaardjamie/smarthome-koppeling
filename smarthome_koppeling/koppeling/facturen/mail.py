@@ -218,6 +218,31 @@ def maak_boekhoudermail(inst: dict, jaar: int, kw: int, csv: str, pdfs: list[tup
     return bericht, [inst["boekhouder_email"], eigen]
 
 
+def maak_factuur_boekhoudermail(inst: dict, f: dict, pdf: bytes):
+    """Eén factuur naar de boekhouder (30-12), als eigen mail: de klant ziet er niets van. Geen kopie aan jezelf,
+    want de factuur is net al naar het eigen adres gegaan."""
+    g = f["gegevens"]
+    totaal = geld.totalen(g["regels"], g["regeling"] in ("kor", "verlegd"))["totaal"]
+    credit = g.get("credit_bij")
+    soort = "Creditfactuur" if credit else "Factuur"
+    bedrijf = g["afzender"].get("bedrijfsnaam", "") or inst.get("bedrijfsnaam", "")
+    naam = inst.get("boekhouder_naam", "")
+    klant = g["klant"].get("naam", "")
+    bericht = EmailMessage()
+    bericht["Subject"] = " ".join(f"{soort} {f['nummer']} van {bedrijf} voor {klant}".split())
+    bericht["From"] = formataddr((bedrijf, inst["mail_afzender"]))
+    bericht["To"] = formataddr((naam, inst["boekhouder_email"]))
+    bericht["Reply-To"] = inst.get("email") or inst["mail_afzender"]
+    bericht["Message-ID"] = make_msgid(domain=inst["mail_afzender"].rsplit("@", 1)[-1])
+    bericht.set_content(
+        f"Beste {naam or 'boekhouder'},\n\n"
+        f"In de bijlage zit {soort.lower()} {f['nummer']} van {datum_tekst(f['datum'])} voor {klant}"
+        + (f", bij factuur {credit}" if credit else "") + f". Het bedrag is {geld.euro(totaal)}.\n\n"
+        f"Met vriendelijke groet,\n\n{inst.get('tnv') or bedrijf}\n{bedrijf}\n")
+    bericht.add_attachment(pdf, maintype="application", subtype="pdf", filename=pdf_bestandsnaam(f["nummer"]))
+    return bericht, [inst["boekhouder_email"]]
+
+
 def maak_testmail(inst: dict):
     bericht = EmailMessage()
     bericht["Subject"] = "Testmail van de factuur-app"

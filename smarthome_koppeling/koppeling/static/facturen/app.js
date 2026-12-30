@@ -158,7 +158,7 @@ function nieuweAanvraag() {
 }
 
 // Een eenvoudige vraag in een venstertje. Geeft {ja, vink} terug.
-function vraag({ titel, tekst, ja, vink }) {
+function vraag({ titel, tekst, ja, vink, vink2, vink2Aan }) {
   return new Promise((klaar) => {
     const d = $('vraag');
     $('vraag-titel').textContent = titel;
@@ -167,16 +167,19 @@ function vraag({ titel, tekst, ja, vink }) {
     $('vraag-vink-label').hidden = !vink;
     $('vraag-vink').checked = false;
     if (vink) $('vraag-vink-tekst').textContent = vink;
+    $('vraag-vink2-label').hidden = !vink2;
+    $('vraag-vink2').checked = !!(vink2 && vink2Aan);
+    if (vink2) $('vraag-vink2-tekst').textContent = vink2;
     const sluit = (antwoord) => {
       $('vraag-ja').onclick = null;
       $('vraag-nee').onclick = null;
       d.close();
-      klaar({ ja: antwoord, vink: $('vraag-vink').checked });
+      klaar({ ja: antwoord, vink: $('vraag-vink').checked, vink2: $('vraag-vink2').checked });
     };
     $('vraag-ja').onclick = () => sluit(true);
     $('vraag-nee').onclick = () => sluit(false);
     d.oncancel = (e) => { e.preventDefault(); sluit(false); };
-    if (d.showModal) d.showModal(); else klaar({ ja: window.confirm(titel), vink: false });
+    if (d.showModal) d.showModal(); else klaar({ ja: window.confirm(titel), vink: false, vink2: false });
   });
 }
 
@@ -386,6 +389,19 @@ function klantGekozen() {
       ? 'Mailen staat nog niet aan (zie Instellingen)'
       : (k ? 'Deze klant heeft geen e-mailadres' : 'Ook naar de klant mailen');
   }
+}
+
+// 30-12: "Ook naar de boekhouder mailen", onder de klant. De keuze blijft staan voor de volgende factuur.
+function boekhouderMail() { return (staat.status && staat.status.mail_klaar && staat.status.boekhouder) || ''; }
+
+function zetBoekmail() {
+  const adres = boekhouderMail();
+  const vink = $('n-boekmail');
+  $('n-boekmail-label').hidden = staat.soort === 'offerte' || !(staat.status && staat.status.mail_klaar);
+  vink.disabled = !adres;
+  vink.checked = !!adres && herinner(BOEKMAIL) === '1';
+  $('n-boekmail-tekst').textContent = adres ? 'Ook naar de boekhouder mailen (' + adres + ')'
+    : 'Ook naar de boekhouder mailen: vul eerst het mailadres in bij Instellingen';
 }
 
 async function bewaarNieuweKlant() {
@@ -646,6 +662,7 @@ function factuurVerzoek() {
     if (g >= 1 && g <= 365) v.geldig_dagen = Math.round(g);
     return v;
   }
+  if ($('n-boekmail').checked && !$('n-boekmail').disabled) v.ook_naar_boekhouder = true;
   if (staat.vanOfferte && String(staat.vanOfferte.klant_id) === k) v.offerte_id = staat.vanOfferte.id;
   // alleen de dagregels die nog op de factuur staan worden gefactureerd (0.4.49)
   if (staat.dagboek && String(staat.dagboek.klant_id) === k) {
@@ -859,8 +876,9 @@ async function naarControle() {
   const tot = el('div', 'totalen');
   toonTotalen(tot, c.totalen, c.regeling);
   doos.appendChild(tot);
-  doos.appendChild(el('p', 'klein', v.ook_naar_klant
-    ? 'Hij wordt gemaild naar jou en naar ' + (gekozenKlant() || {}).email + '.'
+  const ookNaar = [v.ook_naar_klant ? (gekozenKlant() || {}).email : '', v.ook_naar_boekhouder ? 'de boekhouder (' + boekhouderMail() + ')' : ''].filter(Boolean);
+  doos.appendChild(el('p', 'klein', ookNaar.length
+    ? 'Hij wordt gemaild naar jou' + (ookNaar.length > 1 ? ', ' : ' en naar ') + ookNaar.join(' en ') + '.'
     : 'Hij wordt alleen naar jouw eigen mailadres gestuurd.'));
   if (c.dagboek_aantal) {
     doos.appendChild(el('p', 'klein', c.dagboek_aantal + (c.dagboek_aantal === 1 ? ' regel' : ' regels') +
@@ -1090,18 +1108,21 @@ async function deelPdf(adres, naam, titel) {
 }
 
 async function mailOpnieuw(f) {
-  let ookKlant = false;
-  if (f.klant_heeft_email) {
+  const body = { ook_naar_klant: false };
+  const boek = boekhouderMail();
+  if (f.klant_heeft_email || boek) {
     const a = await vraag({
       titel: 'Factuur ' + f.nummer + ' opnieuw mailen?',
       tekst: 'Hij gaat in elk geval naar je eigen mailadres.',
-      ja: 'Mailen', vink: 'Ook naar de klant (' + f.klant.email + ')',
+      ja: 'Mailen', vink: f.klant_heeft_email ? 'Ook naar de klant (' + f.klant.email + ')' : null,
+      vink2: boek ? 'Ook naar de boekhouder (' + boek + ')' : null,
     });
     if (!a.ja) return null;
-    ookKlant = a.vink;
+    body.ook_naar_klant = a.vink;
+    if (a.vink2) body.ook_naar_boekhouder = true;
   }
   try {
-    const uit = await api('POST', `api/facturen/${f.id}/mail`, { ook_naar_klant: ookKlant });
+    const uit = await api('POST', `api/facturen/${f.id}/mail`, body);
     meld(uit.mail.melding, uit.mail.gelukt ? '' : 'fout');
     return uit;
   } catch (e) { meld(e.message, 'fout'); return null; }
@@ -1160,6 +1181,7 @@ async function toonNieuw() {
   $('n-niet-ingesteld').hidden = true;
   await laadKlanten();
   vulKlantKeuze();
+  zetBoekmail();
   const kor = zonderBtw(staat.inst.btw_regeling);
   for (const v of document.querySelectorAll('#n-regels .r-tarief-veld')) v.hidden = kor;
   if (staat.voorstel) {
@@ -1181,6 +1203,7 @@ async function toonNieuw() {
 // Weghalen gaat met twee tikken (de knop vraagt "Zeker?"), zonder venster: dat werkt ook in de HA-app op de iPad.
 const LAATSTE_KLANT = 'facturen.dagboek.klant';
 const KLANTMAIL = 'facturen.klantmail';
+const BOEKMAIL = 'facturen.boekmail';
 
 const MEERWERK_SAMEN = 'facturen.meerwerk.samen';
 const meerwerkSamen = () => herinner(MEERWERK_SAMEN) === '1';
@@ -2495,16 +2518,18 @@ function factuurItem(f) {
 }
 
 async function maakCredit(f) {
+  const boek = boekhouderMail();
   const a = await vraag({
     titel: 'Creditfactuur maken voor ' + f.nummer + '?',
     tekst: 'Er komt een nieuwe factuur met een eigen nummer en dezelfde regels, maar met min-bedragen (' +
       f.totalen.totaal_tekst + ' terug). Daarmee streep je factuur ' + f.nummer + ' weg. Dit kan niet ongedaan.',
     ja: 'Creditfactuur maken',
     vink: f.klant_heeft_email ? 'Ook naar de klant mailen (' + f.klant.email + ')' : null,
+    vink2: boek ? 'Ook naar de boekhouder mailen (' + boek + ')' : null, vink2Aan: herinner(BOEKMAIL) === '1',
   });
   if (!a.ja) return;
   try {
-    const uit = await api('POST', `api/facturen/${f.id}/credit`, { ook_naar_klant: a.vink });
+    const uit = await api('POST', `api/facturen/${f.id}/credit`, { ook_naar_klant: a.vink, ...(a.vink2 ? { ook_naar_boekhouder: true } : {}) });
     staat.klaarNa = { f: uit.factuur, mail: uit.mail };
     if (huidige() === 'nieuw') await toon(); else location.hash = '#nieuw';
   } catch (e) { meld(e.message, 'fout'); }
@@ -3189,6 +3214,7 @@ async function bewaarInstellingen() {
     const was = vorig.ingesteld;
     const inst = await api('PUT', 'api/instellingen', data);
     staat.inst = inst;
+    staat.status = await api('GET', 'api/status');  // mail klaar en de boekhouder kunnen net veranderd zijn
     $('i-iban-let-op').hidden = !inst.iban || ibanKlopt(inst.iban);
     if (vorig.btw_regeling !== inst.btw_regeling || vorig.standaard_tarief !== inst.standaard_tarief) {
       leeg($('n-regels'));  // andere btw-instelling: begin de nieuwe factuur opnieuw
@@ -3370,6 +3396,7 @@ function koppel() {
   });
   $('o-export').addEventListener('click', overzichtExport);
   $('o-boekhouder').addEventListener('click', naarBoekhouder);
+  $('n-boekmail').addEventListener('change', () => onthoud(BOEKMAIL, $('n-boekmail').checked ? '1' : ''));
   $('n-klantmail').addEventListener('change', () => { if (!$('n-klantmail').disabled) onthoud(KLANTMAIL, $('n-klantmail').checked ? '1' : ''); });
   for (const k of document.querySelectorAll('.b-soorten button')) {
     k.addEventListener('click', async () => {
